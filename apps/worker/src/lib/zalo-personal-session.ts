@@ -1,7 +1,7 @@
 import { integrationZaloPersonalService } from "@inboxos.io/business"
 import {
-  buildZaloPersonalWebhookUrl,
   gatewayClient,
+  startZaloPersonalGatewaySession,
 } from "@inboxos.io/integration-zalo-personal"
 import { env } from "../env"
 import { logger } from "./logger"
@@ -55,16 +55,19 @@ export async function ensureZaloPersonalSession(
       return "skipped"
     }
 
+    // Must match the origin the builder registers on connect (broker origin,
+    // falling back to the builder URL); otherwise inbound messages are posted
+    // at a host the builder does not serve.
     const origin = new URL(
       env.NEXT_PUBLIC_BROKER_URL ?? env.NEXT_PUBLIC_BUILDER_URL,
     ).origin
 
-    await gatewayClient.startAccount({
+    await startZaloPersonalGatewaySession({
       integrationId: id,
       zaloUid,
       credentials: stored.credentials,
-      webhookUrl: buildZaloPersonalWebhookUrl(origin, zaloUid),
       webhookSecret: stored.webhookSecret,
+      origin,
       ...(stored.proxyUrl ? { proxyUrl: stored.proxyUrl } : {}),
     })
     logger.info(

@@ -1,0 +1,181 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, test, vi } from "vitest"
+
+// The gateway keeps sessions in memory, so every gateway restart answers 409
+// until a listener starts again — and local development never runs the restore
+// cron. A user-triggered sync must therefore restore its own session and retry
+// once, exactly like the worker's send path, instead of failing the click.
+
+const findById = vi.fn()
+const importFriends = vi.fn()
+const getDecryptedCredentials = vi.fn()
+const listFriends = vi.fn()
+const syncAccount = vi.fn()
+const getAccountStatus = vi.fn()
+const startAccount = vi.fn()
+
+vi.mock("@inboxos.io/business", () => ({
+  integrationZaloPersonalService: {
+    findById: (input: unknown) => findById(input),
+    importFriends: (input: unknown) => importFriends(input),
+    getDecryptedCredentials: (input: unknown) => getDecryptedCredentials(input),
+  },
+}))
+
+vi.mock("@/features/integration-zalo-personal/lib/gateway", () => ({
+  zaloPersonalGateway: {
+    listFriends: (zaloUid: string) => listFriends(zaloUid),
+    syncAccount: (zaloUid: string) => syncAccount(zaloUid),
+    getAccountStatus: (zaloUid: string) => getAccountStatus(zaloUid),
+    startAccount: (input: unknown) => startAccount(input),
+  },
+}))
+
+vi.mock("@/lib/log", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}))
+
+const { ZaloPersonalAPIException } = await import(
+  "@inboxos.io/integration-zalo-personal"
+)
+type ZaloPersonalAPIError = InstanceType<typeof ZaloPersonalAPIException>
+const { syncZaloPersonalChannel } = await import(
+  "../src/features/integration-zalo-personal/lib/manage-zalo-personal"
+)
+
+const row = {
+  id: "int-1",
+  workspaceId: "ws-1",
+  zaloUid: "uid-1",
+  name: "Zalo Personal",
+  avatar: null,
+  proxyUrl: null,
+  groupReplyConfig: { mode: "all" },
+  inboxId: "inbox-1",
+  createdAt: new Date(0),
+}
+
+const credentials = { imei: "imei-1", cookie: [], userAgent: "ua-1" }
+const friends = [{ userId: "friend-1", displayName: "Alice" }]
+
+const RECONNECT_HINT = /disconnect and reconnect/i
+const MISSING_SECRET = /webhook secret/i
+const UPSTREAM_MESSAGE = /boom/
+
+const notConnected = () => new ZaloPersonalAPIException("not connected", 409)
+
+describe("syncZaloPersonalChannel session self-heal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    findById.mockResolvedValue(row)
+    syncAccount.mockResolvedValue({ ok: true })
+    importFriends.mockResolvedValue({ total: 1, imported: 1 })
+    getDecryptedCredentials.mockResolvedValue({
+      zaloUid: row.zaloUid,
+      proxyUrl: null,
+      webhookSecret: "s".repeat(48),
+      credentials,
+    })
+    startAccount.mockResolvedValue({ zaloUid: row.zaloUid, state: "connected" })
+  })
+
+  test("does not touch the session when the first call works", async () => {
+    listFriends.mockResolvedValue({ friends })
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).resolves.toEqual({ ok: true, friends: { total: 1, imported: 1 } })
+
+    expect(getAccountStatus).not.toHaveBeenCalled()
+    expect(startAccount).not.toHaveBeenCalled()
+    expect(listFriends).toHaveBeenCalledTimes(1)
+  })
+
+  test("restores an untracked session and retries once", async () => {
+    listFriends.mockRejectedValueOnce(notConnected()).mockResolvedValue({
+      friends,
+    })
+    getAccountStatus.mockResolvedValue({
+      tracked: false,
+      state: "disconnected",
+    })
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).resolves.toEqual({ ok: true, friends: { total: 1, imported: 1 } })
+
+    expect(getDecryptedCredentials).toHaveBeenCalledWith({
+      id: "int-1",
+      workspaceId: "ws-1",
+    })
+    expect(startAccount).toHaveBeenCalledWith({
+      integrationId: "int-1",
+      zaloUid: "uid-1",
+      credentials,
+      webhookSecret: "s".repeat(48),
+    })
+    expect(listFriends).toHaveBeenCalledTimes(2)
+  })
+
+  test("leaves a tracked session alone and reports the failure actionably", async () => {
+    listFriends.mockRejectedValue(notConnected())
+    getAccountStatus.mockResolvedValue({
+      tracked: true,
+      state: "error",
+      lastError: "cookie expired",
+    })
+
+    const error = await syncZaloPersonalChannel({
+      workspaceId: "ws-1",
+      id: "int-1",
+    }).catch((err: unknown) => err)
+
+    expect(startAccount).not.toHaveBeenCalled()
+    expect(listFriends).toHaveBeenCalledTimes(2)
+    expect((error as ZaloPersonalAPIError).httpStatusCode).toBe(409)
+    expect((error as ZaloPersonalAPIError).message).toMatch(RECONNECT_HINT)
+    expect(importFriends).not.toHaveBeenCalled()
+  })
+
+  test("does not start a session without a webhook secret", async () => {
+    listFriends.mockRejectedValue(notConnected())
+    getAccountStatus.mockResolvedValue({
+      tracked: false,
+      state: "disconnected",
+    })
+    getDecryptedCredentials.mockResolvedValue({
+      zaloUid: row.zaloUid,
+      proxyUrl: null,
+      webhookSecret: null,
+      credentials,
+    })
+
+    const error = await syncZaloPersonalChannel({
+      workspaceId: "ws-1",
+      id: "int-1",
+    }).catch((err: unknown) => err)
+
+    expect(startAccount).not.toHaveBeenCalled()
+    expect((error as ZaloPersonalAPIError).message).toMatch(MISSING_SECRET)
+  })
+
+  test("propagates a non-409 failure without restoring anything", async () => {
+    listFriends.mockRejectedValue(new ZaloPersonalAPIException("boom", 500))
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).rejects.toThrow(UPSTREAM_MESSAGE)
+
+    expect(getAccountStatus).not.toHaveBeenCalled()
+    expect(listFriends).toHaveBeenCalledTimes(1)
+  })
+
+  test("returns null when the channel is gone", async () => {
+    findById.mockResolvedValue(null)
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).resolves.toBeNull()
+    expect(listFriends).not.toHaveBeenCalled()
+  })
+})

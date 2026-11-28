@@ -1,5 +1,9 @@
-import { buildZaloPersonalWebhookUrl as buildWebhookUrl } from "@inboxos.io/integration-zalo-personal"
+import {
+  startZaloPersonalGatewaySession,
+  ZaloPersonalAPIException,
+} from "@inboxos.io/integration-zalo-personal"
 import { z } from "zod"
+import { logger } from "@/lib/log"
 import { getBrokerOrigin } from "@/lib/oauth-broker"
 
 const getGatewayUrl = (): string =>
@@ -8,11 +12,12 @@ const getGatewayUrl = (): string =>
 const getGatewayToken = (): string =>
   process.env.ZALO_PERSONAL_GATEWAY_TOKEN ?? ""
 
-export function buildZaloPersonalWebhookUrl(zaloUid: string): string {
-  return buildWebhookUrl(getBrokerOrigin(), zaloUid)
-}
-
 const TRAILING_SLASHES = /\/+$/
+
+// The message can reach the user; the gateway URL, the request path and the
+// response body are infrastructure detail and stay in the log.
+const UNREACHABLE_MESSAGE =
+  "The Zalo Personal Gateway is unreachable right now. Retry in a minute; if it keeps failing, check that the gateway is running."
 
 async function callGateway<T>(
   path: string,
@@ -21,21 +26,38 @@ async function callGateway<T>(
 ): Promise<T> {
   const baseUrl = getGatewayUrl().replace(TRAILING_SLASHES, "")
   const token = getGatewayToken()
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: options.method ?? "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    ...(options.body === undefined
-      ? {}
-      : { body: JSON.stringify(options.body) }),
-  })
+  let res: Response
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      method: options.method ?? "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      ...(options.body === undefined
+        ? {}
+        : { body: JSON.stringify(options.body) }),
+    })
+  } catch (err) {
+    // No HTTP status means the gateway is unreachable (wrong
+    // ZALO_PERSONAL_GATEWAY_URL, container-only hostname, process down), which
+    // the user has to fix differently from a session problem. Which one it is
+    // goes to the log, not to the caller.
+    logger.error({ err, baseUrl, path }, "Zalo Personal Gateway unreachable")
+    throw new ZaloPersonalAPIException(UNREACHABLE_MESSAGE, 502)
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "")
-    throw new Error(
-      `Zalo Personal Gateway error (${res.status}): ${text || res.statusText}`,
+    // Thrown as the integration's own exception so the server action returns a
+    // client-facing reason instead of a generic server error.
+    logger.error(
+      { baseUrl, path, status: res.status, body: text },
+      "Zalo Personal Gateway returned an error",
+    )
+    throw new ZaloPersonalAPIException(
+      `Zalo Personal Gateway error (${res.status})`,
+      res.status,
     )
   }
 
@@ -110,18 +132,22 @@ export const zaloPersonalGateway = {
     webhookSecret: string
     proxyUrl?: string
   }) =>
+    // Shared with the worker's session restore, so the webhook URL is built in
+    // one place. The origin must match what the worker passes (broker origin,
+    // falling back to the builder URL); a session registered elsewhere posts
+    // inbound messages at a host the gateway's targets do not serve.
+    startZaloPersonalGatewaySession({ ...input, origin: getBrokerOrigin() }),
+
+  getAccountStatus: (zaloUid: string) =>
     callGateway(
-      "/accounts/start",
-      {
-        method: "POST",
-        body: {
-          ...input,
-          webhookUrl: buildZaloPersonalWebhookUrl(input.zaloUid),
-        },
-      },
+      `/accounts/${encodeURIComponent(zaloUid)}/status`,
+      { method: "GET" },
       z.object({
         zaloUid: z.string(),
+        tracked: z.boolean().optional(),
         state: z.enum(["connecting", "connected", "disconnected", "error"]),
+        reconnectAttempts: z.number(),
+        lastError: z.string().optional(),
       }),
     ),
 
