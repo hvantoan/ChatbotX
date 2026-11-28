@@ -249,7 +249,7 @@ resp=$(curl -s -m 60 -X POST "http://localhost:$BUILDER_PORT/api/auth/sign-in/em
 if grep -q '"token"' <<<"$resp"; then
   log "✅ login OK — session issued for $DEMO_EMAIL"
 else
-  log "⚠ login check failed: $resp (stack is up; run `pnpm --filter @inboxos.io/database db:seed` to create the demo user)"
+  log "⚠ login check failed: $resp (stack is up; run 'pnpm --filter @inboxos.io/database db:seed' to create the demo user)"
 fi
 
 cat <<EOF
