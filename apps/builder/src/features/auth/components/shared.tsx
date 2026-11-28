@@ -39,7 +39,7 @@ export const AuthHeader = ({ title }: AuthHeaderProps) => {
         )}
       </div>
 
-      <CardTitle className="text-slate-600 text-xl">{title}</CardTitle>
+      <CardTitle className="text-xl tracking-tight">{title}</CardTitle>
     </>
   )
 }

@@ -188,6 +188,7 @@ See **`.agents/rules/git.md`** for the full canonical rules (commit format, bran
 
 - Human-facing docs: [chatbotx.io/docs](https://chatbotx.io/docs) (including Quick Start).
 - Tech stack details: `docs/tech-stack.md`
+- UI design system (brand colors, tokens, typography, components, UX patterns, white-label theme rules): `DESIGN.md` — read before writing any UI
 - Architecture decisions: `docs/adr/`
 - Broadcast audience (direct-chat-only default, reaching contacts without one by chat history with **Last interaction**, moving back to draft): `docs/broadcasts.md`
 - Messaging scaling runbook: `docs/scaling-messaging.md`
