@@ -2,7 +2,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
-import ts from "typescript"
+import { parseSync } from "oxc-parser"
 import { describe, expect, test } from "vitest"
 
 const APP_ROOT = join(import.meta.dirname, "..")
@@ -105,55 +105,19 @@ function isUseServerFile(resolvedPath: string) {
   return false
 }
 
-/** True if this import/export clause pulls in at least one runtime value. */
-function hasValueBinding(
-  clause: ts.ImportClause | undefined,
-): clause is ts.ImportClause {
-  if (!clause) {
-    return false
-  }
-  if (clause.isTypeOnly) {
-    return false
-  }
-  if (clause.name) {
-    // default import, e.g. `import Foo from "..."`
-    return true
-  }
-  const bindings = clause.namedBindings
-  if (!bindings) {
-    return false
-  }
-  if (ts.isNamespaceImport(bindings)) {
-    // `import * as foo from "..."`
-    return true
-  }
-  // named imports: `{ a, type B }` — a value import unless every element is type-only
-  return bindings.elements.some((el) => !el.isTypeOnly)
-}
-
 function findQueriesValueImports(filePath: string, source: string) {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    /* setParentNodes */ false,
-    filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  )
+  const { module } = parseSync(filePath, source)
 
   const offenders: string[] = []
 
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement)) {
-      continue
-    }
-    if (!ts.isStringLiteral(statement.moduleSpecifier)) {
-      continue
-    }
-    const specifier = statement.moduleSpecifier.text
+  for (const imp of module.staticImports) {
+    const specifier = imp.moduleRequest.value
     if (!isQueriesModuleSpecifier(specifier)) {
       continue
     }
-    if (!hasValueBinding(statement.importClause)) {
+    const isValueImport =
+      imp.entries.length === 0 || imp.entries.some((entry) => !entry.isType)
+    if (!isValueImport) {
       continue
     }
 
