@@ -60,6 +60,18 @@ vi.mock("@inboxos.io/ai/server", () => ({
 }))
 
 vi.mock("@inboxos.io/business", () => ({
+  // runAgentReply resolves the model list through the workspace AI defaults
+  // first (shared/ai-agent-runner.ts → aiDefaultsService.resolveModels). The
+  // agents in these tests always carry their own non-empty list, so mirror
+  // `resolveModelList`: override wins, then the caller's fallback.
+  aiDefaultsService: {
+    resolveModels: vi.fn(
+      async (input: {
+        override?: { model: string; provider: string }[] | null
+        fallback?: { model: string; provider: string }[] | null
+      }) => (input.override?.length ? input.override : (input.fallback ?? [])),
+    ),
+  },
   integrationOpenaiCompatibleService: {
     findByWorkspaceIdAndId: findOpenaiCompatibleMock,
   },
