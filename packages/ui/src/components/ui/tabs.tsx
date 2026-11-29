@@ -38,7 +38,7 @@ function TabsList({
         className={cn(
           variant === "pills"
             ? "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-[3px]"
-            : "bg-card text-card-foreground inline-flex w-fit items-center gap-8 rounded-xl border px-8 shadow-sm",
+            : "bg-card text-card-foreground inline-flex w-fit items-center gap-8 rounded-xl border px-8",
           className,
         )}
         {...props}
