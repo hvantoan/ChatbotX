@@ -2210,7 +2210,9 @@
       "onlyAssignedContacts": "Hanya Kontak yang Ditugaskan",
       "emailAndPhone": "Email dan Telepon",
       "broadcast": "Broadcast",
-      "ecommerce": "E-commerce"
+      "ecommerce": "E-commerce",
+      "masterAgentUse": "Master Agent: use",
+      "masterAgentManage": "Master Agent: manage"
     },
     "member": {
       "label": "Anggota"
@@ -6451,7 +6453,30 @@
     "deepseek": "DeepSeek",
     "muse": "Muse",
     "openrouter": "OpenRouter",
-    "openaiCompatible": "Kompatibel dengan OpenAI"
+    "openaiCompatible": "Kompatibel dengan OpenAI",
+    "title": "AI Providers",
+    "description": "Connect the AI providers this workspace uses, and choose the default models every AI feature falls back to.",
+    "defaults": {
+      "title": "Workspace defaults",
+      "classify": "Classify models",
+      "classifyDescription": "Cheap models tried in order for classification: the Master Agent router, AI handoff re-entry, comment moderation and TikTok high-intent detection.",
+      "llm": "LLM models",
+      "llmDescription": "Reply models tried in order by any AI feature that has no model list of its own.",
+      "saved": "Defaults saved",
+      "saveFailed": "Could not save the defaults"
+    },
+    "models": {
+      "placeholder": "Model id",
+      "pick": "Pick a model",
+      "check": "Check",
+      "refresh": "Refresh",
+      "unavailable": "Could not load this provider's models. Type the model id instead.",
+      "none": "The provider listed no models. Type the model id instead.",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "remove": "Remove {name}",
+      "openaiCompatibleFallback": "OpenAI-compatible"
+    }
   },
   "smtp": {
     "setting": {
@@ -12236,7 +12261,14 @@
       "modelsRequired": "An enabled Master Agent needs at least one model.",
       "save": "Save configuration",
       "notConfigured": "The Master Agent is not configured yet — save this form to enable it.",
-      "openSettings": "Settings"
+      "openSettings": "Settings",
+      "description": "How the workspace's operator assistant behaves. Its models default to the ones defined in AI Providers.",
+      "saved": "Configuration saved",
+      "classifyModels": "Router models",
+      "classifyDescription": "Models tried in order for the turn's routing call. Empty means the workspace Classify default.",
+      "llmModels": "Reply models",
+      "llmDescription": "Models tried in order for the reply. Empty means the workspace LLM default.",
+      "inherited": "Using the workspace default: {models}"
     },
     "errors": {
       "sendFailed": "The message could not be sent.",
@@ -12245,6 +12277,29 @@
       "rejectFailed": "The action could not be rejected.",
       "saveConfigFailed": "The configuration could not be saved."
     },
-    "pending": "Pending"
+    "pending": "Pending",
+    "setup": {
+      "title": "The Master Agent is not ready yet",
+      "description": "Connect an AI provider and pick the reply model it should use, then enable it in Settings → Master Agent.",
+      "openAiProviders": "Open AI Providers",
+      "openSettings": "Open Master Agent settings"
+    },
+    "panel": {
+      "expand": "Expand to full screen",
+      "collapse": "Return to panel",
+      "close": "Close"
+    },
+    "sessions": {
+      "title": "Sessions",
+      "new": "New",
+      "empty": "No sessions yet.",
+      "untitled": "New session",
+      "pendingCount": "{count} to approve",
+      "newer": "Newer",
+      "older": "Older"
+    },
+    "launcher": {
+      "open": "Open the Master Agent"
+    }
   }
 }

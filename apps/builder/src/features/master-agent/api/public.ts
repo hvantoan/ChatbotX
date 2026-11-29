@@ -1,6 +1,8 @@
-import { masterAgentService } from "@inboxos.io/business"
+import {
+  masterAgentService,
+  normalizeMasterAgentPermissions,
+} from "@inboxos.io/business"
 import { ORPCError } from "@orpc/server"
-import { hasWorkspacePermission } from "@/lib/auth/permission-routes"
 import { executePendingActionConfirmation } from "@/lib/master-agent/execute-pending-action"
 import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
@@ -10,8 +12,11 @@ import {
 import { workspaceTokenAuthAPIForScope } from "@/orpc"
 import {
   decideMasterAgentPendingActionResponse,
+  listMasterAgentSessionsRequest,
+  listMasterAgentSessionsResponse,
   masterAgentActionIdParam,
   masterAgentConfigResource,
+  masterAgentPendingActionCountResource,
   masterAgentSessionIdParam,
   masterAgentSessionResource,
   sendMasterAgentMessageRequest,
@@ -78,7 +83,17 @@ export const masterAgentPublicRouter = {
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
       // A member-driven session (mobile JWT) acts with the member's
-      // permissions; a workspace-token chat with the token's scopes.
+      // permissions; a workspace-token chat with the token's scopes. A member
+      // without "use" cannot start or continue a turn at all.
+      if (
+        context.member &&
+        !normalizeMasterAgentPermissions(context.member.permissions).use
+      ) {
+        throw new ORPCError("FORBIDDEN", {
+          message:
+            "You need the masterAgentUse permission to chat with the Master Agent.",
+        })
+      }
       return await masterAgentService.sendMessage({
         workspaceId: context.workspace.id,
         memberId: context.user?.id ?? oauthCallerUserId(context.apiToken),
@@ -86,7 +101,56 @@ export const masterAgentPublicRouter = {
         viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
         message: input.message,
         sessionId: input.sessionId ?? null,
+        context: input.context ?? null,
       })
+    }),
+
+  listSessions: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/master-agent/sessions",
+      summary: "List Master Agent sessions",
+      description:
+        "The caller's own chat sessions, newest activity first, one page at a time. A session is visible only to the principal that started it: a member sees their own sessions, a workspace token the sessions it started, and a superAdmin every session in the workspace. Use `nextCursor` for the next page, then `masterAgent.getSession` for a session's messages.",
+      tags: ["Master Agent"],
+      spec: mcpSpec({ visibility: "default" }),
+    })
+    .input(listMasterAgentSessionsRequest)
+    .output(listMasterAgentSessionsResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      const memberId = context.user?.id ?? oauthCallerUserId(context.apiToken)
+      return await masterAgentService.listSessions({
+        workspaceId: context.workspace.id,
+        memberId,
+        tokenId: memberId ? null : realWorkspaceTokenId(context.apiToken),
+        viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
+        cursor: input.cursor ?? null,
+        limit: input.limit,
+      })
+    }),
+
+  countPendingActions: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/master-agent/pending-actions/count",
+      summary: "Count pending Master Agent actions",
+      description:
+        "How many approvals are waiting in the caller's own sessions. This is the number the chat launcher shows as a badge; each one is listed by `masterAgent.getSession` and decided with `confirmPendingAction` / `rejectPendingAction`.",
+      tags: ["Master Agent"],
+      spec: mcpSpec({ visibility: "default" }),
+    })
+    .output(masterAgentPendingActionCountResource)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context }) => {
+      const memberId = context.user?.id ?? oauthCallerUserId(context.apiToken)
+      const count = await masterAgentService.countPendingActions({
+        workspaceId: context.workspace.id,
+        memberId,
+        tokenId: memberId ? null : realWorkspaceTokenId(context.apiToken),
+        viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
+      })
+      return { count }
     }),
 
   getSession: workspaceTokenAuthAPI
@@ -140,7 +204,7 @@ export const masterAgentPublicRouter = {
       path: "/v1/master-agent/config",
       summary: "Update Master Agent configuration",
       description:
-        "Creates or replaces the workspace's Master Agent configuration. `models` uses the workspace's connected AI integrations in fallback order.",
+        "Creates or replaces the workspace's Master Agent configuration. `llmModels` and `classifyModels` use the workspace's connected AI integrations in fallback order; an empty list inherits the workspace default of that kind.",
       tags: ["Master Agent"],
       // Configuration changes are reviewable but not destructive. Hidden from
       // the default MCP set: the chat workflow is send+poll+decide.
@@ -152,18 +216,17 @@ export const masterAgentPublicRouter = {
     .handler(async ({ context, input }) => {
       // Same gate as the private API: the config steers every member's turns
       // (the prompt is appended to their system prompt) and `autoApproveDiff`
-      // switches off human review workspace-wide, so writing it is an
-      // automation-admin operation — not something a granular member without
-      // the flows permission may do. `context.member` is present for member
-      // principals (mobile JWT or a master-agent credential acting as one);
-      // OAuth and token callers hold the broad `automation` scope already.
+      // switches off human review workspace-wide, so writing it is the Master
+      // Agent's manage level. `context.member` is present for member principals
+      // (mobile JWT or a master-agent credential acting as one); OAuth and
+      // token callers hold the broad `automation` scope already.
       if (
         context.member &&
-        !hasWorkspacePermission(context.member.permissions, "flows")
+        !normalizeMasterAgentPermissions(context.member.permissions).manage
       ) {
         throw new ORPCError("FORBIDDEN", {
           message:
-            "You need the flows permission to configure the Master Agent.",
+            "You need the masterAgentManage permission to configure the Master Agent.",
         })
       }
       return await masterAgentService.upsertConfig({
@@ -171,7 +234,8 @@ export const masterAgentPublicRouter = {
         enabled: input.enabled,
         autoApproveDiff: input.autoApproveDiff,
         prompt: input.prompt,
-        models: input.models,
+        llmModels: input.llmModels,
+        classifyModels: input.classifyModels,
       })
     }),
 

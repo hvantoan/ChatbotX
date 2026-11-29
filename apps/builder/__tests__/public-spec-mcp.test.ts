@@ -99,8 +99,12 @@ const HITL_NONE_WRITE_ALLOWLIST: Record<string, true> = {
 // board without a `search_tools` round trip. Bumped 52 -> 54 when
 // `masterAgent.sendMessage`/`masterAgent.getSession` joined the default set so
 // an agent can draft a reminder broadcast from a Zoom summary and read the
-// session back without a `search_tools` round trip.
-const MAX_DEFAULT_VISIBLE_OPERATIONS = 54
+// session back without a `search_tools` round trip. Bumped 54 -> 59 when
+// `aiProviders.getDefaults`/`aiProviders.updateDefaults`/`aiProviders.listModels`
+// and `masterAgent.listSessions`/`masterAgent.countPendingActions` joined the
+// default set so an agent can point the Master Agent at real models and pick up
+// its own waiting approvals without a `search_tools` round trip.
+const MAX_DEFAULT_VISIBLE_OPERATIONS = 59
 
 const MCP_SERVER_ROOT = join(import.meta.dirname, "..", "..", "mcp-server")
 const MCP_README_PATH = join(MCP_SERVER_ROOT, "README.md")

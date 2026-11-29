@@ -3,9 +3,27 @@ import {
   masterAgentHitlPolicies,
   masterAgentMessageRoles,
   masterAgentMessageStatuses,
+  masterAgentPageContextSchema,
   masterAgentPendingActionStatuses,
 } from "@inboxos.io/database/partials"
 import z from "zod"
+
+/**
+ * The page the operator is looking at, as a hint for the turn's router. The
+ * bounds come from the shared partial so the API and the worker agree; the
+ * descriptions here are what an agent reads in the spec.
+ */
+export const masterAgentContextResource = masterAgentPageContextSchema.extend({
+  page: masterAgentPageContextSchema.shape.page.describe(
+    "Route segment inside the workspace the operator is on, e.g. `inbox`, `flows`, `contacts`.",
+  ),
+  resource: masterAgentPageContextSchema.shape.resource.describe(
+    "Resource kind when a detail page is open, e.g. `flow`, `contact`.",
+  ),
+  id: masterAgentPageContextSchema.shape.id.describe(
+    "Id of the open resource, when the page names one. The agent reads the resource itself through the API with the caller's permissions; never send resource data instead.",
+  ),
+})
 
 export const sendMasterAgentMessageRequest = z.object({
   message: z
@@ -23,6 +41,59 @@ export const sendMasterAgentMessageRequest = z.object({
     .optional()
     .describe(
       "Chat session to continue. Omit to start a new one; the response returns its `sessionId`.",
+    ),
+  context: masterAgentContextResource
+    .optional()
+    .describe(
+      'The page the operator is on. Sent as a short note to the turn\'s router so "this flow" resolves without asking.',
+    ),
+})
+
+export const listMasterAgentSessionsRequest = z.object({
+  cursor: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("`nextCursor` from the previous page. Omit for the newest page."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe("Page size, default 20, maximum 50."),
+})
+
+export const masterAgentSessionSummaryResource = z.object({
+  sessionId: z.string(),
+  lastMessageAt: z
+    .date()
+    .describe("Activity time of the session's newest message."),
+  status: masterAgentMessageStatuses.describe(
+    "Status of the session's newest message: `pending` while its turn runs.",
+  ),
+  preview: z.string().describe("Text of the newest message, for the list."),
+  pendingActionCount: z
+    .number()
+    .int()
+    .describe("Approvals this session is waiting on."),
+})
+
+export const listMasterAgentSessionsResponse = z.object({
+  sessions: z.array(masterAgentSessionSummaryResource),
+  nextCursor: z
+    .string()
+    .nullable()
+    .describe("Pass as `cursor` for the next page; null on the last page."),
+})
+
+export const masterAgentPendingActionCountResource = z.object({
+  count: z
+    .number()
+    .int()
+    .describe(
+      "Pending approvals in the caller's own sessions; the chat launcher's badge.",
     ),
 })
 
@@ -119,9 +190,26 @@ export const masterAgentConfigResource = z.object({
       "When true, `confirm_diff` operations run without waiting for approval; outbound and destructive operations always wait.",
     ),
   prompt: z.string().nullable(),
-  models: z
+  llmModels: z
     .array(z.unknown())
-    .describe("AI provider models the agent uses, in fallback order."),
+    .describe(
+      "AI provider models the agent replies with, in fallback order. Empty = the workspace LLM default.",
+    ),
+  classifyModels: z
+    .array(z.unknown())
+    .describe(
+      "AI provider models the agent's router classifies with, in fallback order. Empty = the workspace Classify default.",
+    ),
+  effectiveLlmModels: z
+    .array(z.unknown())
+    .describe(
+      "Reply models after resolution: the agent's own list, else the workspace LLM default.",
+    ),
+  effectiveClassifyModels: z
+    .array(z.unknown())
+    .describe(
+      "Classify models after resolution: the agent's own list, else the workspace Classify default.",
+    ),
 })
 
 export const updateMasterAgentConfigRequest = z.object({
@@ -141,8 +229,11 @@ export const updateMasterAgentConfigRequest = z.object({
     .describe(
       "Extra instructions appended after the built-in system prompt. Null clears them.",
     ),
-  models: aiAgentProviderModels.describe(
-    "AI provider models in fallback order, using the workspace's connected AI integrations.",
+  llmModels: aiAgentProviderModels.describe(
+    "Reply models in fallback order, using the workspace's connected AI integrations. Empty = inherit the workspace LLM default.",
+  ),
+  classifyModels: aiAgentProviderModels.describe(
+    "Router/classify models in fallback order. Empty = inherit the workspace Classify default.",
   ),
 })
 

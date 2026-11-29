@@ -1,17 +1,17 @@
 import { getIdFromParams } from "@inboxos.io/utils"
-import { notFound } from "next/navigation"
-import { OpenRouterConnect } from "@/features/integration-openrouter/openrouter-connect"
-import { findIntegrationOpenRouter } from "@/features/integration-openrouter/queries"
+import { notFound, redirect } from "next/navigation"
 
-export default async function SettingsIntegrationOpenRouterPage(props: {
+/**
+ * AI providers moved to Settings → AI Providers. The old path stays as a
+ * redirect so bookmarks, deep links and any doc still pointing here keep
+ * working.
+ */
+export default async function LegacyIntegrationPage(props: {
   params: Promise<{ workspaceId: string }>
 }) {
   const workspaceId = getIdFromParams(await props.params, "workspaceId")
   if (!workspaceId) {
     return notFound()
   }
-
-  const promises = Promise.all([findIntegrationOpenRouter({ workspaceId })])
-
-  return <OpenRouterConnect promises={promises} />
+  return redirect(`/space/${workspaceId}/settings/ai-providers/openrouter`)
 }

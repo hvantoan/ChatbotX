@@ -10,6 +10,8 @@ const {
   assertApiNotRateLimited,
   sendMessage,
   getSession,
+  listSessions,
+  countPendingActions,
   getConfigView,
   upsertConfig,
   rejectPendingAction,
@@ -25,6 +27,8 @@ const {
   assertApiNotRateLimited: vi.fn(),
   sendMessage: vi.fn(),
   getSession: vi.fn(),
+  listSessions: vi.fn(),
+  countPendingActions: vi.fn(),
   getConfigView: vi.fn(),
   upsertConfig: vi.fn(),
   rejectPendingAction: vi.fn(),
@@ -42,6 +46,8 @@ vi.mock("@inboxos.io/business", () => ({
   masterAgentService: {
     sendMessage,
     getSession,
+    listSessions,
+    countPendingActions,
     getConfigView,
     upsertConfig,
     rejectPendingAction,
@@ -53,6 +59,23 @@ vi.mock("@inboxos.io/business", () => ({
     permissions: Record<string, boolean | undefined>,
     key: string,
   ) => permissions.superAdmin === true || permissions[key] === true,
+  // Mirrors the real normalizer: manage implies use, superAdmin implies both.
+  normalizeMasterAgentPermissions: (
+    permissions: {
+      superAdmin?: boolean
+      masterAgentUse?: boolean
+      masterAgentManage?: boolean
+    } | null,
+  ) => {
+    if (!permissions) {
+      return { use: false, manage: false }
+    }
+    if (permissions.superAdmin === true) {
+      return { use: true, manage: true }
+    }
+    const manage = permissions.masterAgentManage === true
+    return { use: manage || permissions.masterAgentUse === true, manage }
+  },
 }))
 
 vi.mock("@/lib/master-agent/execute-pending-action", () => ({
@@ -127,6 +150,8 @@ beforeEach(() => {
   findWorkspaceByTokenHash.mockResolvedValue(authResult(null))
   sendMessage.mockResolvedValue(session)
   getSession.mockResolvedValue(session)
+  listSessions.mockResolvedValue({ sessions: [], nextCursor: null })
+  countPendingActions.mockResolvedValue(0)
 })
 
 describe("master agent public API auth", () => {
@@ -191,7 +216,10 @@ describe("master agent config procedures", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
+      effectiveLlmModels: [],
+      effectiveClassifyModels: [],
     })
 
     const result = await invoke(masterAgentPublicRouter.getConfig, {})
@@ -206,14 +234,18 @@ describe("master agent config procedures", () => {
       enabled: true,
       autoApproveDiff: true,
       prompt: "x",
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [],
+      effectiveLlmModels: [{ provider: "openai", model: "gpt-x" }],
+      effectiveClassifyModels: [],
     })
 
     const result = await invoke(masterAgentPublicRouter.updateConfig, {
       enabled: true,
       autoApproveDiff: true,
       prompt: "x",
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [],
     })
 
     expect(result).toMatchObject({ autoApproveDiff: true })
@@ -222,12 +254,12 @@ describe("master agent config procedures", () => {
     )
   })
 
-  test("a member without the flows permission cannot write the config", async () => {
+  test("a member without masterAgentManage cannot write the config", async () => {
     userFindById.mockResolvedValue({ id: "m-1", deletionRequestedAt: null })
     findMembership.mockResolvedValue(undefined)
     resolveWorkspaceAccess.mockResolvedValue({
       workspace: { id: "ws-1", ownerId: "owner-1" },
-      member: { permissions: { contacts: true } },
+      member: { permissions: { contacts: true, flows: true } },
     })
     const { mintMasterAgentCredential } = await import(
       "@inboxos.io/business/master-agent/internal-credential"
@@ -246,7 +278,8 @@ describe("master agent config procedures", () => {
           enabled: true,
           autoApproveDiff: false,
           prompt: null,
-          models: [{ provider: "openai", model: "gpt-x" }],
+          llmModels: [{ provider: "openai", model: "gpt-x" }],
+          classifyModels: [],
         },
         new Headers({ Authorization: `Bearer ${jwt}` }),
       ),
@@ -266,7 +299,10 @@ describe("master agent config procedures", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
+      effectiveLlmModels: [],
+      effectiveClassifyModels: [],
     })
     const { mintMasterAgentCredential } = await import(
       "@inboxos.io/business/master-agent/internal-credential"
@@ -289,7 +325,8 @@ describe("master agent config procedures", () => {
           enabled: true,
           autoApproveDiff: false,
           prompt: null,
-          models: [],
+          llmModels: [],
+          classifyModels: [],
         },
         new Headers({ Authorization: `Bearer ${jwt}` }),
       ),
@@ -309,7 +346,10 @@ describe("master agent config procedures", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
+      effectiveLlmModels: [],
+      effectiveClassifyModels: [],
     })
     const { mintMasterAgentCredential } = await import(
       "@inboxos.io/business/master-agent/internal-credential"
@@ -327,7 +367,8 @@ describe("master agent config procedures", () => {
         enabled: true,
         autoApproveDiff: false,
         prompt: null,
-        models: [],
+        llmModels: [],
+        classifyModels: [],
       },
       new Headers({ Authorization: `Bearer ${jwt}` }),
     )
@@ -470,5 +511,57 @@ describe("master-agent internal credential authentication", () => {
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" })
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe("session list and pending count", () => {
+  test("a workspace token sees only the sessions it started", async () => {
+    await invoke(masterAgentPublicRouter.listSessions, { limit: 10 })
+
+    expect(listSessions).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      memberId: null,
+      tokenId: "token-1",
+      viewerIsSuperAdmin: false,
+      cursor: null,
+      limit: 10,
+    })
+  })
+
+  test("the pending count is the caller's own", async () => {
+    countPendingActions.mockResolvedValue(2)
+
+    const result = await invoke(masterAgentPublicRouter.countPendingActions, {})
+
+    expect(result).toEqual({ count: 2 })
+    expect(countPendingActions).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1", tokenId: "token-1" }),
+    )
+  })
+
+  test("a blocked member credential cannot list sessions", async () => {
+    userFindById.mockResolvedValue({ id: "m-1", deletionRequestedAt: null })
+    findMembership.mockResolvedValue(undefined)
+    resolveWorkspaceAccess.mockResolvedValue({
+      workspace: { id: "ws-1", ownerId: "owner-1" },
+      member: { permissions: { contacts: true } },
+    })
+    const { mintMasterAgentCredential } = await import(
+      "@inboxos.io/business/master-agent/internal-credential"
+    )
+    const jwt = await mintMasterAgentCredential({
+      workspaceId: "ws-1",
+      memberId: "m-1",
+      sessionId: "s-1",
+      secret: TEST_SECRET,
+    })
+
+    await expect(
+      invoke(
+        masterAgentPublicRouter.listSessions,
+        {},
+        new Headers({ Authorization: `Bearer ${jwt}` }),
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" })
   })
 })

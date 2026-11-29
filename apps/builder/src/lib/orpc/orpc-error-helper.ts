@@ -1538,6 +1538,47 @@ export const possibleErrorsOnUpdatingAiProvider = {
   },
 } satisfies ErrorMap
 
+const masterAgentForbidden = {
+  message: "You need the masterAgentManage permission for this operation",
+  status: 403,
+} as const
+
+/**
+ * Listing a provider's models (`GET /v1/ai-providers/models`). Every failure is
+ * a typed code: the UI turns each into its own message plus a manual model-id
+ * input, and no upstream response body is ever echoed.
+ */
+export const possibleErrorsOnListingAiModels = {
+  ...possibleErrorsOnListingResource,
+  masterAgentForbidden,
+  notConnected: {
+    message: "Connect this AI provider first",
+    status: 400,
+  },
+  unauthorized: {
+    message: "The provider rejected the API key",
+    status: 400,
+  },
+  unreachable: {
+    message: "The provider could not be reached",
+    status: 502,
+  },
+  unsupported: {
+    message: "The provider did not list its models",
+    status: 400,
+  },
+  ssrfBlocked: {
+    message: "That endpoint is not allowed.",
+    status: 400,
+  },
+} satisfies ErrorMap
+
+/** Reading or replacing the workspace's Classify/LLM default model lists. */
+export const possibleErrorsOnUpdatingAiDefaults = {
+  ...possibleErrorsOnMutatingResource,
+  masterAgentForbidden,
+} satisfies ErrorMap
+
 /** Proposing a sales profile change from a natural-language instruction. */
 export const possibleErrorsOnProposingSalesProfile = {
   ...possibleErrorsOnMutatingResource,

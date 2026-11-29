@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { toast } from "sonner"
 import { orpc } from "@/lib/orpc/query"
+import type { MasterAgentPageContext } from "../lib/page-context"
 import { MasterAgentPendingActionCard } from "./master-agent-pending-action-card"
 
 const POLL_INTERVAL_MS = 2000
@@ -18,11 +19,29 @@ const POLL_INTERVAL_MS = 2000
  * the actions it proposed. Confirming is the ONLY way a gated action executes
  * — the agent itself never runs one.
  */
-export function MasterAgentChat({ workspaceId }: { workspaceId: string }) {
+export function MasterAgentChat({
+  workspaceId,
+  sessionId: controlledSessionId,
+  onSessionChange,
+  context,
+}: {
+  workspaceId: string
+  /** When the caller owns the active session (the launcher panel does). */
+  sessionId?: string | null
+  onSessionChange?: (sessionId: string | null) => void
+  /** The page the operator is on, forwarded with every turn. */
+  context?: MasterAgentPageContext | null
+}) {
   const t = useTranslations("masterAgent")
   const queryClient = useQueryClient()
   const [message, setMessage] = useState("")
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [ownSessionId, setOwnSessionId] = useState<string | null>(null)
+  const sessionId =
+    controlledSessionId === undefined ? ownSessionId : controlledSessionId
+  const setSessionId = (next: string | null) => {
+    setOwnSessionId(next)
+    onSessionChange?.(next)
+  }
 
   const getSession = orpc.masterAgentAPIs.getMasterAgentSessionAPI
   const session = useQuery({
@@ -93,6 +112,7 @@ export function MasterAgentChat({ workspaceId }: { workspaceId: string }) {
       workspaceId,
       message: text,
       sessionId: sessionId ?? undefined,
+      context: context ?? undefined,
     })
   }
 

@@ -1,6 +1,6 @@
 "use client"
 
-import type { WorkspaceMemberPermissions } from "@inboxos.io/database/partials"
+import type { WorkspaceMemberPermissionsInput } from "@inboxos.io/database/partials"
 import { SwitchField } from "@inboxos.io/ui/components/form/switch-field"
 import { useTranslations } from "next-intl"
 import type { UseFormReturn } from "react-hook-form"
@@ -8,7 +8,7 @@ import { isCommunity } from "@/env"
 import { useWorkspaceMemberPermissionsCoupling } from "../hooks/use-permissions-coupling"
 
 type WorkspaceMemberPermissionFieldsProps<
-  TFieldValues extends { permissions: WorkspaceMemberPermissions },
+  TFieldValues extends { permissions: WorkspaceMemberPermissionsInput },
 > = {
   form: UseFormReturn<TFieldValues>
 }
@@ -20,7 +20,7 @@ type WorkspaceMemberPermissionFieldsProps<
  * takes `form` to drive `useWorkspaceMemberPermissionsCoupling`'s watches.
  */
 export function WorkspaceMemberPermissionFields<
-  TFieldValues extends { permissions: WorkspaceMemberPermissions },
+  TFieldValues extends { permissions: WorkspaceMemberPermissionsInput },
 >({ form }: WorkspaceMemberPermissionFieldsProps<TFieldValues>) {
   const t = useTranslations()
   const { isSuperAdmin, contactsEnabled } =
@@ -79,6 +79,18 @@ export function WorkspaceMemberPermissionFields<
             formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
             label={t("fields.permissions.ecommerce")}
             name="permissions.ecommerce"
+            required
+          />
+          <SwitchField
+            formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+            label={t("fields.permissions.masterAgentUse")}
+            name="permissions.masterAgentUse"
+            required
+          />
+          <SwitchField
+            formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+            label={t("fields.permissions.masterAgentManage")}
+            name="permissions.masterAgentManage"
             required
           />
         </>

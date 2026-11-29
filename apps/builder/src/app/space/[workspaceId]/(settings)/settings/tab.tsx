@@ -32,6 +32,14 @@ export function SettingsTab({
         value: "integrations",
       },
       {
+        label: t("aiProviders.title"),
+        value: "ai-providers",
+      },
+      {
+        label: t("masterAgent.title"),
+        value: "master-agent",
+      },
+      {
         label: t("admins.title"),
         value: "admins",
       },

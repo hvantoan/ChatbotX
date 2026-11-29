@@ -359,6 +359,21 @@ exports[`public API spec — operation naming guard > operation list (operationI
   },
   {
     "method": "GET",
+    "operationId": "aiProviders.getDefaults",
+    "path": "/v1/ai-providers/defaults",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiProviders.listModels",
+    "path": "/v1/ai-providers/models",
+  },
+  {
+    "method": "PATCH",
+    "operationId": "aiProviders.updateDefaults",
+    "path": "/v1/ai-providers/defaults",
+  },
+  {
+    "method": "GET",
     "operationId": "analytics.activeContactsCount",
     "path": "/v1/analytics/active-contacts-count",
   },
@@ -2329,6 +2344,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
   },
   {
     "method": "GET",
+    "operationId": "masterAgent.countPendingActions",
+    "path": "/v1/master-agent/pending-actions/count",
+  },
+  {
+    "method": "GET",
     "operationId": "masterAgent.getConfig",
     "path": "/v1/master-agent/config",
   },
@@ -2336,6 +2356,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "method": "GET",
     "operationId": "masterAgent.getSession",
     "path": "/v1/master-agent/sessions/{sessionId}",
+  },
+  {
+    "method": "GET",
+    "operationId": "masterAgent.listSessions",
+    "path": "/v1/master-agent/sessions",
   },
   {
     "method": "POST",

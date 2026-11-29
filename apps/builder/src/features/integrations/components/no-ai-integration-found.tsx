@@ -12,7 +12,7 @@ export function NoAIIntegrationFound({ workspaceId }: { workspaceId: string }) {
       <p>{t("messages.noAIIntegrationFound")}</p>
       <Link
         className={buttonVariants()}
-        href={`/space/${workspaceId}/settings/integrations`}
+        href={`/space/${workspaceId}/settings/ai-providers`}
       >
         {t("actions.connect")}
       </Link>

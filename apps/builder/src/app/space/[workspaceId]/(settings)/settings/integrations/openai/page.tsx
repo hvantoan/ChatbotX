@@ -1,21 +1,17 @@
 import { getIdFromParams } from "@inboxos.io/utils"
-import { notFound } from "next/navigation"
-import { OpenAIConnect } from "@/features/integration-openai/openai-connect"
-import { findIntegrationOpenAI } from "@/features/integration-openai/queries"
+import { notFound, redirect } from "next/navigation"
 
-export default async function SettingIntegrationOpenAIPage(props: {
+/**
+ * AI providers moved to Settings → AI Providers. The old path stays as a
+ * redirect so bookmarks, deep links and any doc still pointing here keep
+ * working.
+ */
+export default async function LegacyIntegrationPage(props: {
   params: Promise<{ workspaceId: string }>
 }) {
   const workspaceId = getIdFromParams(await props.params, "workspaceId")
   if (!workspaceId) {
     return notFound()
   }
-
-  const promises = Promise.all([
-    findIntegrationOpenAI({
-      workspaceId,
-    }),
-  ])
-
-  return <OpenAIConnect promises={promises} workspaceId={workspaceId} />
+  return redirect(`/space/${workspaceId}/settings/ai-providers/openai`)
 }
