@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+// Every value the queue barrels import from `@inboxos.io/database/partials`
+// must be exported here: Vitest throws "No \"<name>\" export is defined on the
+// mock" at import time, so a new schema in a barrel breaks this file until the
+// mock lists it. Shapes are only mounted into job schemas, never validated, so
+// keeping them loose (real definitions live in `packages/database/src/partials`)
+// is enough.
 vi.mock("@inboxos.io/database/partials", async () => {
   const { z } = await import("zod")
   return {
@@ -8,6 +14,13 @@ vi.mock("@inboxos.io/database/partials", async () => {
       kind: z.string().optional(),
       model: z.string().optional(),
       provider: z.string().optional(),
+    }),
+    // `src/queues/ai-agent/index.ts` mounts this on the `processMasterAgent`
+    // job payload.
+    masterAgentPageContextSchema: z.object({
+      page: z.string(),
+      resource: z.string().optional(),
+      id: z.string().optional(),
     }),
   }
 })
