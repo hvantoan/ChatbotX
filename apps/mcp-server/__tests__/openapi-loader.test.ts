@@ -26,10 +26,16 @@ describe("toSnakeCase", () => {
     expect(toSnakeCase(input)).toBe(expected)
   })
 
-  // Documented gap: a run of acronym-like segments (e.g. an `MCPServers`
-  // resource) does not split the way a human would expect. Not exercised by
-  // any current operationId — revisit if one is ever added.
-  test.todo("aiMCPServers -> ai_mcpservers")
+  // Documented gap: a trailing run of acronym segments (e.g. an `MCPServers`
+  // resource) keeps the acronym glued to the following word instead of
+  // splitting the way a human would expect. No current operationId contains
+  // such a run, so the gap is unreachable today. It is pinned rather than left
+  // as `todo` so a change to the splitter is noticed instead of silently
+  // renaming MCP tools and CLI commands built from the same helper.
+  test("an acronym run followed by a segment stays glued (documented gap)", () => {
+    expect(toSnakeCase("aiMCPServers")).toBe("ai_mcpservers")
+    expect(toSnakeCase("aiMcpServers")).toBe("ai_mcp_servers")
+  })
 })
 
 describe("isWorkspaceTokenOperation", () => {
