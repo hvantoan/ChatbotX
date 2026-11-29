@@ -61,6 +61,11 @@ const { aiDefaultsService, listModels, normalizeMasterAgentPermissions } =
 vi.mock("@inboxos.io/business", () => ({
   aiDefaultsService,
   normalizeMasterAgentPermissions,
+  // `packages/auth` resolves trusted origins through this service when the
+  // auth context initializes. Without it the mock throws from `trustedOrigins`
+  // inside better-auth, where the rejection is unhandled — all tests pass but
+  // the CI run still fails.
+  customDomainService: { listActiveDomains: vi.fn(async () => []) },
   hasWorkspacePermission: (
     permissions: Record<string, boolean | undefined>,
     key: string,
