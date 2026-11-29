@@ -699,6 +699,21 @@ inboxos ai-mcp-servers delete <id>
 
 ---
 
+### `ai-providers`
+
+```bash
+inboxos ai-providers get-defaults                     # Classify + LLM fallback lists
+inboxos ai-providers update-defaults --llmModels '[{"provider":"openai","model":"gpt-5"}]'
+inboxos ai-providers list-models --provider openai    # Real model ids from the provider
+inboxos ai-providers list-models --integrationId <id> # OpenAI-compatible connection
+```
+
+The two default lists are what every AI feature falls back to. `list-models`
+asks the connected provider live (cached five minutes, never stored); if it
+lists nothing, type a model id yourself.
+
+---
+
 ### `analytics`
 
 All commands take a time range (`--from --to --timezone`); several also take `--granularity`.
@@ -1076,8 +1091,10 @@ Click stats: `inboxos analytics magic-links-stats --linkId <id>`.
 ```bash
 inboxos master-agent send-message --message "<task description>"    # [--sessionId]; runs one agent turn, returns the session
 inboxos master-agent get-session <sessionId>                          # Poll until status is completed/failed; pendingActions included
+inboxos master-agent list-sessions                                    # Your own sessions, newest first [--cursor --limit]
+inboxos master-agent count-pending-actions                            # Approvals waiting in your sessions (launcher badge)
 inboxos master-agent get-config                                       # Read the agent configuration
-inboxos master-agent update-config --enabled --autoApproveDiff        # Write it (models/prompt flags)
+inboxos master-agent update-config --enabled --autoApproveDiff        # Write it (--llmModels/--classifyModels/--prompt)
 inboxos master-agent confirm-pending-action <actionId>                # Approve: executes the stored call with your identity
 inboxos master-agent reject-pending-action <actionId>                 # Reject: the call never runs
 ```
@@ -1085,6 +1102,9 @@ inboxos master-agent reject-pending-action <actionId>                 # Reject: 
 The agent operates the workspace through the public API itself. Actions the
 spec marks as needing approval become rows in `pendingActions[]` — nothing
 executes until a human confirms one. Times are read as `Asia/Saigon`.
+`send-message` accepts `--context` (`{"page":"flows","resource":"flow","id":"..."}`)
+so "this flow" resolves without a follow-up question. An empty model list
+inherits the workspace defaults (`ai-providers get-defaults`).
 
 ---
 

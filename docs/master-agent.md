@@ -15,7 +15,11 @@ member / workspace-token caller
       stores user turn + pending assistant row in MasterAgentMessage
       enqueues processMasterAgent on the aiAgent queue
   → worker consumer (apps/worker/src/ai-agent/handlers/process-master-agent.ts)
-      loads the session, the MasterAgentConfig and the API catalog
+      loads the session and the MasterAgentConfig
+      runs ONE cheap classify call (apps/worker/src/lib/master-agent/router.ts):
+        chat     → answer without the catalog (no tools)
+        off_topic→ fixed reply, no model call at all
+        operate  → the full turn (the default, and the fail-open route)
       mints a 5-minute internal credential for the turn
       runs generateText with the catalog meta-tools
   → meta-tools (apps/worker/src/lib/master-agent/run.ts)
@@ -27,13 +31,82 @@ member / workspace-token caller
 ### Configuration — not an AIAgent row
 
 The Master Agent is **not** a record in `AIAgent`. Its configuration lives in
-`MasterAgentConfig` (one row per workspace): `models` (the
-`AIAgentProviderModels` shape, picking from the workspace's connected AI
-integrations), an extra `prompt` appended after the built-in system prompt,
-`enabled`, and `autoApproveDiff`. Read/write via `masterAgent.getConfig` /
+`MasterAgentConfig` (one row per workspace): `llmModels` (reply models) and
+`classifyModels` (the router's models), both in the `AIAgentProviderModels`
+shape and both picking from the workspace's connected AI integrations, an extra
+`prompt` appended after the built-in system prompt, `enabled`, and
+`autoApproveDiff`. Read/write via `masterAgent.getConfig` /
 `masterAgent.updateConfig` — public procedures like everything else
-(invariant 23). The UI page (`/space/{workspaceId}/master-agent`) exposes the
-same form; writing it requires the `flows` permission.
+(invariant 23).
+
+**An empty list means "inherit the workspace default"** (see
+[ai-providers.md](./ai-providers.md)). `getConfig` therefore returns both the
+stored lists and the resolved ones (`effectiveLlmModels`,
+`effectiveClassifyModels`), so the settings form can show which model actually
+runs. `llmModels` maps onto the physical `models` column: the original
+`*_master_agent` migration is not on `main` yet, and renaming a column the very
+next migration still has to migrate buys nothing.
+
+The UI lives at Settings → Master Agent
+(`/space/{workspaceId}/settings/master-agent`); writing it requires the
+`masterAgentManage` permission.
+
+### Where the chat lives — a floating launcher, not a page
+
+Every `/space/{workspaceId}/*` page (both layout trees, including the flow
+editor's no-sidebar one) mounts a floating Master Agent button
+(`features/master-agent/components/master-agent-launcher.tsx`). Clicking it
+opens a panel at the same spot: session list (`masterAgent.listSessions`), the
+chat, a full-screen toggle, and a badge with pending approvals
+(`masterAgent.countPendingActions`, polled every 30s while the panel is closed
+and never from a background tab). The panel is a lazy `next/dynamic` chunk; only
+the round button ships in the initial bundle.
+
+The old `/space/{workspaceId}/master-agent` page is gone (it redirects to the
+workspace home) and its sidebar entry was removed.
+
+### Permissions
+
+Two flags in `workspaceMemberPermissionsSchema`, normalized by
+`normalizeMasterAgentPermissions` (`packages/business/src/master-agent/permissions.ts`):
+
+| Level | Gives |
+|---|---|
+| `masterAgentUse` | Sees the launcher when the agent is ready, chats, decides their own session's pending actions. |
+| `masterAgentManage` | Also edits the configuration (prompt, enabled, autoApproveDiff, model overrides) and manages AI providers/defaults. Implies `use`. |
+
+`superAdmin` implies both; a stored row without the keys parses as `false`
+(fail closed). The data migration backfilled `masterAgentManage`/`Use` for every
+member that had `flows`, so nobody who could configure the agent lost access.
+
+### The router (classify)
+
+`decideMasterAgentRoute` runs before the turn and answers one structured
+question:
+
+```text
+{ route: "chat" | "operate" | "off_topic",
+  guideGroup?: "inbox-and-handover" | "contacts-and-pipelines" | "flows-and-automation" }
+```
+
+- Models: the agent's `classifyModels`, else the workspace Classify default,
+  else the router is skipped (`no_models`).
+- `chat` answers with the LLM models and **no tools**; `off_topic` sends a fixed
+  localized reply with no model call; `operate` runs the full turn and preloads
+  the named guide (the same text `get_guide` returns).
+- **Fail-open**: no model, timeout (3s), error or an unparsable answer all route
+  to `operate`. The router never decides approvals — HITL stays server-side in
+  the catalog.
+
+### Page context
+
+`sendMessage` accepts an optional bounded `context: { page, resource?, id? }`
+(`masterAgentPageContextSchema`; page ≤ 64, resource ≤ 32, id ≤ 64,
+`[A-Za-z0-9_-]`). The launcher derives it from the pathname
+(`features/master-agent/lib/page-context.ts`), and the worker injects it as a
+one-line "Current page: …" note. **No resource data is sent**: the agent reads
+the resource itself through the API with the caller's permissions, so a forged
+context can only mislead the framing, never widen access.
 
 ### The catalog is the toolset
 
@@ -153,9 +226,12 @@ never reinterpreted as a token session.
 - **MCP OAuth** — the middleware folds the user into the synthetic id
   `oauth:<clientId>:<userId>`; the API extracts that user id so the turn acts
   as that member instead of minting a credential no token row can resolve.
-- **Config writes** (`updateConfig`) require the `flows` permission for member
+- **Config writes** (`updateConfig`) require `masterAgentManage` for member
   callers — the prompt steers every member's turns and `autoApproveDiff`
   switches review off workspace-wide.
+- **Starting a turn** (`sendMessage`, `listSessions`, `countPendingActions`)
+  requires `masterAgentUse` for member callers: a member without it cannot
+  open a chat, so no credential is ever minted for them.
 
 ## Public API surface
 
@@ -163,21 +239,32 @@ never reinterpreted as a token session.
 |---|---|
 | `masterAgent.sendMessage` | Runs one turn. Scope: `automation`. Returns the session as it now stands (assistant row `pending`). |
 | `masterAgent.getSession` | Messages + pending actions of one session, workspace-scoped. |
-| `masterAgent.getConfig` / `masterAgent.updateConfig` | The configuration row. |
+| `masterAgent.listSessions` | The caller's own sessions, keyset-paginated (`cursor`/`limit`); superAdmin sees all. |
+| `masterAgent.countPendingActions` | Approvals waiting in the caller's own sessions (the launcher badge). |
+| `masterAgent.getConfig` / `masterAgent.updateConfig` | The configuration row (`llmModels`, `classifyModels` + resolved lists). |
 | `masterAgent.confirmPendingAction` / `masterAgent.rejectPendingAction` | The review decision. Confirm executes server-side with the caller's identity. |
 
-Private counterparts power the chat page under the same service methods.
+Private counterparts power the launcher panel and Settings → Master Agent under
+the same service methods.
 
 ## Data model
 
 - `MasterAgentMessage` — session history (workspace, sessionId, role, content,
   status, createdById / createdByTokenId owner binding).
-- `MasterAgentConfig` — one row per workspace.
+- `MasterAgentConfig` — one row per workspace (`llmModels` on the physical
+  `models` column, `classifyModels`, prompt, enabled, autoApproveDiff).
 - `MasterAgentPendingAction` — approval queue (status `pending`/`approved`/
   `rejected`/`expired`/`failed`, frozen execution, result, decidedById,
   expiresAt).
+- `WorkspaceAiDefaults` — one row per workspace: the Classify and LLM fallback
+  lists every AI feature resolves against. Cascades with the workspace (its
+  unique `workspaceId` index is the leading index the purge needs).
 
-All three ship in **one** squashed migration (`*_master_agent`).
+The three Master Agent tables ship in `*_master_agent` /
+`*_master_agent_owner_binding`; the revamp adds
+`*_master_agent_ai_defaults` (new table + `MasterAgentConfig.classifyModels`
+with a real `DEFAULT '[]'`). That migration was generated and reviewed but
+**not applied** — applying it needs the operator's approval.
 
 ### Full turn history (trace): required, not implemented yet
 
