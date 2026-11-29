@@ -41,6 +41,8 @@ const fullPermissions: WorkspaceMemberPermissions = {
   emailAndPhone: true,
   broadcast: true,
   ecommerce: true,
+  masterAgentUse: true,
+  masterAgentManage: true,
 }
 
 describe("ToolsList — permission gating for the click-to-message-ads card", () => {
