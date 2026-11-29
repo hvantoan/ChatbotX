@@ -29,7 +29,7 @@ This file summarizes how **InboxOS** (this repository) is structured and how to 
 
 ## Stack (high level)
 
-- **TypeScript 5**, **React 19**, **Next.js 16** (builder)
+- **TypeScript 7**, **React 19**, **Next.js 16** (builder)
 - **Drizzle ORM** + **PostgreSQL** (with **pgvector**)
 - **Redis** + **BullMQ** for queues
 - **S3-compatible** storage (e.g. RustFS locally via Docker)
