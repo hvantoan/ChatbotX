@@ -8,7 +8,7 @@
 #
 # Usage:
 #   ./scripts/stack-up.sh             # env → build (cached) → up → verify
-#   ./scripts/stack-up.sh --build     # force rebuild of app images
+#   ./scripts/stack-up.sh --build     # rebuild app images without the layer cache
 #   ./scripts/stack-up.sh --logs      # same, then tail all service logs
 #   ./scripts/stack-up.sh --down      # stop the whole stack (keeps volumes)
 #   ./scripts/stack-up.sh --reset     # down -v + wipe .env.docker, then full up
@@ -173,10 +173,28 @@ stop_host_dev
 ensure_base_env
 write_docker_env
 
-log "docker compose up (build$([[ "${1:-}" == "--build" ]] && echo ' --build'))…"
-up_args=(-d --remove-orphans)
-[[ "${1:-}" == "--build" ]] && up_args+=(--build)
-"${COMPOSE[@]}" --profile zalo-personal up "${up_args[@]}"
+# Build one service at a time. `up --build` builds every app image in parallel,
+# and each Dockerfile gives Node a 4GB heap, so builder + worker + realtime +
+# javascript-executor together exhaust a 16–24GB machine. Services without a
+# `build:` section are skipped by `compose build`.
+build_sequentially() {
+  local svc
+  for svc in $("${COMPOSE[@]}" --profile zalo-personal config --services); do
+    log "building ${svc}…"
+    "${COMPOSE[@]}" --profile zalo-personal build "$@" "$svc"
+  done
+}
+
+# Always build here (layer cache keeps unchanged images fast) so `up` never
+# falls back to its own parallel build for missing images. --build skips the
+# layer cache.
+if [[ "${1:-}" == "--build" ]]; then
+  build_sequentially --no-cache
+else
+  build_sequentially
+fi
+log "docker compose up…"
+"${COMPOSE[@]}" --profile zalo-personal up -d --remove-orphans --no-build
 # Bucket init runs to exit-0 (one-shot); start it explicitly since nothing
 # depends_on it.
 "${COMPOSE[@]}" up -d filesystem-init >/dev/null 2>&1 || true
