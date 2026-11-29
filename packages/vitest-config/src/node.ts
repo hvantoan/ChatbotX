@@ -55,7 +55,9 @@ const DEFAULT_MAX_WORKERS = 4
  * Worker sizing. `turbo run test --concurrency=N` runs N workspace suites at
  * once, but turbo does NOT parallelize *within* a suite: each suite is one
  * `vitest run` process, so wall clock is bounded below by the slowest single
- * suite (builder: 248 files). Task-level concurrency therefore cannot shorten
+ * suite (builder; 248 files when the measurements below were taken, 1.204 at
+ * the 2026-11 test-suite audit — `node scripts/test-suite-inventory.mjs areas`
+ * prints the current count). Task-level concurrency therefore cannot shorten
  * the critical path — only vitest's own workers can.
  *
  * Budget: each CI test shard is a 4-vCPU runner running `--concurrency=2`
@@ -68,9 +70,11 @@ const DEFAULT_MAX_WORKERS = 4
  * on a 4-vCPU runner schedules 10 suites x 4 threads and CPU-bound suites hit
  * the 30s timeout — see the `check` job in release.yml for the incident.
  *
- * Measured on builder (248 files, CI env, cold): forks/2w 71.9s (the previous
- * setting), threads/2w 66.6s, threads/3w 47.5s, threads/4w 42.3s — all 248
- * files green. The same cap applies locally so an accidental workspace-wide
+ * Measured on builder (248 files at the time, CI env, cold): forks/2w 71.9s
+ * (the previous setting), threads/2w 66.6s, threads/3w 47.5s, threads/4w 42.3s
+ * — all 248 files green. The suite has since grown ~5x (1.204 files), so treat
+ * these as relative comparisons between pool/worker settings, not as today's
+ * wall clock. The same cap applies locally so an accidental workspace-wide
  * selection cannot use one worker per host core. Set `VITEST_MAX_WORKERS` to
  * experiment without editing this preset — it is declared in the root
  * turbo.json `passThroughEnv` so it survives turbo's strict env mode.
@@ -112,7 +116,8 @@ const config: ViteUserConfig = defineConfig({
     //
     // MSW is deliberately NOT global. Booting `setupServer()` costs a ~7MB
     // module graph plus three lifecycle hooks in EVERY test file, while only
-    // 24 files across 7 workspaces actually mock HTTP (0 of builder's 248).
+    // 24 files across 7 workspaces actually mock HTTP (0 of builder's 248 at
+    // the time of that count).
     // Those workspaces opt in via `msw-setup-files` below.
     //
     // Trade-off: suites without MSW lose its `onUnhandledRequest: "error"`

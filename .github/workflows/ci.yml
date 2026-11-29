@@ -236,10 +236,13 @@ jobs:
           pnpm turbo run test --affected --concurrency=2 -- --shard=${{ matrix.shard }}/${{ matrix.total }}
 
       # Turbo does not parallelize *within* a suite, so wall clock is bounded
-      # by the slowest single suite — builder (248 files), which is ~40% of
-      # total test CPU and scales to 4 vitest workers (see the measurements in
+      # by the slowest single suite — builder, ~40% of total test CPU, and it
+      # scales to 4 vitest workers (measurements in
       # packages/vitest-config/src/node.ts). The preset gives each suite 4
-      # workers on the `threads` pool.
+      # workers on the `threads` pool. That comment records the measurements
+      # taken at 248 builder test files; `node
+      # scripts/test-suite-inventory.mjs areas` prints the current count
+      # (1.204 at the 2026-11 test-suite audit, up ~5x).
       #
       # concurrency=2 slightly oversubscribes the 4 vCPUs by design: the 55
       # other suites are small and mostly I/O- and import-bound, so letting one
