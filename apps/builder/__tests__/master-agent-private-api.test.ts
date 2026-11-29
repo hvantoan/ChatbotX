@@ -30,20 +30,27 @@ const {
   executePendingActionConfirmation: vi.fn(),
 }))
 
-vi.mock("@inboxos.io/business", () => ({
-  workspaceMemberService: { findMembership },
-  resolveWorkspaceAccess,
-  isWorkspaceScheduledForDeletion,
-  userQuotaService: { getAccessState },
-  quotaEnforcementService: { isAtLimit },
-  masterAgentService: {
-    sendMessage,
-    getSession,
-    getConfigView,
-    upsertConfig,
-    rejectPendingAction,
-  },
-}))
+// `normalizeMasterAgentPermissions` is a pure function the access-control
+// assertions depend on, so delegate to the real implementation instead of a
+// hand-copied stub that could drift from `master-agent/permissions.ts`.
+vi.mock("@inboxos.io/business", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@inboxos.io/business")>()
+  return {
+    normalizeMasterAgentPermissions: actual.normalizeMasterAgentPermissions,
+    workspaceMemberService: { findMembership },
+    resolveWorkspaceAccess,
+    isWorkspaceScheduledForDeletion,
+    userQuotaService: { getAccessState },
+    quotaEnforcementService: { isAtLimit },
+    masterAgentService: {
+      sendMessage,
+      getSession,
+      getConfigView,
+      upsertConfig,
+      rejectPendingAction,
+    },
+  }
+})
 
 vi.mock("@/lib/master-agent/execute-pending-action", () => ({
   executePendingActionConfirmation,
@@ -97,7 +104,10 @@ const configView = {
   enabled: true,
   autoApproveDiff: false,
   prompt: null,
-  models: [],
+  llmModels: [],
+  classifyModels: [],
+  effectiveLlmModels: [],
+  effectiveClassifyModels: [],
 }
 
 const invoke = (procedure: unknown, input: unknown) =>
@@ -135,7 +145,8 @@ const everyProcedureInput = {
   enabled: true,
   autoApproveDiff: false,
   prompt: null,
-  models: [],
+  llmModels: [],
+  classifyModels: [],
 }
 
 beforeEach(() => {
@@ -174,9 +185,9 @@ describe("Master Agent private API access control", () => {
     expect(getSession).not.toHaveBeenCalled()
   })
 
-  test("any member may chat and read sessions — per-operation rights come from the credential", async () => {
+  test("a member holding masterAgentUse may chat — per-operation rights come from the credential", async () => {
     signIn()
-    memberOf({})
+    memberOf({ masterAgentUse: true })
     sendMessage.mockResolvedValue(session)
 
     const result = await invoke(
@@ -199,7 +210,7 @@ describe("Master Agent private API access control", () => {
 describe("sendMasterAgentMessageAPI", () => {
   beforeEach(() => {
     signIn()
-    memberOf({})
+    memberOf({ masterAgentUse: true })
   })
 
   test("continues an existing session", async () => {
@@ -264,7 +275,7 @@ describe("config procedures", () => {
     expect(result).toMatchObject({ configured: true, enabled: true })
   })
 
-  test("updateConfig requires the flows permission", async () => {
+  test("updateConfig requires the masterAgentManage permission", async () => {
     signIn()
     memberOf({ contacts: true })
 
@@ -274,15 +285,16 @@ describe("config procedures", () => {
         enabled: true,
         autoApproveDiff: false,
         prompt: null,
-        models: [],
+        llmModels: [],
+        classifyModels: [],
       }),
     ).rejects.toMatchObject({ code: "masterAgentForbidden" })
     expect(upsertConfig).not.toHaveBeenCalled()
   })
 
-  test("a flows-permission member may update the config", async () => {
+  test("a masterAgentManage member may update the config", async () => {
     signIn()
-    memberOf({ flows: true })
+    memberOf({ masterAgentManage: true })
     upsertConfig.mockResolvedValue({ ...configView, autoApproveDiff: true })
 
     const result = await invoke(
@@ -292,7 +304,8 @@ describe("config procedures", () => {
         enabled: true,
         autoApproveDiff: true,
         prompt: "be brief",
-        models: [{ provider: "openai", model: "gpt-x" }],
+        llmModels: [{ provider: "openai", model: "gpt-x" }],
+        classifyModels: [{ provider: "openai", model: "gpt-x-mini" }],
       },
     )
 
@@ -302,7 +315,8 @@ describe("config procedures", () => {
       enabled: true,
       autoApproveDiff: true,
       prompt: "be brief",
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [{ provider: "openai", model: "gpt-x-mini" }],
     })
   })
 })
