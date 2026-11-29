@@ -1188,6 +1188,8 @@ class WorkspaceService extends BaseService {
           emailAndPhone: true,
           broadcast: true,
           ecommerce: true,
+          masterAgentUse: true,
+          masterAgentManage: true,
         },
         notificationTypes: DEFAULT_MEMBER_NOTIFICATION_TYPES,
         notificationChannels: DEFAULT_MEMBER_NOTIFICATION_CHANNELS,

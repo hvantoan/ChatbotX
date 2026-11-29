@@ -62,6 +62,8 @@ async function main() {
         emailAndPhone: true,
         broadcast: true,
         ecommerce: true,
+        masterAgentUse: true,
+        masterAgentManage: true,
       },
     })
   }

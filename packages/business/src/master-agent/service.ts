@@ -1,4 +1,15 @@
-import { and, db, eq, gt, lt } from "@inboxos.io/database/client"
+import {
+  and,
+  count,
+  db,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lt,
+  max,
+  sql,
+} from "@inboxos.io/database/client"
 import {
   type MasterAgentHitlPolicy,
   type MasterAgentMessageRole,
@@ -19,6 +30,8 @@ import type {
 } from "@inboxos.io/database/types"
 import { createId } from "@inboxos.io/utils"
 import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
+import { resolveModelList } from "../ai-defaults/resolve-models"
+import { aiDefaultsService } from "../ai-defaults/service"
 import { notFoundException, validationException } from "../errors"
 
 /**
@@ -30,6 +43,8 @@ export const MASTER_AGENT_TIMEZONE = "Asia/Saigon"
 
 const SESSION_MESSAGE_LIMIT = 200
 const SESSION_PENDING_ACTION_LIMIT = 50
+const SESSION_LIST_DEFAULT_LIMIT = 20
+const SESSION_LIST_MAX_LIMIT = 50
 
 /** A pending action lives at most this long before it expires lazily. */
 export const MASTER_AGENT_PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000
@@ -58,7 +73,11 @@ export type MasterAgentMessageView = {
   createdAt: Date
 }
 
-import type { MasterAgentPendingActionExecutionShape } from "@inboxos.io/database/partials"
+import type {
+  AIAgentProviderModels,
+  MasterAgentPageContext,
+  MasterAgentPendingActionExecutionShape,
+} from "@inboxos.io/database/partials"
 
 /** The frozen HTTP shape of a pending action's catalog call — see partials. */
 export type MasterAgentPendingActionExecution =
@@ -90,12 +109,38 @@ export type MasterAgentSessionView = {
   pendingActions: MasterAgentPendingActionView[]
 }
 
+/**
+ * One row of the chat launcher's session list. `preview` is the latest
+ * message's text, `status` that message's turn status, and
+ * `pendingActionCount` how many approvals the session is holding.
+ */
+export type MasterAgentSessionSummary = {
+  sessionId: string
+  lastMessageAt: Date
+  status: MasterAgentMessageStatus
+  preview: string
+  pendingActionCount: number
+}
+
+export type MasterAgentSessionList = {
+  sessions: MasterAgentSessionSummary[]
+  /** Pass back as `cursor` for the next page; null on the last page. */
+  nextCursor: string | null
+}
+
 export type MasterAgentConfigView = {
   configured: boolean
   enabled: boolean
   autoApproveDiff: boolean
   prompt: string | null
-  models: unknown[]
+  /** The agent's own reply models; empty = inherit the workspace LLM default. */
+  llmModels: unknown[]
+  /** The agent's own classify models; empty = inherit the workspace classify default. */
+  classifyModels: unknown[]
+  /** What the agent actually replies with, after the workspace default. */
+  effectiveLlmModels: unknown[]
+  /** What the agent's router actually classifies with, after the default. */
+  effectiveClassifyModels: unknown[]
 }
 
 /**
@@ -182,6 +227,8 @@ class MasterAgentService {
     viewerIsSuperAdmin?: boolean
     message: string
     sessionId?: string | null
+    /** The page the operator was on; a router hint, never resource data. */
+    context?: MasterAgentPageContext | null
   }): Promise<MasterAgentSessionView> {
     const content = input.message.trim()
     if (!content) {
@@ -266,6 +313,7 @@ class MasterAgentService {
           messageId: assistant.id,
           memberId: input.memberId ?? null,
           tokenId: input.tokenId ?? null,
+          context: input.context ?? null,
         },
       },
       // Deterministic per turn: a retried request cannot double-run one reply.
@@ -468,34 +516,61 @@ class MasterAgentService {
     workspaceId: string
   }): Promise<MasterAgentConfigView> {
     const row = await this.getConfig(input)
+    const llmModels = (row?.llmModels ?? []) as AIAgentProviderModels
+    const classifyModels = (row?.classifyModels ?? []) as AIAgentProviderModels
+    const defaults = row ? await aiDefaultsService.get(input.workspaceId) : null
     return {
       configured: row !== null,
       enabled: row?.enabled ?? false,
       autoApproveDiff: row?.autoApproveDiff ?? false,
       prompt: row?.prompt ?? null,
-      models: (row?.models ?? []) as unknown[],
+      llmModels: llmModels as unknown[],
+      classifyModels: classifyModels as unknown[],
+      // The view carries both the stored override and what it resolves to, so
+      // the settings form can show "using workspace default: ..." read-only
+      // without a second round trip.
+      effectiveLlmModels: resolveModelList({
+        kind: "llm",
+        override: llmModels,
+        defaults,
+      }) as unknown[],
+      effectiveClassifyModels: resolveModelList({
+        kind: "classify",
+        override: classifyModels,
+        defaults,
+      }) as unknown[],
     }
   }
 
   /**
    * Creates or replaces the workspace's one config row, upserted on the
-   * workspace unique key. `models` is validated by the caller's zod schema
-   * before it gets here.
+   * workspace unique key. Both model lists are validated by the caller's zod
+   * schema before they get here.
+   *
+   * An empty list is not an error: it means "inherit the workspace default"
+   * (`aiDefaultsService.resolveModels`). The writer rejects an enabled agent
+   * only when neither list nor any workspace default can produce a model.
    */
   async upsertConfig(input: {
     workspaceId: string
     enabled: boolean
     autoApproveDiff: boolean
     prompt: string | null
-    models: unknown[]
+    llmModels: unknown[]
+    classifyModels: unknown[]
   }): Promise<MasterAgentConfigView> {
-    // An enabled agent with no model fails every turn, so the write is
-    // rejected here: the form and the public API both come through this path.
-    if (input.enabled && input.models.length === 0) {
-      throw validationException(
-        "models",
-        "An enabled Master Agent needs at least one model.",
-      )
+    if (input.enabled) {
+      const resolved = await aiDefaultsService.resolveModels({
+        workspaceId: input.workspaceId,
+        kind: "llm",
+        override: input.llmModels as AIAgentProviderModels,
+      })
+      if (resolved.length === 0) {
+        throw validationException(
+          "llmModels",
+          "An enabled Master Agent needs a reply model: pick one here or set a workspace LLM default.",
+        )
+      }
     }
     await db
       .insert(masterAgentConfigModel)
@@ -504,7 +579,8 @@ class MasterAgentService {
         enabled: input.enabled,
         autoApproveDiff: input.autoApproveDiff,
         prompt: input.prompt,
-        models: input.models as never,
+        llmModels: input.llmModels as never,
+        classifyModels: input.classifyModels as never,
       })
       .onConflictDoUpdate({
         target: masterAgentConfigModel.workspaceId,
@@ -512,10 +588,199 @@ class MasterAgentService {
           enabled: input.enabled,
           autoApproveDiff: input.autoApproveDiff,
           prompt: input.prompt,
-          models: input.models as never,
+          llmModels: input.llmModels as never,
+          classifyModels: input.classifyModels as never,
         },
       })
     return await this.getConfigView({ workspaceId: input.workspaceId })
+  }
+
+  /**
+   * The caller's sessions, newest activity first, one page at a time. A
+   * session is listed only for the principal that started it (the rule
+   * `getSession` enforces); a superAdmin sees every session in the workspace,
+   * which is the trace they need when a member reports a bad turn.
+   *
+   * Keyset pagination on `(lastMessageAt, sessionId)`: a session that gets a
+   * new message between two pages moves to the top instead of duplicating, and
+   * no OFFSET scan is needed.
+   */
+  async listSessions(input: {
+    workspaceId: string
+    memberId?: string | null
+    tokenId?: string | null
+    viewerIsSuperAdmin?: boolean
+    cursor?: string | null
+    limit?: number
+  }): Promise<MasterAgentSessionList> {
+    const limit = Math.min(
+      Math.max(input.limit ?? SESSION_LIST_DEFAULT_LIMIT, 1),
+      SESSION_LIST_MAX_LIMIT,
+    )
+    const cursor = decodeSessionCursor(input.cursor ?? null)
+    const lastMessageAt = max(masterAgentMessageModel.createdAt)
+    const conditions = [
+      eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+    ]
+    const owner = this.messageOwnerCondition(input)
+    if (owner) {
+      conditions.push(owner)
+    }
+
+    const rows = await db
+      .select({
+        sessionId: masterAgentMessageModel.sessionId,
+        lastMessageAt,
+      })
+      .from(masterAgentMessageModel)
+      .where(and(...conditions))
+      .groupBy(masterAgentMessageModel.sessionId)
+      // One builder shape for both cases: no cursor means "no bound".
+      .having(
+        cursor
+          ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
+          : sql`true`,
+      )
+      .orderBy(desc(lastMessageAt), desc(masterAgentMessageModel.sessionId))
+      .limit(limit + 1)
+
+    const page = rows.slice(0, limit)
+    const sessionIds = page.map((row) => row.sessionId)
+    if (sessionIds.length === 0) {
+      return { sessions: [], nextCursor: null }
+    }
+
+    const [latestMessages, pendingCounts] = await Promise.all([
+      db
+        .selectDistinctOn([masterAgentMessageModel.sessionId], {
+          sessionId: masterAgentMessageModel.sessionId,
+          content: masterAgentMessageModel.content,
+          status: masterAgentMessageModel.status,
+        })
+        .from(masterAgentMessageModel)
+        .where(
+          and(
+            eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+            inArray(masterAgentMessageModel.sessionId, sessionIds),
+          ),
+        )
+        .orderBy(
+          masterAgentMessageModel.sessionId,
+          desc(masterAgentMessageModel.createdAt),
+          desc(masterAgentMessageModel.id),
+        ),
+      db
+        .select({
+          sessionId: masterAgentPendingActionModel.sessionId,
+          value: count(),
+        })
+        .from(masterAgentPendingActionModel)
+        .where(
+          and(
+            eq(masterAgentPendingActionModel.workspaceId, input.workspaceId),
+            inArray(masterAgentPendingActionModel.sessionId, sessionIds),
+            eq(
+              masterAgentPendingActionModel.status,
+              masterAgentPendingActionStatuses.enum.pending,
+            ),
+            gt(masterAgentPendingActionModel.expiresAt, new Date()),
+          ),
+        )
+        .groupBy(masterAgentPendingActionModel.sessionId),
+    ])
+
+    const latestBySession = new Map(
+      latestMessages.map((row) => [row.sessionId, row]),
+    )
+    const pendingBySession = new Map(
+      pendingCounts.map((row) => [row.sessionId, Number(row.value)]),
+    )
+
+    const sessions = page.map((row) => {
+      const latest = latestBySession.get(row.sessionId)
+      return {
+        sessionId: row.sessionId,
+        lastMessageAt: row.lastMessageAt ?? new Date(0),
+        status: latest?.status ?? masterAgentMessageStatuses.enum.completed,
+        preview: latest?.content ?? "",
+        pendingActionCount: pendingBySession.get(row.sessionId) ?? 0,
+      }
+    })
+
+    const last = page.at(-1)
+    return {
+      sessions,
+      nextCursor:
+        rows.length > limit && last
+          ? encodeSessionCursor({
+              sessionId: last.sessionId,
+              lastMessageAt: last.lastMessageAt ?? new Date(0),
+            })
+          : null,
+    }
+  }
+
+  /**
+   * How many approvals are waiting in the caller's own sessions — the badge on
+   * the closed chat launcher. Expired rows are not counted: they can no longer
+   * be decided.
+   */
+  async countPendingActions(input: {
+    workspaceId: string
+    memberId?: string | null
+    tokenId?: string | null
+    viewerIsSuperAdmin?: boolean
+  }): Promise<number> {
+    const owner = this.messageOwnerCondition(input)
+    const ownedSessions = db
+      .select({ sessionId: masterAgentMessageModel.sessionId })
+      .from(masterAgentMessageModel)
+      .where(
+        owner
+          ? and(
+              eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+              owner,
+            )
+          : eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+      )
+
+    const [row] = await db
+      .select({ value: count() })
+      .from(masterAgentPendingActionModel)
+      .where(
+        and(
+          eq(masterAgentPendingActionModel.workspaceId, input.workspaceId),
+          eq(
+            masterAgentPendingActionModel.status,
+            masterAgentPendingActionStatuses.enum.pending,
+          ),
+          gt(masterAgentPendingActionModel.expiresAt, new Date()),
+          inArray(masterAgentPendingActionModel.sessionId, ownedSessions),
+        ),
+      )
+    return Number(row?.value ?? 0)
+  }
+
+  /**
+   * The `MasterAgentMessage` filter that scopes a read to its owner: a member
+   * reads their own sessions, a workspace token the ones it started, a
+   * superAdmin everything. No principal at all matches nothing (fail closed).
+   */
+  private messageOwnerCondition(input: {
+    memberId?: string | null
+    tokenId?: string | null
+    viewerIsSuperAdmin?: boolean
+  }) {
+    if (input.viewerIsSuperAdmin) {
+      return
+    }
+    if (input.memberId) {
+      return eq(masterAgentMessageModel.createdById, input.memberId)
+    }
+    if (input.tokenId) {
+      return eq(masterAgentMessageModel.createdByTokenId, input.tokenId)
+    }
+    return sql`false`
   }
 
   /**
@@ -726,3 +991,36 @@ class MasterAgentService {
 
 export const masterAgentService = new MasterAgentService()
 export { MasterAgentService }
+
+/**
+ * Session cursor: `lastMessageAt` + `sessionId`, base64url-encoded so it stays
+ * opaque to clients. An unparsable cursor reads as "first page" instead of an
+ * error — a cursor from a cleared history must not break the panel.
+ */
+const encodeSessionCursor = (input: {
+  sessionId: string
+  lastMessageAt: Date
+}): string =>
+  Buffer.from(
+    `${input.lastMessageAt.toISOString()}|${input.sessionId}`,
+    "utf8",
+  ).toString("base64url")
+
+const decodeSessionCursor = (
+  cursor: string | null,
+): { sessionId: string; lastMessageAt: Date } | null => {
+  if (!cursor) {
+    return null
+  }
+  const [rawDate, sessionId] = Buffer.from(cursor, "base64url")
+    .toString("utf8")
+    .split("|")
+  if (!(rawDate && sessionId)) {
+    return null
+  }
+  const lastMessageAt = new Date(rawDate)
+  if (Number.isNaN(lastMessageAt.getTime())) {
+    return null
+  }
+  return { sessionId, lastMessageAt }
+}

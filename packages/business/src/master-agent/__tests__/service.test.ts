@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   findFirstConfig: vi.fn(),
   findManyPendingAction: vi.fn(),
   findFirstPendingAction: vi.fn(),
+  findFirstAiDefaults: vi.fn(),
+  findManyIntegration: vi.fn(),
   insertValues: [] as Record<string, unknown>[],
   insertReturning: vi.fn(),
   insertOnConflict: vi.fn(),
@@ -31,6 +33,8 @@ vi.mock("@inboxos.io/database/client", () => {
         findMany: mocks.findManyPendingAction,
         findFirst: mocks.findFirstPendingAction,
       },
+      workspaceAiDefaultsModel: { findFirst: mocks.findFirstAiDefaults },
+      integrationModel: { findMany: mocks.findManyIntegration },
     },
     transaction: (callback: (tx: unknown) => Promise<unknown>) => callback(db),
     insert: () => ({
@@ -81,7 +85,18 @@ vi.mock("@inboxos.io/database/schema", () => ({
     enabled: "MasterAgentConfig.enabled",
     autoApproveDiff: "MasterAgentConfig.autoApproveDiff",
     prompt: "MasterAgentConfig.prompt",
-    models: "MasterAgentConfig.models",
+    llmModels: "MasterAgentConfig.models",
+    classifyModels: "MasterAgentConfig.classifyModels",
+  },
+  workspaceAiDefaultsModel: {
+    id: "WorkspaceAiDefaults.id",
+    workspaceId: "WorkspaceAiDefaults.workspaceId",
+    classifyModels: "WorkspaceAiDefaults.classifyModels",
+    llmModels: "WorkspaceAiDefaults.llmModels",
+  },
+  integrationModel: {
+    workspaceId: "Integration.workspaceId",
+    integrationType: "Integration.integrationType",
   },
   masterAgentPendingActionModel: {
     id: "MasterAgentPendingAction.id",
@@ -420,7 +435,10 @@ describe("config", () => {
       enabled: false,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
+      effectiveLlmModels: [],
+      effectiveClassifyModels: [],
     })
   })
 
@@ -429,7 +447,8 @@ describe("config", () => {
       enabled: true,
       autoApproveDiff: true,
       prompt: "custom",
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [],
     })
 
     const view = await masterAgentService.getConfigView({ workspaceId: "ws-1" })
@@ -447,7 +466,8 @@ describe("config", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [],
     })
 
     await masterAgentService.upsertConfig({
@@ -455,7 +475,8 @@ describe("config", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [{ provider: "openai", model: "gpt-x" }],
+      llmModels: [{ provider: "openai", model: "gpt-x" }],
+      classifyModels: [],
     })
 
     expect(mocks.insertValues.at(-1)).toMatchObject({
@@ -468,16 +489,18 @@ describe("config", () => {
     })
   })
 
-  test("an enabled agent cannot be saved without a model", async () => {
+  test("an enabled agent cannot be saved without a resolvable model", async () => {
+    mocks.findFirstAiDefaults.mockResolvedValue(null)
     await expect(
       masterAgentService.upsertConfig({
         workspaceId: "ws-1",
         enabled: true,
         autoApproveDiff: false,
         prompt: null,
-        models: [],
+        llmModels: [],
+        classifyModels: [],
       }),
-    ).rejects.toThrow("at least one model")
+    ).rejects.toThrow("needs a reply model")
     expect(mocks.insertValues).toHaveLength(0)
   })
 
@@ -486,7 +509,8 @@ describe("config", () => {
       enabled: false,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
     })
 
     await masterAgentService.upsertConfig({
@@ -494,7 +518,8 @@ describe("config", () => {
       enabled: false,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
     })
 
     expect(mocks.insertValues.at(-1)).toMatchObject({ enabled: false })

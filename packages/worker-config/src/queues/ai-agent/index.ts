@@ -1,3 +1,4 @@
+import { masterAgentPageContextSchema } from "@inboxos.io/database/partials"
 import { Queue } from "bullmq"
 import { z } from "zod"
 import {
@@ -183,6 +184,11 @@ const aiJobProcessMasterAgentSchema = z.object({
      */
     memberId: z.string().nullable().default(null),
     tokenId: z.string().nullable().default(null),
+    /**
+     * The page the operator was on when they sent the turn. Passed through to
+     * the worker's router prompt; never resource data.
+     */
+    context: masterAgentPageContextSchema.nullable().default(null),
   }),
 })
 

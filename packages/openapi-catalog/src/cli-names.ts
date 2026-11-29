@@ -87,6 +87,15 @@ const COMMAND_NAME_OVERRIDES: Readonly<Record<string, string>> = {
   "GET /v1/master-agent/sessions/{sessionId}": "master-agent:get-session",
   "GET /v1/master-agent/config": "master-agent:get-config",
   "PUT /v1/master-agent/config": "master-agent:update-config",
+  // The session list shares its group with `get-session`; without explicit
+  // names `GET` and `PATCH /v1/ai-providers/defaults` would both derive to
+  // `ai-providers:defaults` and the second would be silently dropped.
+  "GET /v1/master-agent/sessions": "master-agent:list-sessions",
+  "GET /v1/master-agent/pending-actions/count":
+    "master-agent:count-pending-actions",
+  "GET /v1/ai-providers/defaults": "ai-providers:get-defaults",
+  "PATCH /v1/ai-providers/defaults": "ai-providers:update-defaults",
+  "GET /v1/ai-providers/models": "ai-providers:list-models",
   "GET /v1/conversations/{conversationId}/messages/{messageId}/flow-response":
     "conversations:flow-response:get",
   // Pipeline actions are verbs on the pipeline or item, not sub-resources to "add".

@@ -67,3 +67,36 @@ export type MasterAgentPendingActionExecutionShape = {
   bodyParamNames: string[]
   toolName: string
 }
+
+/**
+ * The page the operator is looking at when they send a turn — a bounded hint,
+ * never resource data. The agent reads details itself through the catalog with
+ * the caller's own permissions, so a forged context can only mislead the
+ * model's framing, never widen access.
+ */
+export const masterAgentPageContextSchema = z.object({
+  /** Route segment inside the workspace, e.g. `inbox`, `flows`, `contacts`. */
+  page: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  /** Resource kind when the page is a detail view, e.g. `flow`, `contact`. */
+  resource: z
+    .string()
+    .trim()
+    .max(32)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
+  /** The open resource's id, when the page names one. */
+  id: z
+    .string()
+    .trim()
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
+})
+export type MasterAgentPageContext = z.infer<
+  typeof masterAgentPageContextSchema
+>
