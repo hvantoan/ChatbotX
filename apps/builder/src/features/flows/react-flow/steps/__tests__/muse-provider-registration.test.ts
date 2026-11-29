@@ -10,13 +10,15 @@ describe("muse provider registration", () => {
     expect(source).toContain('providerKey: "muse"')
   })
 
-  test("is listed right after OpenAI and before Claude", () => {
+  test("is listed in the perform-action menu and the AI providers registry", () => {
     const menu = readFileSync(
       "src/features/flows/react-flow/nodes/perform-action/menu.tsx",
       "utf8",
     )
+    // The AI provider settings entries live in their own registry now (the
+    // integrations registry holds channels and vendor settings only).
     const registry = readFileSync(
-      "src/features/integrations/settings-registry.ts",
+      "src/features/ai-providers/settings-registry.ts",
       "utf8",
     )
     const order = (source: string, keys: string[]) =>
@@ -30,14 +32,15 @@ describe("muse provider registration", () => {
     expect(menuOpenai).toBeLessThan(menuMuse)
     expect(menuMuse).toBeLessThan(menuClaude)
 
-    const [registryOpenai, registryMuse, registryNext] = order(registry, [
+    // Registered with the built-in providers, ahead of the catch-all
+    // OpenAI-compatible entry that has to stay last.
+    const [registryOpenai, registryMuse, registryCompatible] = order(registry, [
       'slug: "openai"',
       'slug: "muse"',
-      'slug: "gemini"',
+      'slug: "openai-compatible"',
     ])
     expect(registryOpenai).toBeLessThan(registryMuse)
-    expect(registryMuse).toBeLessThan(registryNext)
-    expect(registryMuse).toBeLessThan(registry.indexOf('slug: "claude"'))
+    expect(registryMuse).toBeLessThan(registryCompatible)
   })
 
   test("offers Muse models in the analyze-image model select", () => {

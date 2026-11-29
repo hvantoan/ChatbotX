@@ -84,6 +84,11 @@ const validInput = {
     emailAndPhone: true,
     broadcast: true,
     ecommerce: true,
+    // The workspace permission set gained the Master Agent pair; the create
+    // schema defaults both to false, so carrying them keeps the expectation
+    // equal to what the action actually forwards.
+    masterAgentUse: false,
+    masterAgentManage: false,
   },
 }
 
