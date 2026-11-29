@@ -21,7 +21,7 @@ export function createProxyFetch(proxyUrl: string): typeof fetch {
         ...init,
         dispatcher,
       } as Parameters<typeof undiciFetch>[1],
-    )) as typeof fetch
+    )) as unknown as typeof fetch
 }
 
 /**

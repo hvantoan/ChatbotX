@@ -18,7 +18,7 @@
     ]
   },
   "scripts": {
-    "check-types": "tsc --noEmit --emitDeclarationOnly false",
+    "check-types": "tsc7 --noEmit --emitDeclarationOnly false",
     "clean": "git clean -xdf .cache .turbo dist node_modules",
     "generate:component": "turbo gen react-component",
     "test": "vitest run --passWithNoTests",

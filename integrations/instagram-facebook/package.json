@@ -27,7 +27,7 @@
     "./apis/*": "./src/apis/*.ts"
   },
   "scripts": {
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc7 --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   }

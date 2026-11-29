@@ -6,7 +6,11 @@
   "publishConfig": {
     "access": "public"
   },
+  "bin": {
+    "tsc7": "./bin/tsc7.mjs"
+  },
   "dependencies": {
-    "@types/node": "catalog:"
+    "@types/node": "catalog:",
+    "typescript7": "catalog:"
   }
 }
