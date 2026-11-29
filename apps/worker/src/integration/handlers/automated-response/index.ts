@@ -7,6 +7,7 @@ import { aiContextService } from "@inboxos.io/ai/server"
 import { automatedResponseService } from "@inboxos.io/automated-response"
 import {
   aiAgentService,
+  aiDefaultsService,
   getContactInputAttachments,
   workspaceService,
 } from "@inboxos.io/business"
@@ -247,7 +248,13 @@ export async function processAutomatedResponse(
       return
     }
 
-    const aiAgentModels = aiAgentProviderModels.parse(aiAgent.models)
+    // An agent with no model list of its own inherits the workspace LLM
+    // default, so its conversation context keeps being summarized on a model.
+    const aiAgentModels = await aiDefaultsService.resolveModels({
+      workspaceId: conversation.workspaceId,
+      kind: "llm",
+      override: aiAgentProviderModels.parse(aiAgent.models),
+    })
     const aiContext = await aiContextService.getOrInitContext({
       workspaceId: conversation.workspaceId,
       conversationId: conversation.id,

@@ -20,6 +20,12 @@ vi.mock("@inboxos.io/automated-response", () => ({
 }))
 vi.mock("@inboxos.io/business", () => ({
   aiAgentService: { findDefault: mocks.aiAgentFindDefault },
+  // No workspace Classify default in these fixtures, so the agent's own model
+  // list stays the fallback.
+  aiDefaultsService: {
+    resolveModels: async (input: { fallback?: unknown[] }) =>
+      input.fallback ?? [],
+  },
   conversationService: { findBy: mocks.conversationFindBy },
   workspaceService: {
     findById: mocks.workspaceFindById,

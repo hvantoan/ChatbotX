@@ -1,16 +1,25 @@
 import { aiTimeouts } from "@inboxos.io/ai"
 import {
+  aiDefaultsService,
   MASTER_AGENT_DEFAULT_PROMPT,
   MASTER_AGENT_TIMEZONE,
   masterAgentService,
+  workspaceService,
 } from "@inboxos.io/business"
 import type { AIAgentProviderModels } from "@inboxos.io/database/partials"
 import type { AIJobProcessMasterAgent } from "@inboxos.io/worker-config"
-import { generateText, isStepCount, type ModelMessage, tool } from "ai"
+import { generateText, isStepCount, type ModelMessage, Output, tool } from "ai"
 import { normalizeError } from "universal-error-normalizer"
 import { z } from "zod"
 import { createReplyModel, getProviderName } from "../../lib/ai/reply-model"
 import { logger } from "../../lib/logger"
+import {
+  decideMasterAgentRoute,
+  type MasterAgentClassifyFn,
+  type MasterAgentGuideGroup,
+  masterAgentRouteSchema,
+  offTopicReply,
+} from "../../lib/master-agent/router"
 import {
   inspectCatalogTool,
   type MasterAgentTurnContext,
@@ -44,11 +53,39 @@ const TURN_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
 const buildInstructions = (props: {
   configPrompt: string | null
   now: Date
+  /** The router sent this turn down the conversational path: no tools. */
+  chatMode: boolean
+  /** The page the operator is on, as a short positional hint. */
+  pageContext: AIJobProcessMasterAgent["data"]["context"]
+  /** The group guide the router already chose, preloaded into the prompt. */
+  guideGroup: MasterAgentGuideGroup | null
 }): string => {
   const parts = [
     `Current time: ${TURN_TIME_FORMATTER.format(props.now)} (${MASTER_AGENT_TIMEZONE}).`,
     MASTER_AGENT_DEFAULT_PROMPT,
   ]
+  if (props.pageContext) {
+    parts.push(
+      `Current page: ${props.pageContext.page}${
+        props.pageContext.resource
+          ? ` ${props.pageContext.resource}${
+              props.pageContext.id ? `#${props.pageContext.id}` : ""
+            }`
+          : ""
+      }. Resolve "this" against it, but read the resource itself with the API.`,
+    )
+  }
+  if (props.chatMode) {
+    parts.push(
+      "This turn needs no workspace data and no change. Answer conversationally from the conversation so far; do not claim you looked anything up.",
+    )
+  }
+  if (props.guideGroup) {
+    const guide = readGuide(props.guideGroup)
+    if ("content" in guide) {
+      parts.push(`Operational guide (${props.guideGroup}):\n${guide.content}`)
+    }
+  }
   if (props.configPrompt?.trim()) {
     parts.push(props.configPrompt)
   }
@@ -113,6 +150,55 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
 })
 
 /**
+ * The router's model call: the same provider-fallback loop the reply runs,
+ * with the turn's classify models. Returns the parsed object the route schema
+ * describes, or throws so the router fails open to `operate`.
+ */
+const buildClassifyFn = (props: {
+  workspaceId: string
+  models: AIAgentProviderModels
+}): MasterAgentClassifyFn | null => {
+  if (props.models.length === 0) {
+    return null
+  }
+  return async ({ instructions, prompt, abortSignal }) => {
+    let lastError: unknown = null
+    for (const providerInfo of props.models) {
+      const modelConfig = await createReplyModel({
+        workspaceId: props.workspaceId,
+        providerInfo,
+        requireAutoReply: false,
+      })
+      if (!modelConfig) {
+        continue
+      }
+      try {
+        const result = await generateText({
+          model: modelConfig.model,
+          instructions,
+          prompt,
+          temperature: 0,
+          output: Output.object({ schema: masterAgentRouteSchema }),
+          abortSignal,
+        })
+        return result.output
+      } catch (error) {
+        lastError = error
+        logger.warn(
+          {
+            err: normalizeError(error),
+            workspaceId: props.workspaceId,
+            provider: getProviderName(providerInfo),
+          },
+          "[master-agent] classify provider failed, trying the next one",
+        )
+      }
+    }
+    throw lastError ?? new Error("No classify model could run")
+  }
+}
+
+/**
  * Runs one Master Agent turn: the chat's own history is the prompt and the
  * catalog meta-tools the only actions it can take. Every write the agent
  * performs goes through the public API over HTTP with a short-lived internal
@@ -135,7 +221,14 @@ export async function processMasterAgent(
     })
 
     const config = await masterAgentService.getConfig({ workspaceId })
-    const models = (config?.models ?? []) as unknown as AIAgentProviderModels
+    // SAFETY: `MasterAgentConfig.llmModels` is an untyped jsonb array column;
+    // its rows are written only by `upsertConfig` from a zod-validated
+    // `aiAgentProviderModels` payload, so the stored shape is that union.
+    const models = await aiDefaultsService.resolveModels({
+      workspaceId,
+      kind: "llm",
+      override: (config?.llmModels ?? []) as unknown as AIAgentProviderModels,
+    })
     if (!(config?.enabled && models.length > 0)) {
       await masterAgentService.completeTurn({
         workspaceId,
@@ -174,11 +267,56 @@ export async function processMasterAgent(
       autoApproveDiff: config.autoApproveDiff,
     }
 
+    // One cheap classify call decides whether this turn needs the catalog at
+    // all. It never decides approvals: HITL stays server-side in the catalog.
+    // SAFETY: `MasterAgentConfig.classifyModels` is an untyped jsonb array that
+    // only `upsertConfig` writes, from a zod-validated `aiAgentProviderModels`.
+    const classifyModels = await aiDefaultsService.resolveModels({
+      workspaceId,
+      kind: "classify",
+      override: (config.classifyModels ??
+        []) as unknown as AIAgentProviderModels,
+    })
+    const decision = await decideMasterAgentRoute({
+      classify: buildClassifyFn({ workspaceId, models: classifyModels }),
+      history: messages.map((message) => ({
+        role: message.role === "assistant" ? "assistant" : "user",
+        content: typeof message.content === "string" ? message.content : "",
+      })),
+      context: data.context ?? null,
+    })
+    logger.info(
+      {
+        workspaceId,
+        sessionId,
+        route: decision.route,
+        decidedBy: decision.decidedBy,
+        guideGroup: decision.guideGroup,
+      },
+      "[master-agent] route decided",
+    )
+
+    if (decision.route === "off_topic") {
+      // No model call at all: that is the point of the route.
+      const workspace = await workspaceService.findById({ id: workspaceId })
+      await masterAgentService.completeTurn({
+        workspaceId,
+        messageId,
+        content: offTopicReply(workspace.language),
+        status: "completed",
+      })
+      return
+    }
+
+    const chatMode = decision.route === "chat"
     const instructions = buildInstructions({
       configPrompt: config.prompt,
       now: new Date(),
+      chatMode,
+      pageContext: data.context ?? null,
+      guideGroup: decision.guideGroup,
     })
-    const tools = buildMetaTools(turnContext)
+    const tools = chatMode ? undefined : buildMetaTools(turnContext)
 
     let replyText: string | null = null
     for (const providerInfo of models) {
@@ -197,8 +335,12 @@ export async function processMasterAgent(
           model: modelConfig.model,
           instructions,
           messages,
-          tools,
-          stopWhen: isStepCount(MASTER_AGENT_MAX_STEPS),
+          ...(tools
+            ? {
+                tools,
+                stopWhen: isStepCount(MASTER_AGENT_MAX_STEPS),
+              }
+            : {}),
           abortSignal: AbortSignal.timeout(aiTimeouts.aiTotal),
         })
         replyText = result.text.trim()

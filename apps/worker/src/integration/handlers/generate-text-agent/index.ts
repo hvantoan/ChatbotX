@@ -1,6 +1,6 @@
 import { aiTimeouts } from "@inboxos.io/ai"
 import { aiContextService } from "@inboxos.io/ai/server"
-import { aiAgentService } from "@inboxos.io/business"
+import { aiAgentService, aiDefaultsService } from "@inboxos.io/business"
 import { isMessageStorageError } from "@inboxos.io/database/errors"
 import {
   type AIAgentModelConfig,
@@ -51,7 +51,13 @@ export async function handleAIGenerateTextAgent({
       }
     }
 
-    const aiAgentModels = aiAgentProviderModels.parse(aiAgent.models)
+    // An agent with no model list of its own inherits the workspace LLM
+    // default, so its conversation context keeps being summarized on a model.
+    const aiAgentModels = await aiDefaultsService.resolveModels({
+      workspaceId: conversation.workspaceId,
+      kind: "llm",
+      override: aiAgentProviderModels.parse(aiAgent.models),
+    })
     const aiContext = await aiContextService.getOrInitContext({
       workspaceId: conversation.workspaceId,
       conversationId: conversation.id,

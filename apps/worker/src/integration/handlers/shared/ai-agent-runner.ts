@@ -17,7 +17,10 @@ import {
   McpClient,
   normalizeMcpContent,
 } from "@inboxos.io/ai/server"
-import { integrationOpenaiCompatibleService } from "@inboxos.io/business"
+import {
+  aiDefaultsService,
+  integrationOpenaiCompatibleService,
+} from "@inboxos.io/business"
 import type {
   AIAgentModelConfig,
   AIAgentOpenaiCompatibleProviderModel,
@@ -66,7 +69,12 @@ export async function runAIAgentRunner(
   props: ReplyByAIProps,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { aiAgent, preferredModel, preferredProvider } = props
-  const providers = aiAgent.models as AIAgentProviderModels
+  // An agent's own list wins; an empty one inherits the workspace LLM default.
+  const providers = await aiDefaultsService.resolveModels({
+    workspaceId: aiAgent.workspaceId,
+    kind: "llm",
+    override: aiAgent.models as AIAgentProviderModels,
+  })
   let providersToRun = providers
 
   if (preferredModel) {

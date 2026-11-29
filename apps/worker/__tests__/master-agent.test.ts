@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   findCatalogToolByName: vi.fn(),
   getMasterAgentCatalogTools: vi.fn(),
   mintMasterAgentCredential: vi.fn(),
+  resolveModels: vi.fn(),
+  findWorkspaceById: vi.fn(),
+  decideRoute: vi.fn(),
 }))
 
 vi.mock("@inboxos.io/business", () => ({
@@ -26,7 +29,19 @@ vi.mock("@inboxos.io/business", () => ({
     createPendingAction: mocks.createPendingAction,
   },
   mintMasterAgentCredential: mocks.mintMasterAgentCredential,
+  aiDefaultsService: { resolveModels: mocks.resolveModels },
+  workspaceService: { findById: mocks.findWorkspaceById },
 }))
+
+vi.mock("../src/lib/master-agent/router", async () => {
+  const actual = await vi.importActual<
+    typeof import("../src/lib/master-agent/router")
+  >("../src/lib/master-agent/router")
+  return {
+    ...actual,
+    decideMasterAgentRoute: mocks.decideRoute,
+  }
+})
 
 vi.mock("@inboxos.io/openapi-catalog", async () => {
   const actual = await vi.importActual<
@@ -54,6 +69,7 @@ vi.mock("ai", () => ({
   generateText: mocks.generateText,
   isStepCount: (count: number) => ({ __stepCount: count }),
   tool: (definition: unknown) => definition,
+  Output: { object: (definition: unknown) => definition },
 }))
 
 vi.mock("../src/lib/ai/reply-model", () => ({
@@ -62,7 +78,12 @@ vi.mock("../src/lib/ai/reply-model", () => ({
 }))
 
 vi.mock("../src/lib/logger", () => ({
-  logger: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: {
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+    info: vi.fn(),
+  },
 }))
 
 const { processMasterAgent } = await import(
@@ -129,7 +150,22 @@ beforeEach(() => {
     enabled: true,
     autoApproveDiff: false,
     prompt: "custom prompt",
-    models: [{ provider: "openai", model: "gpt-x" }],
+    llmModels: [{ provider: "openai", model: "gpt-x" }],
+    classifyModels: [{ provider: "openai", model: "gpt-mini" }],
+  })
+  // Resolution mirrors the real precedence closely enough for these tests: the
+  // override wins, and a fallback is used when it is empty.
+  mocks.resolveModels.mockImplementation(
+    async (input: { override?: unknown[]; fallback?: unknown[] }) =>
+      (input.override ?? []).length > 0
+        ? input.override
+        : (input.fallback ?? []),
+  )
+  mocks.findWorkspaceById.mockResolvedValue({ id: "ws-1", language: "vi" })
+  mocks.decideRoute.mockResolvedValue({
+    route: "operate",
+    guideGroup: null,
+    decidedBy: "classify",
   })
   mocks.createReplyModel.mockResolvedValue({ model: "model-instance" })
   mocks.getSession.mockResolvedValue({
@@ -197,7 +233,8 @@ describe("processMasterAgent", () => {
       enabled: true,
       autoApproveDiff: false,
       prompt: null,
-      models: [],
+      llmModels: [],
+      classifyModels: [],
     })
 
     await processMasterAgent(data)
@@ -205,6 +242,71 @@ describe("processMasterAgent", () => {
     expect(mocks.completeTurn).toHaveBeenCalledWith(
       expect.objectContaining({ status: "failed" }),
     )
+  })
+
+  test("an off-topic turn answers with the canned reply and calls no model", async () => {
+    mocks.decideRoute.mockResolvedValue({
+      route: "off_topic",
+      guideGroup: null,
+      decidedBy: "classify",
+    })
+
+    await processMasterAgent(data)
+
+    expect(mocks.generateText).not.toHaveBeenCalled()
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "completed",
+        content: expect.stringContaining("workspace này"),
+      }),
+    )
+  })
+
+  test("a chat turn answers without the catalog tools", async () => {
+    mocks.decideRoute.mockResolvedValue({
+      route: "chat",
+      guideGroup: null,
+      decidedBy: "classify",
+    })
+    mocks.generateText.mockResolvedValue({ text: "Chào bạn!" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    expect(call.tools).toBeUndefined()
+    expect(call.instructions).toContain("needs no workspace data")
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "Chào bạn!", status: "completed" }),
+    )
+  })
+
+  test("an operate turn keeps the catalog tools and loads the chosen guide", async () => {
+    mocks.decideRoute.mockResolvedValue({
+      route: "operate",
+      guideGroup: "flows-and-automation",
+      decidedBy: "classify",
+    })
+    mocks.generateText.mockResolvedValue({ text: "Đã tạo." })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    expect(call.tools.search_tools).toBeDefined()
+    expect(call.instructions).toContain(
+      "Operational guide (flows-and-automation)",
+    )
+  })
+
+  test("the page context reaches the turn as a short note", async () => {
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent({
+      ...data,
+      context: { page: "flows", resource: "flow", id: "42" },
+    })
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    expect(call.instructions).toContain("Current page: flows flow#42")
   })
 
   test("marks the turn failed and rethrows when the session read dies", async () => {
