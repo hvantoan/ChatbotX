@@ -1,0 +1,29 @@
+# Prebuilt `:stg` images from GHCR, layered on top of the dev compose files by
+# `scripts/stack-up.sh --stg`.
+#
+# Why this exists: the four app images the dev stack builds from source
+# (builder, worker, realtime, javascript-executor) need a lot of RAM to compile
+# — `next build` peaks near 16 GB and gets SIGKILLed at ~3 minutes on a smaller
+# machine (see the swap step in .github/workflows/release.yml). Running the
+# image CI already published for the `stg` branch skips the compile entirely,
+# so a laptop can bring the whole stack up with `pull` + `up`.
+#
+# Only the source-built services are overridden; postgres, redis, rustfs,
+# mailhog, adminer, redis-ui, caddy and the zalo gateway keep their dev
+# definitions (the gateway still runs from source on purpose).
+#
+# `${NS}` / `${TAG}` are short on purpose: the YAML linter this repo runs caps
+# lines at 80 columns, and the javascript-executor service name is already 28
+# characters. `scripts/stack-up.sh --stg` exports both — `NS` is the image
+# namespace (default ghcr.io/hvantoan) and `TAG` the image tag (default stg);
+# set STACK_IMAGE_NS / STACK_IMAGE_TAG for the script to change them, e.g.
+# STACK_IMAGE_TAG=main.
+services:
+  builder:
+    image: ${NS:-ghcr.io/hvantoan}/inboxos-builder:${TAG:-stg}
+  worker:
+    image: ${NS:-ghcr.io/hvantoan}/inboxos-worker:${TAG:-stg}
+  realtime:
+    image: ${NS:-ghcr.io/hvantoan}/inboxos-realtime:${TAG:-stg}
+  javascript-executor:
+    image: ${NS:-ghcr.io/hvantoan}/inboxos-javascript-executor:${TAG:-stg}

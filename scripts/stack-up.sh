@@ -9,9 +9,14 @@
 # Usage:
 #   ./scripts/stack-up.sh             # env → build (cached) → up → verify
 #   ./scripts/stack-up.sh --build     # rebuild app images without the layer cache
+#   ./scripts/stack-up.sh --stg       # run the images CI published (:stg), no local build
 #   ./scripts/stack-up.sh --logs      # same, then tail all service logs
 #   ./scripts/stack-up.sh --down      # stop the whole stack (keeps volumes)
 #   ./scripts/stack-up.sh --reset     # down -v + wipe .env.docker, then full up
+#
+# --stg pulls ghcr.io/<owner>/inboxos-{builder,worker,realtime,javascript-executor}
+# (:stg by default) instead of compiling those four images here. Override with
+#   STACK_IMAGE_NS=ghcr.io/myfork STACK_IMAGE_TAG=main ./scripts/stack-up.sh --stg
 #
 # Demo login (seeded): demo@example.com / Demo@1234 → http://localhost:3123
 set -euo pipefail
@@ -161,12 +166,54 @@ wait_for_builder() {
   die "builder never became healthy in 15min — ${COMPOSE[*]} logs builder"
 }
 
-case "${1:-}" in
-  --down)
-    down; exit 0 ;;
-  --reset)
-    down -v; rm -f "$ENV_DOCKER"; log "volumes + .env.docker wiped" ;;
-esac
+usage() {
+  sed -n '/^# stack-up.sh/,/^set -euo/p' "$0" \
+    | sed -e 's/^# \{0,1\}//' -e '/^set -euo/d'
+}
+
+MODE=build # build | stg
+NO_CACHE=""
+DO_LOGS=""
+DO_DOWN=""
+DO_RESET=""
+for arg in "$@"; do
+  case "$arg" in
+    --build) NO_CACHE=1 ;;
+    --logs) DO_LOGS=1 ;;
+    --stg) MODE=stg ;;
+    --down) DO_DOWN=1 ;;
+    --reset) DO_RESET=1 ;;
+    --help | -h) usage; exit 0 ;;
+    *) die "unknown argument: $arg (try --help)" ;;
+  esac
+done
+
+# `--stg` runs the images CI publishes for the `stg` branch instead of building
+# them: the builder compile needs ~16 GB and is SIGKILLed on a smaller machine,
+# so this is the way to look at a staging build on a laptop.
+if [[ "$MODE" == stg ]]; then
+  if [[ -z "${STACK_IMAGE_NS:-}" ]]; then
+    owner=$(git config --get remote.origin.url 2>/dev/null \
+      | sed -E 's/\.git$//' \
+      | sed -E 's#.*[:/]([^/]+)/[^/]+$#\1#' \
+      | tr '[:upper:]' '[:lower:]')
+    STACK_IMAGE_NS="ghcr.io/${owner:-hvantoan}"
+  fi
+  STACK_IMAGE_TAG="${STACK_IMAGE_TAG:-stg}"
+  # ${NS}/${TAG} are the names docker-compose.stg.yml interpolates (short so
+  # its image lines stay under the 80-column YAML limit).
+  NS="$STACK_IMAGE_NS"
+  TAG="$STACK_IMAGE_TAG"
+  export NS TAG STACK_IMAGE_NS STACK_IMAGE_TAG
+  COMPOSE+=(-f docker-compose.stg.yml)
+fi
+
+if [[ -n "$DO_RESET" ]]; then
+  down -v; rm -f "$ENV_DOCKER"; log "volumes + .env.docker wiped"
+fi
+if [[ -n "$DO_DOWN" ]]; then
+  down; exit 0
+fi
 
 docker info >/dev/null 2>&1 || die "docker daemon not reachable"
 stop_host_dev
@@ -185,10 +232,19 @@ build_sequentially() {
   done
 }
 
-# Always build here (layer cache keeps unchanged images fast) so `up` never
-# falls back to its own parallel build for missing images. --build skips the
-# layer cache.
-if [[ "${1:-}" == "--build" ]]; then
+# Build every app image locally (layer cache keeps unchanged images fast) so
+# `up` never falls back to its own parallel build for missing images. --build
+# skips the layer cache. --stg skips the build entirely and pulls instead.
+if [[ "$MODE" == stg ]]; then
+  log "pulling ${NS}/inboxos-*:${TAG}…"
+  # One compose `pull` for all four: compose fetches the services concurrently,
+  # while four sequential `docker pull`s would give each image a single
+  # connection to the registry CDN. GHCR throttles per connection, so the
+  # parallel form is several times faster on a slow link.
+  "${COMPOSE[@]}" --profile zalo-personal pull builder worker realtime \
+    javascript-executor \
+    || die "pull failed — does ${NS}/inboxos-builder:${TAG} exist?"
+elif [[ -n "$NO_CACHE" ]]; then
   build_sequentially --no-cache
 else
   build_sequentially
@@ -200,6 +256,8 @@ log "docker compose up…"
 "${COMPOSE[@]}" up -d filesystem-init >/dev/null 2>&1 || true
 
 wait_for_builder
+
+[[ "$MODE" == stg ]] && log "running published images: ${NS}/inboxos-*:${TAG}"
 
 cat <<EOF
 
@@ -215,4 +273,4 @@ cat <<EOF
   down:  scripts/stack-up.sh --down
 EOF
 
-[[ "${1:-}" == "--logs" ]] && exec "${COMPOSE[@]}" logs -f
+[[ -n "$DO_LOGS" ]] && exec "${COMPOSE[@]}" logs -f
