@@ -241,7 +241,7 @@ describe("sendMasterAgentMessageAPI", () => {
 describe("getMasterAgentSessionAPI", () => {
   test("reads the session scoped to the workspace", async () => {
     signIn()
-    memberOf({})
+    memberOf({ masterAgentUse: true })
     getSession.mockResolvedValue(session)
 
     await invoke(masterAgentPrivateAPIs.getMasterAgentSessionAPI, {
@@ -324,7 +324,26 @@ describe("config procedures", () => {
 describe("pending action decisions", () => {
   beforeEach(() => {
     signIn()
+    memberOf({ masterAgentUse: true })
+  })
+
+  test("a member without masterAgentUse cannot decide an approval", async () => {
     memberOf({})
+
+    await expect(
+      invoke(masterAgentPrivateAPIs.confirmMasterAgentPendingActionAPI, {
+        workspaceId: WORKSPACE_ID,
+        actionId: "pa-1",
+      }),
+    ).rejects.toMatchObject({ code: "masterAgentForbidden" })
+    await expect(
+      invoke(masterAgentPrivateAPIs.rejectMasterAgentPendingActionAPI, {
+        workspaceId: WORKSPACE_ID,
+        actionId: "pa-1",
+      }),
+    ).rejects.toMatchObject({ code: "masterAgentForbidden" })
+    expect(executePendingActionConfirmation).not.toHaveBeenCalled()
+    expect(rejectPendingAction).not.toHaveBeenCalled()
   })
 
   test("confirm runs the stored call with the reviewer as the executor", async () => {

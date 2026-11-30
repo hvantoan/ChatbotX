@@ -32,7 +32,11 @@ import { createId } from "@inboxos.io/utils"
 import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
 import { resolveModelList } from "../ai-defaults/resolve-models"
 import { aiDefaultsService } from "../ai-defaults/service"
-import { notFoundException, validationException } from "../errors"
+import {
+  conflictException,
+  notFoundException,
+  validationException,
+} from "../errors"
 
 /**
  * The one timezone every date the agent handles is written and read in.
@@ -317,7 +321,9 @@ class MasterAgentService {
         },
       },
       // Deterministic per turn: a retried request cannot double-run one reply.
-      { jobId: `master-agent-${assistant.id}` },
+      // One attempt: a retry would replay a turn whose tool calls (including
+      // auto-approved mutations) may already have executed.
+      { jobId: `master-agent-${assistant.id}`, attempts: 1 },
     )
 
     return await this.getSession({
@@ -429,10 +435,11 @@ class MasterAgentService {
     }
 
     if (!input.asSystem) {
-      this.assertSessionVisible({
+      // The owner is the session's first message, not the oldest row of the
+      // newest-message window: on a long session those differ.
+      await this.assertPendingActionVisible({
         workspaceId: input.workspaceId,
-        sessionOwnerId: rows[0]?.createdById ?? null,
-        sessionOwnerTokenId: rows[0]?.createdByTokenId ?? null,
+        sessionId: input.sessionId,
         viewerMemberId: input.viewerMemberId ?? null,
         viewerTokenId: input.viewerTokenId ?? null,
         viewerIsSuperAdmin: input.viewerIsSuperAdmin ?? false,
@@ -618,7 +625,13 @@ class MasterAgentService {
       SESSION_LIST_MAX_LIMIT,
     )
     const cursor = decodeSessionCursor(input.cursor ?? null)
-    const lastMessageAt = max(masterAgentMessageModel.createdAt)
+    // Truncated to milliseconds: the column keeps microseconds but the cursor
+    // round-trips through a JS Date, and a sub-millisecond remainder would
+    // drop sessions from both sides of the keyset comparison.
+    const lastMessageAt =
+      sql<Date | null>`date_trunc('milliseconds', ${max(masterAgentMessageModel.createdAt)})`.mapWith(
+        masterAgentMessageModel.createdAt,
+      )
     const conditions = [
       eq(masterAgentMessageModel.workspaceId, input.workspaceId),
     ]
@@ -954,13 +967,16 @@ class MasterAgentService {
             masterAgentPendingActionModel.status,
             masterAgentPendingActionStatuses.enum.pending,
           ),
+          gt(masterAgentPendingActionModel.expiresAt, new Date()),
         ),
       )
       .returning()
     if (!rows[0]) {
-      throw validationException(
-        "actionId",
+      // Same 409 the confirm path answers: the decision was already made, or
+      // the action expired before the lazy sweep marked it.
+      throw conflictException(
         "This action was already decided or has expired.",
+        "conflict",
       )
     }
     return toPendingActionView(rows[0])

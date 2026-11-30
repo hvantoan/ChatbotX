@@ -104,10 +104,30 @@ export const workspaceTokenAuthMidddleware = base.middleware(
       )
     }
 
+    const isJwtShaped =
+      bearerToken !== null &&
+      bearerToken.split(".").length === JWT_SEGMENT_COUNT
+    const isMasterAgentCandidate =
+      isJwtShaped &&
+      bearerToken !== null &&
+      !isMobileAccessTokenCandidate(bearerToken) &&
+      bearerToken.startsWith(MASTER_AGENT_CREDENTIAL_PREFIX)
+    // A master-agent credential is verified with an in-process HMAC (no DB
+    // or Redis), so verifying it before the IP gate costs nothing. A valid
+    // one skips that gate: the worker calls this API without client-IP
+    // headers, so every workspace's agent turns would share one IP bucket.
+    // The per-workspace limiter below still applies to them.
+    const masterAgentPayload =
+      isMasterAgentCandidate && bearerToken
+        ? await verifyMasterAgentCredential(bearerToken, env.BETTER_AUTH_SECRET)
+        : null
+
     // The IP-keyed gate must run BEFORE hashing/looking up the token: it
     // exists to stop unauthenticated token-guessing floods, and a request
     // already over the ceiling must not pay for a hash + DB/Redis lookup.
-    await assertPreAuthNotRateLimited(context.headers, context.resHeaders)
+    if (!masterAgentPayload) {
+      await assertPreAuthNotRateLimited(context.headers, context.resHeaders)
+    }
 
     let mobile: MobileWorkspacePrincipal | undefined
     let workspaceTokenAuth:
@@ -115,7 +135,7 @@ export const workspaceTokenAuthMidddleware = base.middleware(
       | undefined
 
     let masterAgent: MasterAgentWorkspacePrincipal | undefined
-    if (bearerToken && bearerToken.split(".").length === JWT_SEGMENT_COUNT) {
+    if (bearerToken && isJwtShaped) {
       // A mobile access token is tried first — its verifier is equally
       // cheap. Failing both, the master-agent credential (HS256, purpose
       // "master-agent") is verified with WebCrypto; wrong-signature or
@@ -128,18 +148,14 @@ export const workspaceTokenAuthMidddleware = base.middleware(
           method: procedure["~orpc"].route.method,
           path: procedure["~orpc"].route.path,
         })
-      } else if (bearerToken.startsWith(MASTER_AGENT_CREDENTIAL_PREFIX)) {
+      } else if (isMasterAgentCandidate) {
         // Prefixed master-agent credentials never fall through: an expired or
         // tampered one is a hard 401, not an API-token lookup.
-        const payload = await verifyMasterAgentCredential(
-          bearerToken,
-          env.BETTER_AUTH_SECRET,
-        )
-        if (!payload) {
+        if (!masterAgentPayload) {
           throw invalidTokenError()
         }
         masterAgent = await resolveMasterAgentWorkspacePrincipal({
-          payload,
+          payload: masterAgentPayload,
           requestedWorkspaceId,
         })
       }

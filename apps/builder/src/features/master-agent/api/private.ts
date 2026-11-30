@@ -127,16 +127,16 @@ export const masterAgentPrivateAPIs = {
     .input(getMasterAgentSessionPrivateRequest)
     .output(masterAgentChatSessionResource)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
-    .handler(
-      async ({ context, input }) =>
-        await masterAgentService.getSession({
-          workspaceId: context.workspace.id,
-          sessionId: input.sessionId,
-          viewerMemberId: context.user.id,
-          viewerIsSuperAdmin:
-            context.workspaceMember.permissions.superAdmin === true,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      requireMasterAgentUse(context.workspaceMember.permissions)
+      return await masterAgentService.getSession({
+        workspaceId: context.workspace.id,
+        sessionId: input.sessionId,
+        viewerMemberId: context.user.id,
+        viewerIsSuperAdmin:
+          context.workspaceMember.permissions.superAdmin === true,
+      })
+    }),
 
   getMasterAgentConfigAPI: authorizedAPI
     .route({
@@ -187,17 +187,17 @@ export const masterAgentPrivateAPIs = {
     .input(masterAgentPendingActionIdRequest)
     .output(decideMasterAgentPendingActionResponse)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
-    .handler(
-      async ({ context, input }) =>
-        await executePendingActionConfirmation({
-          workspaceId: context.workspace.id,
-          actionId: input.actionId,
-          memberId: context.user.id,
-          viewerMemberId: context.user.id,
-          viewerIsSuperAdmin:
-            context.workspaceMember.permissions.superAdmin === true,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      requireMasterAgentUse(context.workspaceMember.permissions)
+      return await executePendingActionConfirmation({
+        workspaceId: context.workspace.id,
+        actionId: input.actionId,
+        memberId: context.user.id,
+        viewerMemberId: context.user.id,
+        viewerIsSuperAdmin:
+          context.workspaceMember.permissions.superAdmin === true,
+      })
+    }),
 
   rejectMasterAgentPendingActionAPI: authorizedAPI
     .route({
@@ -209,15 +209,15 @@ export const masterAgentPrivateAPIs = {
     .input(masterAgentPendingActionIdRequest)
     .output(masterAgentPendingActionResource)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
-    .handler(
-      async ({ context, input }) =>
-        await masterAgentService.rejectPendingAction({
-          workspaceId: context.workspace.id,
-          actionId: input.actionId,
-          decidedById: context.user.id,
-          viewerMemberId: context.user.id,
-          viewerIsSuperAdmin:
-            context.workspaceMember.permissions.superAdmin === true,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      requireMasterAgentUse(context.workspaceMember.permissions)
+      return await masterAgentService.rejectPendingAction({
+        workspaceId: context.workspace.id,
+        actionId: input.actionId,
+        decidedById: context.user.id,
+        viewerMemberId: context.user.id,
+        viewerIsSuperAdmin:
+          context.workspaceMember.permissions.superAdmin === true,
+      })
+    }),
 }

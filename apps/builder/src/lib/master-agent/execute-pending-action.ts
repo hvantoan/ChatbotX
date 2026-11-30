@@ -54,16 +54,17 @@ export const executePendingActionConfirmation = async (input: {
     })
   }
 
-  const credential = await mintMasterAgentCredential({
-    workspaceId: input.workspaceId,
-    sessionId: claimed.sessionId,
-    ...(input.memberId ? { memberId: input.memberId } : {}),
-    ...(input.tokenId ? { tokenId: input.tokenId } : {}),
-  })
-
   let ok = false
   let result: unknown
   try {
+    // Minted inside the try: the row is already claimed, so a mint failure
+    // must still settle it as failed instead of leaving it approved forever.
+    const credential = await mintMasterAgentCredential({
+      workspaceId: input.workspaceId,
+      sessionId: claimed.sessionId,
+      ...(input.memberId ? { memberId: input.memberId } : {}),
+      ...(input.tokenId ? { tokenId: input.tokenId } : {}),
+    })
     const outcome = await executeOperationShape(
       {
         method: claimed.execution.method,

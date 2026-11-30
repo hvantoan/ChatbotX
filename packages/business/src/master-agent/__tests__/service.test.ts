@@ -133,6 +133,11 @@ beforeEach(() => {
     },
   ])
   mocks.findManyPendingAction.mockResolvedValue([])
+  // The session owner is read with an ascending findFirst; by default it is
+  // the oldest row the test seeded for the session.
+  mocks.findFirstMessage.mockImplementation(
+    async () => (await mocks.findManyMessage())?.[0],
+  )
 })
 
 describe("sendMessage", () => {
@@ -168,7 +173,7 @@ describe("sendMessage", () => {
           tokenId: null,
         }),
       }),
-      { jobId: "master-agent-a-1" },
+      { jobId: "master-agent-a-1", attempts: 1 },
     )
   })
 
@@ -401,6 +406,26 @@ describe("getSession visibility", () => {
       workspaceId: "ws-1",
       sessionId: "s-1",
       viewerTokenId: "tok-1",
+    })
+
+    expect(view.sessionId).toBe("s-1")
+  })
+
+  test("the owner is the session's first message, not the oldest row of the loaded window", async () => {
+    // A long session: the newest-message window starts at a superAdmin's row,
+    // but the member who started the session still owns it.
+    mocks.findManyMessage.mockResolvedValue([
+      { ...tokenOwnedRows[0], createdById: "admin-1", createdByTokenId: null },
+    ])
+    mocks.findFirstMessage.mockResolvedValue({
+      createdById: "member-1",
+      createdByTokenId: null,
+    })
+
+    const view = await masterAgentService.getSession({
+      workspaceId: "ws-1",
+      sessionId: "s-1",
+      viewerMemberId: "member-1",
     })
 
     expect(view.sessionId).toBe("s-1")

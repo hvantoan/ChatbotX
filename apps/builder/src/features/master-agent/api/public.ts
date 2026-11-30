@@ -62,6 +62,25 @@ const oauthCallerUserId = (
   return id.split(":").at(-1) ?? null
 }
 
+/**
+ * Member principals (mobile JWT, or a master-agent credential acting as one)
+ * need the "use" level to chat, read sessions and decide approvals. Token and
+ * OAuth callers carry no member context: OAuth is limited to workspace admins
+ * and a token holds the `automation` scope.
+ */
+const requireMemberMasterAgentUse = (
+  member:
+    | { permissions: Parameters<typeof normalizeMasterAgentPermissions>[0] }
+    | undefined,
+): void => {
+  if (member && !normalizeMasterAgentPermissions(member.permissions).use) {
+    throw new ORPCError("FORBIDDEN", {
+      message:
+        "You need the masterAgentUse permission to chat with the Master Agent.",
+    })
+  }
+}
+
 const TIMEZONE_NOTE = "Times are read as Asia/Saigon."
 const APPROVAL_NOTE =
   "Operations that reach members or change data destructively are never executed by the agent itself: they become pending actions a human confirms with `masterAgent.confirmPendingAction`."
@@ -85,15 +104,7 @@ export const masterAgentPublicRouter = {
       // A member-driven session (mobile JWT) acts with the member's
       // permissions; a workspace-token chat with the token's scopes. A member
       // without "use" cannot start or continue a turn at all.
-      if (
-        context.member &&
-        !normalizeMasterAgentPermissions(context.member.permissions).use
-      ) {
-        throw new ORPCError("FORBIDDEN", {
-          message:
-            "You need the masterAgentUse permission to chat with the Master Agent.",
-        })
-      }
+      requireMemberMasterAgentUse(context.member)
       return await masterAgentService.sendMessage({
         workspaceId: context.workspace.id,
         memberId: context.user?.id ?? oauthCallerUserId(context.apiToken),
@@ -165,19 +176,18 @@ export const masterAgentPublicRouter = {
     .input(masterAgentSessionIdParam)
     .output(masterAgentSessionResource)
     .errors(possibleErrorsOnFindingResource)
-    .handler(
-      async ({ context, input }) =>
-        await masterAgentService.getSession({
-          workspaceId: context.workspace.id,
-          sessionId: input.sessionId,
-          viewerMemberId:
-            context.user?.id ?? oauthCallerUserId(context.apiToken),
-          viewerTokenId: context.user
-            ? null
-            : realWorkspaceTokenId(context.apiToken),
-          viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      requireMemberMasterAgentUse(context.member)
+      return await masterAgentService.getSession({
+        workspaceId: context.workspace.id,
+        sessionId: input.sessionId,
+        viewerMemberId: context.user?.id ?? oauthCallerUserId(context.apiToken),
+        viewerTokenId: context.user
+          ? null
+          : realWorkspaceTokenId(context.apiToken),
+        viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
+      })
+    }),
 
   getConfig: workspaceTokenAuthAPI
     .route({
@@ -252,6 +262,7 @@ export const masterAgentPublicRouter = {
     .output(decideMasterAgentPendingActionResponse)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      requireMemberMasterAgentUse(context.member)
       const memberId = context.user?.id ?? oauthCallerUserId(context.apiToken)
       return await executePendingActionConfirmation({
         workspaceId: context.workspace.id,
@@ -277,6 +288,7 @@ export const masterAgentPublicRouter = {
     .output(masterAgentSessionResource.shape.pendingActions.element)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      requireMemberMasterAgentUse(context.member)
       const memberId = context.user?.id ?? oauthCallerUserId(context.apiToken)
       return await masterAgentService.rejectPendingAction({
         workspaceId: context.workspace.id,
