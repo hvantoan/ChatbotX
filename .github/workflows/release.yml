@@ -1,12 +1,18 @@
 name: Build and Push Docker Images
 
 on:
-  # Tags and manual dispatches only: a build on every push to main burned
-  # Actions minutes on a private repo and produced images nobody deployed.
-  # Build locally instead (same Dockerfiles, root context):
+  # Three ways in, one tag per ref:
+  #   - `v*` tag       → versioned image + `latest` (a release).
+  #   - push to main   → `:main`.
+  #   - push to `stg`  → `:stg` (what a staging server pulls).
+  #   - manual dispatch → the tag path, for any other ref.
+  # A branch push publishes one moving tag (its branch name); no sha tag, so a
+  # deploy is `pull` + `up -d` and never a tag lookup.
+  # Build locally instead of waiting on CI (same Dockerfiles, root context):
   #   docker build -f apps/<app>/docker/Dockerfile -t inboxos-<app>:local .
   push:
     tags: ["v*"]
+    branches: ["main", "stg"]
   workflow_dispatch:
     inputs:
       environment:
@@ -34,7 +40,8 @@ jobs:
   # ci.yml already runs lint/check-types/test on every PR, and the local
   # pre-push hook covers direct pushes to main, so a Docker build on a PR was
   # pure duplication of ci.yml's signal. This job therefore only needs to run
-  # for events ci.yml does not cover: a version tag or a manual dispatch.
+  # for events ci.yml does not cover: a version tag, a push to main, or a manual
+  # dispatch.
   #
   # The gate is ci.yml itself, reused: two type-check shards, lint, and eight
   # test shards on their own 4-vCPU runners, with the same `--concurrency=2`
@@ -49,7 +56,13 @@ jobs:
   # single-runner gate here.
   check:
     name: Quality gate
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    # A push to main or stg publishes an image, so it needs the same gate a
+    # release does.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || startsWith(github.ref, 'refs/tags/v')
+      || github.ref == 'refs/heads/main'
+      || github.ref == 'refs/heads/stg'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
@@ -65,6 +78,10 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       labels: ${{ steps.meta.outputs.labels }}
       image_namespace: ${{ steps.image_namespace.outputs.owner_lc }}
+      # `ghcr.io/<owner>` — the prefix every image reference below shares. A
+      # named output (not an inline `registry/namespace` pair) keeps the tag
+      # lines inside the 80-column limit the YAML linter enforces.
+      ns: ${{ steps.image_namespace.outputs.ns }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -73,6 +90,8 @@ jobs:
         id: image_namespace
         run: |
           echo "owner_lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "ns=${DOCKER_REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}" \
+            >> "$GITHUB_OUTPUT"
           echo "OWNER_NS=${DOCKER_REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}" \
             >> "$GITHUB_ENV"
 
@@ -224,7 +243,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           tags: |
-            ${{ env.DOCKER_REGISTRY }}/${{ needs.prepare-metadata.outputs.image_namespace }}/${{ matrix.image }}:main
+            ${{ needs.prepare-metadata.outputs.ns }}/${{ matrix.image }}:main
           labels: ${{ needs.prepare-metadata.outputs.labels }}
           # Per-leg scope: the five matrix legs otherwise share one unscoped GHA
           # cache namespace and evict each other against the 10GB LRU budget.
@@ -244,6 +263,23 @@ jobs:
           # The Dockerfile's --mount=type=secret lines are optional-safe, so
           # restoring these three lines together is all it takes once a
           # turborepo-remote-cache is provisioned and TURBO_API is set.
+
+      # Same six images, same build, published as `:stg` when the ref is the
+      # `stg` branch. Cache/secret settings are intentionally identical to the
+      # main step above — keep the two in sync when editing either.
+      - name: Build and push staging image
+        if: github.ref_name == 'stg'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ needs.prepare-metadata.outputs.ns }}/${{ matrix.image }}:stg
+          labels: ${{ needs.prepare-metadata.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.label }}
+          cache-to: type=gha,scope=${{ matrix.label }},mode=min
+          platforms: ${{ env.BUILD_PLATFORMS }}
 
       - name: Build and push version image
         if: startsWith(github.ref, 'refs/tags/v')
@@ -297,6 +333,14 @@ jobs:
               "MCP Server image (main): ${REGISTRY}/inboxos-mcp:main" \
               "JavaScript Executor image (main): ${JSE}:main" \
               "Zalo Personal Gateway image (main): ${ZPG}:main"
+          elif [[ "${{ github.ref_name }}" == "stg" ]]; then
+            printf '%s\n' \
+              "Builder image (staging): ${REGISTRY}/inboxos-builder:stg" \
+              "Worker image (staging): ${REGISTRY}/inboxos-worker:stg" \
+              "Realtime image (staging): ${REGISTRY}/inboxos-realtime:stg" \
+              "MCP Server image (staging): ${REGISTRY}/inboxos-mcp:stg" \
+              "JavaScript Executor image (staging): ${JSE}:stg" \
+              "Zalo Personal Gateway image (staging): ${ZPG}:stg"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             printf '%s\n' \
               "Builder image (version): ${REGISTRY}/inboxos-builder:${VERSION}" \
