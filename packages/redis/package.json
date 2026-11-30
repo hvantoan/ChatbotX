@@ -10,7 +10,7 @@
     "@inboxos.io/logger": "workspace:*",
     "@t3-oss/env-core": "^0.13.11",
     "async-mutex": "^0.5.0",
-    "ioredis": "5.10.1",
+    "ioredis": "catalog:",
     "redlock-universal": "^0.8.4",
     "superjson": "^2.2.6",
     "zod": "^4.3.6"
@@ -23,7 +23,7 @@
     "vitest": "^5.1.0"
   },
   "scripts": {
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:redis": "dotenv -e ../../.env -- vitest run --dir __tests__/integration",
     "test:watch": "vitest"

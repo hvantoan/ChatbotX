@@ -20,7 +20,6 @@
   },
   "devDependencies": {
     "@inboxos.io/sdk": "workspace:*",
-    "@inboxos.io/typescript-config": "workspace:*",
     "@inboxos.io/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
@@ -31,7 +30,7 @@
     "vitest": "catalog:"
   },
   "scripts": {
-    "check-types": "tsc7 --noEmit -p tsconfig.typecheck.json",
+    "check-types": "tsc --noEmit -p tsconfig.typecheck.json",
     "db:check": "dotenv -e ../../.env -- drizzle-kit check",
     "db:check-drift": "node ./scripts/check-schema-drift.mjs",
     "db:fix-chain": "node ./scripts/fix-migration-chain.mjs",

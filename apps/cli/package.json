@@ -22,7 +22,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "dev:cli": "tsx src/index.ts",
     "prepublishOnly": "node --input-type=commonjs -e \"const v=require('./package.json').version; if (v === '0.0.0-dev') { console.error('@hvantoan/inboxos: version is the 0.0.0-dev placeholder — publish via .github/workflows/publish-cli.yml'); process.exit(1) }\"",
     "start": "node ./dist/index.cjs",
@@ -44,7 +44,6 @@
   },
   "devDependencies": {
     "@inboxos.io/openapi-catalog": "workspace:*",
-    "@inboxos.io/typescript-config": "workspace:*",
     "@inboxos.io/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "@types/yargs": "^17.0.35",

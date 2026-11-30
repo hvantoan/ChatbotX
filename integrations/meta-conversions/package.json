@@ -22,7 +22,7 @@
     "./schemas": "./src/schemas.ts"
   },
   "scripts": {
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   }

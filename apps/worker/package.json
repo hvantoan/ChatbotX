@@ -7,7 +7,7 @@
     "backfill:whatsapp-webhook-fields": "dotenv -e ../../.env -- tsx scripts/resubscribe-whatsapp-webhook-fields.ts",
     "backfill:telegram-webhooks": "dotenv -e ../../.env -- tsx scripts/reregister-telegram-webhooks.ts",
     "build": "tsdown",
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "dev": "pnpm worker:core | pino-pretty",
     "https": "pnpm dev",
     "test": "vitest run --passWithNoTests",

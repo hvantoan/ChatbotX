@@ -17,6 +17,6 @@
     "typescript": "catalog:"
   },
   "scripts": {
-    "check-types": "tsc7 --noEmit"
+    "check-types": "tsc --noEmit"
   }
 }

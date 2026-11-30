@@ -15,7 +15,7 @@
     "./test-utils": "./src/test-utils.ts"
   },
   "scripts": {
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   },

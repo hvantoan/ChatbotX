@@ -3,7 +3,8 @@ import { defineConfig } from "tsdown"
 export default defineConfig({
   format: ["cjs", "esm"],
   entry: ["src/index.ts"],
-  dts: true,
+  // Binary-only package with an empty entry export; skip .d.ts emit so tsdown does not require the TS 5/6 compiler API.
+  dts: false,
   shims: true,
   deps: {
     skipNodeModulesBundle: false,

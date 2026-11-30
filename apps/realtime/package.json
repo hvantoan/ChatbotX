@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "dev": "dotenv -e ../../.env -- tsx src/main.ts",
     "start": "tsx src/main.ts",
     "test": "vitest run --passWithNoTests",

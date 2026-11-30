@@ -38,7 +38,7 @@
   },
   "scripts": {
     "build": "tsdown && node scripts/verify-packaged-guides.mjs",
-    "check-types": "tsc7 --noEmit",
+    "check-types": "tsc --noEmit",
     "dev:mcp": "dotenv -e ../../.env -e .env -- tsx --watch src/index.ts",
     "prepublishOnly": "node --input-type=commonjs -e \"const v=require('./package.json').version; if (v === '0.0.0-dev') { console.error('@hvantoan/inboxos-mcp: version is the 0.0.0-dev placeholder — publish via .github/workflows/publish-inboxos-mcp.yml'); process.exit(1) }\"",
     "start": "node dist/index.mjs",
@@ -58,7 +58,6 @@
     "@inboxos.io/flow-config": "workspace:*",
     "@inboxos.io/logger": "workspace:*",
     "@inboxos.io/openapi-catalog": "workspace:*",
-    "@inboxos.io/typescript-config": "workspace:*",
     "@inboxos.io/vitest-config": "workspace:*",
     "@orpc/zod": "^1.15.4",
     "@types/node": "catalog:",
