@@ -1,3 +1,4 @@
+import { HTTPError } from "ky"
 import {
   beforeEach,
   describe,
@@ -20,14 +21,16 @@ const mockDelete = facebookGraphClient.delete as MockInstance
 const mockGet = facebookGraphClient.get as MockInstance
 const { MessengerAPIException } = await import("../src/exception")
 
-/** Shaped like a ky `HTTPError` (ky matches on `name`). */
-const httpError = (status: number, code?: number, subcode?: number) =>
-  Object.assign(new Error(`HTTP ${status}`), {
-    name: "HTTPError",
-    response: { status },
-    request: { url: "https://graph.facebook.com", method: "GET" },
-    data: { error: { code, error_subcode: subcode, message: "graph" } },
-  })
+/** A real ky `HTTPError` — ky matches with `instanceof`, so a lookalike is not enough. */
+const httpError = (status: number, code?: number, subcode?: number) => {
+  const error = new HTTPError(
+    new Response(null, { status }),
+    new Request("https://graph.facebook.com"),
+  )
+  // ky attaches the parsed body after construction; mirror that shape here.
+  error.data = { error: { code, error_subcode: subcode, message: "graph" } }
+  return error
+}
 const graphException = (origin: unknown) =>
   new MessengerAPIException(
     "graph",

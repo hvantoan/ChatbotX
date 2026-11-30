@@ -147,6 +147,19 @@ const NAMED_PRESETS = Object.keys(PRESET_RANGE_BUILDERS) as Exclude<
   "custom"
 >[]
 
+/** Match order for resolving a range back to its preset. `thisMonth` comes
+ * before `last30` because on the last day of a 30-day month both describe the
+ * same calendar days, and a month-to-date range should read as the month. */
+const PRESET_MATCH_ORDER: Exclude<PresetOption, "custom">[] = [
+  "today",
+  "yesterday",
+  "last7",
+  "thisMonth",
+  "last30",
+  "lastMonth",
+  "lifeTime",
+]
+
 /** Translation key per preset, so the trigger label and the dropdown items are
  * driven by one list instead of two hand-maintained ladders that can drift. */
 const PRESET_LABEL_KEYS: Record<PresetOption, string> = {
@@ -188,7 +201,7 @@ export function resolvePresetOption(
 ): PresetOption {
   const fromKey = toLocalDateKey(range.from)
   const toKey = toLocalDateKey(range.to)
-  const matched = NAMED_PRESETS.find((preset) => {
+  const matched = PRESET_MATCH_ORDER.find((preset) => {
     const candidate = PRESET_RANGE_BUILDERS[preset](workspaceCreatedAt)
     return (
       toLocalDateKey(candidate.from) === fromKey &&

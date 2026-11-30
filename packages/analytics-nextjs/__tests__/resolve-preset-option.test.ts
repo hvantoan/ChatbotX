@@ -6,8 +6,22 @@ import {
   subDays,
   subMonths,
 } from "date-fns"
-import { describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { resolvePresetOption } from "../src/components/date-range-preset-filter"
+
+// Frozen mid-month. On the last day of a 30-day month `last30` and `thisMonth`
+// cover the same calendar days, so assertions built from `new Date()` would
+// flip with the date they run on.
+const FIXED_NOW = new Date(2026, 10, 15, 12)
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(FIXED_NOW)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe("resolvePresetOption", () => {
   test("labels today's range as the today preset", () => {
@@ -38,6 +52,18 @@ describe("resolvePresetOption", () => {
   })
 
   test("labels the current month as thisMonth", () => {
+    expect(
+      resolvePresetOption({
+        from: startOfMonth(new Date()),
+        to: endOfMonth(new Date()),
+      }),
+    ).toBe("thisMonth")
+  })
+
+  test("prefers thisMonth over last30 when a 30-day month makes them equal", () => {
+    // Nov 30: `last30` (Nov 1 → Nov 30) and `thisMonth` are the same days, so
+    // the more specific preset must win regardless of today's date.
+    vi.setSystemTime(new Date(2026, 10, 30, 12))
     expect(
       resolvePresetOption({
         from: startOfMonth(new Date()),
