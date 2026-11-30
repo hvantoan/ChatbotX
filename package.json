@@ -43,7 +43,7 @@
   },
   "overrides": {
     "@types/node": "$@types/node",
-    "typescript": "^5",
+    "typescript": "^7",
     "zod": "4.6.7",
     "@codemirror/state": "6.7.0"
   },
@@ -53,7 +53,7 @@
   ],
   "pnpm": {
     "overrides": {
-      "typescript": "^5",
+      "typescript": "^7",
       "@types/node": "24.x",
       "kysely": "0.28.17",
       "zod": "4.6.7",

@@ -13,6 +13,7 @@ This file summarizes how **InboxOS** (this repository) is structured and how to 
 
 - **Node.js** >= 24
 - **pnpm** 10.x (see root `package.json` `packageManager`)
+- **VS Code:** install the [TypeScript 7](https://marketplace.visualstudio.com/items?itemName=TypeScriptTeam.native-preview) extension. TypeScript 7 ships no `tsserver.js`, so the built-in JavaScript/TypeScript extension cannot load the workspace compiler; `.vscode/settings.json` points `js/ts.tsdk.path` at the workspace `typescript` package for the TS7 extension.
 
 ## Repository layout
 
@@ -29,7 +30,7 @@ This file summarizes how **InboxOS** (this repository) is structured and how to 
 
 ## Stack (high level)
 
-- **TypeScript 5**, **React 19**, **Next.js 16** (builder)
+- **TypeScript 7**, **React 19**, **Next.js 16** (builder)
 - **Drizzle ORM** + **PostgreSQL** (with **pgvector**)
 - **Redis** + **BullMQ** for queues
 - **S3-compatible** storage (e.g. RustFS locally via Docker)
