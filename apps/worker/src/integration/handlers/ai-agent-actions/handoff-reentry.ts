@@ -2,6 +2,7 @@ import { aiTimeouts } from "@inboxos.io/ai"
 import { automatedResponseService } from "@inboxos.io/automated-response"
 import {
   aiAgentService,
+  aiDefaultsService,
   conversationService,
   workspaceService,
 } from "@inboxos.io/business"
@@ -252,7 +253,13 @@ export async function processHandoffReentry(
         return
       }
 
-      const providers = aiAgent.models as AIAgentProviderModels
+      // The workspace's Classify default owns this call when it is set; an
+      // agent's own `models` list is the fallback (today's behavior).
+      const providers = await aiDefaultsService.resolveModels({
+        workspaceId: conversation.workspaceId,
+        kind: "classify",
+        fallback: aiAgent.models as AIAgentProviderModels,
+      })
       for (const providerInfo of providers) {
         const provider = getProviderName(providerInfo)
         const modelId = providerInfo.model

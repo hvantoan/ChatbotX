@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { commentAutomationAnalyticsService } from "@inboxos.io/analytics"
 import {
   aiAgentService,
+  aiDefaultsService,
   commentAutomationService,
   contactInboxService,
   logProviderError,
@@ -532,13 +533,20 @@ export async function processCommentModeration(
   const cached = await distributedStore
     .get<ClassifyResult>(cacheKey)
     .catch(() => null)
+  // The workspace's Classify default owns moderation when it is set; the
+  // agent's own `models` list stays the fallback.
+  const classifyProviders = await aiDefaultsService.resolveModels({
+    workspaceId,
+    kind: "classify",
+    fallback: aiAgent.models as AIAgentProviderModels,
+  })
   const result =
     cached?.status === "ok"
       ? cached
       : await classifyComment({
           workspaceId,
           contactInbox,
-          providers: aiAgent.models as AIAgentProviderModels,
+          providers: classifyProviders,
           aiModeration,
           comment,
         })

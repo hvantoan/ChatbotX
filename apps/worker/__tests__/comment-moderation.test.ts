@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   storeGet: vi.fn(),
   storePut: vi.fn(),
   createReplyModel: vi.fn(),
+  resolveModels: vi.fn(),
 }))
 
 vi.mock("@inboxos.io/analytics", () => ({
@@ -27,6 +28,9 @@ vi.mock("@inboxos.io/analytics", () => ({
 
 vi.mock("@inboxos.io/business", () => ({
   aiAgentService: { findByIdForWorkspace: mocks.findAIAgent },
+  // The workspace Classify default wins when set; these fixtures have none, so
+  // the agent's own model list is what moderation runs on.
+  aiDefaultsService: { resolveModels: mocks.resolveModels },
   commentAutomationService: { findActive: mocks.findActive },
   contactInboxService: { findBy: mocks.findContactInbox },
   logProviderError: mocks.logProviderError,
@@ -122,6 +126,11 @@ beforeEach(() => {
     sourceId: "user-1",
   })
   mocks.createReplyModel.mockResolvedValue({ model: "model" })
+  // No workspace Classify default in these fixtures: the agent's own list is
+  // the fallback that runs.
+  mocks.resolveModels.mockImplementation(
+    async (input: { fallback?: unknown[] }) => input.fallback ?? [],
+  )
   mocks.recordModeration.mockResolvedValue(true)
   mocks.isModerationPending.mockResolvedValue(false)
   mocks.storeGet.mockResolvedValue(null)
@@ -133,6 +142,26 @@ function verdict(output: unknown) {
 }
 
 describe("processCommentModeration", () => {
+  test("classifies on the workspace default, with the agent's models as fallback", async () => {
+    verdict({ flagged: false, categories: [], reason: "" })
+    mocks.resolveModels.mockResolvedValueOnce([
+      { provider: "openai", model: "gpt-workspace-classify" },
+    ])
+
+    await processCommentModeration(jobData)
+
+    expect(mocks.resolveModels).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      kind: "classify",
+      fallback: [{ provider: "openai", model: "gpt-test" }],
+    })
+    expect(mocks.createReplyModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerInfo: { provider: "openai", model: "gpt-workspace-classify" },
+      }),
+    )
+  })
+
   test("a flagged comment is deleted, logged with the AI's reason, and counted as a miss", async () => {
     verdict({
       flagged: true,

@@ -16,6 +16,8 @@ export const FULL_WORKSPACE_MEMBER_PERMISSIONS: WorkspaceMemberPermissions =
     emailAndPhone: true,
     broadcast: true,
     ecommerce: true,
+    masterAgentUse: true,
+    masterAgentManage: true,
   })
 
 /**

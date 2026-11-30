@@ -45,7 +45,10 @@ vi.mock("../src/schedule/handlers/register-schedules", () => ({
   registerSchedules: state.registerSchedules,
 }))
 
-test("a registerSchedules rejection still starts the schedule worker without shutting down", async () => {
+test("a registerSchedules rejection still starts the schedule worker without shutting down", {
+  // under CI load that lands right on the default 30s timeout. // The mocked bullmq Queue still pays a real backoff, ~30s on an idle box;
+  timeout: 120_000,
+}, async () => {
   state.registerSchedules.mockRejectedValue(new Error("redis unavailable"))
 
   await import("../src/schedule/worker")

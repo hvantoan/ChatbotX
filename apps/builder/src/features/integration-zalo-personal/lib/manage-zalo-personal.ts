@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { integrationZaloPersonalService } from "@inboxos.io/business"
 import type { ZaloPersonalGroupReplyConfig } from "@inboxos.io/database/schema"
+import { ZaloPersonalAPIException } from "@inboxos.io/integration-zalo-personal"
 import { logger } from "@/lib/log"
 import { zaloPersonalGateway } from "./gateway"
 
@@ -112,7 +113,9 @@ export async function syncZaloPersonalChannel(input: {
   if (!row) {
     return null
   }
-  const { friends } = await zaloPersonalGateway.listFriends(row.zaloUid)
+  const { friends } = await withSessionRestore(row, () =>
+    zaloPersonalGateway.listFriends(row.zaloUid),
+  )
   const imported = await integrationZaloPersonalService.importFriends({
     id: row.id,
     workspaceId: input.workspaceId,
@@ -121,8 +124,88 @@ export async function syncZaloPersonalChannel(input: {
   if (!imported) {
     return null
   }
-  const { ok } = await zaloPersonalGateway.syncAccount(row.zaloUid)
+  const { ok } = await withSessionRestore(row, () =>
+    zaloPersonalGateway.syncAccount(row.zaloUid),
+  )
   return { ok, friends: imported }
+}
+
+const isSessionNotConnected = (error: unknown): boolean =>
+  error instanceof ZaloPersonalAPIException && error.httpStatusCode === 409
+
+/**
+ * The gateway holds sessions in memory, so every gateway restart answers 409
+ * until something starts the listener again. The worker's restore cron does
+ * that in production, but cron is not part of local development and there is
+ * always a window after a restart, so a user-triggered call restores its own
+ * session and retries once — the self-heal the send path already does.
+ */
+async function withSessionRestore<T>(
+  row: { id: string; workspaceId: string; zaloUid: string },
+  call: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await call()
+  } catch (error) {
+    if (!isSessionNotConnected(error)) {
+      throw error
+    }
+  }
+
+  await restoreChannelSession(row)
+
+  try {
+    return await call()
+  } catch (error) {
+    if (isSessionNotConnected(error)) {
+      // The session is still not serving this account, so the second 409 is
+      // not news: name the action that fixes it.
+      throw new ZaloPersonalAPIException(
+        "Zalo Personal is still not connected after restoring the session. Retry in a minute; if it keeps failing, disconnect and reconnect the channel to log in again.",
+        409,
+      )
+    }
+    throw error
+  }
+}
+
+async function restoreChannelSession(row: {
+  id: string
+  workspaceId: string
+  zaloUid: string
+}): Promise<void> {
+  const status = await zaloPersonalGateway.getAccountStatus(row.zaloUid)
+  if (status.tracked !== false) {
+    // Tracked sessions are reconnecting with backoff, or need a human (expired
+    // cookie, kicked by another login). Restarting one here would hammer Zalo
+    // or kick the user's other device again; the retry reports the outcome.
+    return
+  }
+
+  const stored = await integrationZaloPersonalService.getDecryptedCredentials({
+    id: row.id,
+    workspaceId: row.workspaceId,
+  })
+  if (!stored?.webhookSecret) {
+    // Without a secret the builder rejects every webhook (fail closed), so a
+    // session started now would silently drop all inbound messages.
+    throw new ZaloPersonalAPIException(
+      "The Zalo Personal channel has no stored webhook secret, so its session cannot be restored. Disconnect and reconnect the channel.",
+      409,
+    )
+  }
+
+  const { state } = await zaloPersonalGateway.startAccount({
+    integrationId: row.id,
+    zaloUid: row.zaloUid,
+    credentials: stored.credentials,
+    webhookSecret: stored.webhookSecret,
+    ...(stored.proxyUrl ? { proxyUrl: stored.proxyUrl } : {}),
+  })
+  logger.info(
+    { integrationId: row.id, zaloUid: row.zaloUid, state },
+    "Restored Zalo personal gateway session for a sync request",
+  )
 }
 
 export async function disconnectZaloPersonalChannel(input: {

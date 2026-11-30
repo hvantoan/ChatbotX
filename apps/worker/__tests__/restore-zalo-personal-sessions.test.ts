@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 const listForSessionRestore = vi.fn()
 const getDecryptedCredentials = vi.fn()
 const getAccountStatus = vi.fn()
-const startAccount = vi.fn()
+const startZaloPersonalGatewaySession = vi.fn()
 
 vi.mock("@inboxos.io/business", () => ({
   integrationZaloPersonalService: {
@@ -18,12 +18,13 @@ vi.mock("@inboxos.io/business", () => ({
 }))
 
 vi.mock("@inboxos.io/integration-zalo-personal", () => ({
-  buildZaloPersonalWebhookUrl: (origin: string, zaloUid: string) =>
-    `${origin}/integrations/zalo_personal/webhook?zaloUid=${zaloUid}`,
   gatewayClient: {
     getAccountStatus: (zaloUid: string) => getAccountStatus(zaloUid),
-    startAccount: (input: unknown) => startAccount(input),
   },
+  // The webhook URL is built inside this shared helper, next to the origin it
+  // resolves; its own test covers the URL, this one covers the decisions.
+  startZaloPersonalGatewaySession: (input: unknown) =>
+    startZaloPersonalGatewaySession(input),
 }))
 
 vi.mock("@inboxos.io/redis", () => ({
@@ -52,7 +53,7 @@ const credentials = { imei: "imei", cookie: [], userAgent: "ua" }
 describe("restoreZaloPersonalSessions", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    startAccount.mockResolvedValue({ state: "connected" })
+    startZaloPersonalGatewaySession.mockResolvedValue({ state: "connected" })
   })
 
   test("does nothing when no account is connected", async () => {
@@ -67,7 +68,7 @@ describe("restoreZaloPersonalSessions", () => {
     expect(getAccountStatus).not.toHaveBeenCalled()
   })
 
-  test("starts only untracked sessions, with the broker-origin webhook URL", async () => {
+  test("starts only untracked sessions, with the decrypted credentials and secret", async () => {
     listForSessionRestore.mockResolvedValue([
       { id: "i-lost", workspaceId: "w-1", zaloUid: "u-lost" },
       { id: "i-live", workspaceId: "w-1", zaloUid: "u-live" },
@@ -102,13 +103,13 @@ describe("restoreZaloPersonalSessions", () => {
       id: "i-lost",
       workspaceId: "w-1",
     })
-    expect(startAccount).toHaveBeenCalledWith({
+    expect(startZaloPersonalGatewaySession).toHaveBeenCalledWith({
       integrationId: "i-lost",
       zaloUid: "u-lost",
       credentials,
-      webhookUrl:
-        "http://broker.test:3123/integrations/zalo_personal/webhook?zaloUid=u-lost",
       webhookSecret: "s".repeat(48),
+      // Broker origin, path dropped — the worker and the builder must agree.
+      origin: "http://broker.test:3123",
       proxyUrl: "http://proxy.test:8080",
     })
   })
@@ -134,10 +135,12 @@ describe("restoreZaloPersonalSessions", () => {
     const counts = await restoreZaloPersonalSessions()
 
     expect(counts).toEqual({ running: 0, restored: 1, skipped: 1, failed: 1 })
-    expect(startAccount).toHaveBeenCalledTimes(1)
-    expect(startAccount.mock.calls[0]?.[0]).toMatchObject({
+    expect(startZaloPersonalGatewaySession).toHaveBeenCalledTimes(1)
+    expect(startZaloPersonalGatewaySession.mock.calls[0]?.[0]).toMatchObject({
       integrationId: "i-ok",
     })
-    expect(startAccount.mock.calls[0]?.[0]).not.toHaveProperty("proxyUrl")
+    expect(
+      startZaloPersonalGatewaySession.mock.calls[0]?.[0],
+    ).not.toHaveProperty("proxyUrl")
   })
 })

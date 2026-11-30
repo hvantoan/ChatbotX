@@ -22,12 +22,21 @@ Object.assign(globalThis, {
 
 // jsdom reports 0x0 for every element, so ResponsiveContainer would skip
 // rendering its children entirely — pin a non-zero size like recharts'
-// own test setup does.
+// own test setup does. recharts 3.11 reads the initial size from
+// clientWidth/clientHeight, older releases from offsetWidth/offsetHeight.
 Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
   configurable: true,
   value: 600,
 })
 Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+  configurable: true,
+  value: 300,
+})
+Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  value: 600,
+})
+Object.defineProperty(HTMLElement.prototype, "clientHeight", {
   configurable: true,
   value: 300,
 })

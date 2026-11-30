@@ -1,0 +1,13 @@
+# Normalize line endings: LF in the repository and in the working tree, on every OS.
+#
+# Without this rule, `core.autocrlf=true` on Windows materialises CRLF, which
+# breaks shell scripts executed inside Docker images — e.g.
+# `packages/database/scripts/create-runner-package.sh` fails with
+# "set: pipefail: invalid option name" and the builder image never builds.
+# It also turns a valid checkout into a whole-tree diff.
+* text=auto eol=lf
+
+# Binary assets: never convert, never diff as text.
+*.png binary
+*.jpg binary
+*.ico binary

@@ -149,7 +149,7 @@ export const WhatsappCallAiSummaryDialog = ({
             </p>
             <Link
               className={buttonVariants({ size: "sm", variant: "secondary" })}
-              href={`/space/${workspaceId}/settings/integrations`}
+              href={`/space/${workspaceId}/settings/ai-providers`}
             >
               {t("connectLink")}
             </Link>

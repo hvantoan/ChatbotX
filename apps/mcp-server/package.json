@@ -57,6 +57,7 @@
     "@ai-sdk/openai": "catalog:",
     "@inboxos.io/flow-config": "workspace:*",
     "@inboxos.io/logger": "workspace:*",
+    "@inboxos.io/openapi-catalog": "workspace:*",
     "@inboxos.io/vitest-config": "workspace:*",
     "@orpc/zod": "^1.15.4",
     "@types/node": "catalog:",

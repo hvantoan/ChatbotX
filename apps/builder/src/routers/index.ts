@@ -52,6 +52,16 @@ export const router = {
       default: m.broadcastAPIs,
     })),
   ),
+  aiProvidersAPIs: lazy(() =>
+    import("@/features/ai-providers/api").then((m) => ({
+      default: m.aiProvidersAPIs,
+    })),
+  ),
+  masterAgentAPIs: lazy(() =>
+    import("@/features/master-agent/api").then((m) => ({
+      default: m.masterAgentAPIs,
+    })),
+  ),
   conversationsAPI: lazy(() =>
     import("@/features/conversations/api").then((m) => ({
       default: m.conversationsAPI,

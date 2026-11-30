@@ -27,6 +27,12 @@ vi.mock("@inboxos.io/database/client", () => ({
       aiAgentModel: {
         findFirst: findAgentMock,
       },
+      // The handler resolves the agent's model list through the workspace AI
+      // defaults first (aiDefaultsService → `db.query.workspaceAiDefaultsModel`).
+      // No row means "no defaults configured", so the agent's own list wins.
+      workspaceAiDefaultsModel: {
+        findFirst: vi.fn(async () => null),
+      },
     },
   },
 }))

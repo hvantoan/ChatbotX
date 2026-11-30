@@ -23,7 +23,7 @@
     "db:seed": "pnpm --filter @inboxos.io/database db:seed"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.4.16",
+    "@biomejs/biome": "2.4.16",
     "@inboxos.io/vitest-config": "workspace:*",
     "@jridgewell/sourcemap-codec": "^1.5.5",
     "@types/node": "catalog:",

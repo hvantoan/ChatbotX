@@ -130,6 +130,9 @@ import { leaderboardRelations } from "./leaderboard"
 import { leaderboardAuditLogRelations } from "./leaderboard-audit-log"
 import { leaderboardParticipantRelations } from "./leaderboard-participant"
 import { magicLinkRelations } from "./magic-link"
+import { masterAgentConfigRelations } from "./master-agent-config"
+import { masterAgentMessageRelations } from "./master-agent-message"
+import { masterAgentPendingActionRelations } from "./master-agent-pending-action"
 import { mediaLibraryFileRelations } from "./media-library-file"
 import { mediaLibraryFolderRelations } from "./media-library-folder"
 import { messageRelations } from "./message"
@@ -192,6 +195,7 @@ import { whatsappMessageTemplateRelations } from "./whatsapp-message-template"
 import { whatsappSignupSessionRelations } from "./whatsapp-signup-session"
 import { workingHoursRelations } from "./working-hours"
 import { workspaceRelations } from "./workspace"
+import { workspaceAiDefaultsRelations } from "./workspace-ai-defaults"
 import { workspaceApiTokenRelations } from "./workspace-api-token"
 import { workspaceBotMessageUsageRelations } from "./workspace-bot-message-usage"
 import { workspaceDeletionRecordRelations } from "./workspace-deletion-record"
@@ -220,6 +224,7 @@ export const relations = {
   ...accountRelations,
   ...userRelations,
   ...workspaceRelations,
+  ...workspaceAiDefaultsRelations,
   ...workspaceApiTokenRelations,
   ...workspaceBotMessageUsageRelations,
   ...workspaceDeletionRecordRelations,
@@ -382,6 +387,9 @@ export const relations = {
   ...whatsappSignupSessionRelations,
   ...automationThrottleRelations,
   ...miniAppRelations,
+  ...masterAgentMessageRelations,
+  ...masterAgentConfigRelations,
+  ...masterAgentPendingActionRelations,
   ...minigameRelations,
   ...minigameContactRelations,
   ...minigamePlayRelations,

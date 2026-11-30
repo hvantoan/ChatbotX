@@ -22,6 +22,7 @@ import {
   normalizeMcpContent,
 } from "@inboxos.io/ai/server"
 import {
+  aiDefaultsService,
   compileSalesPrompt,
   productService,
   resolveConversationSalesState,
@@ -131,7 +132,12 @@ export async function replyByAI(
   props: ReplyByAIProps,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { aiAgent, conversation } = props
-  const providers = aiAgent.models as AIAgentProviderModels
+  // An agent's own list wins; an empty one inherits the workspace LLM default.
+  const providers = await aiDefaultsService.resolveModels({
+    workspaceId: conversation.workspaceId,
+    kind: "llm",
+    override: aiAgent.models as AIAgentProviderModels,
+  })
 
   const controller = new AbortController()
   const executedRuleIds = new Set<string>()

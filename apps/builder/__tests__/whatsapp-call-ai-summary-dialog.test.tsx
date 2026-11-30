@@ -119,7 +119,9 @@ describe("WhatsappCallAiSummaryDialog", () => {
 
     expect(document.body.textContent).toContain("noProviderTitle")
     const link = document.body.querySelector("a")
-    expect(link?.getAttribute("href")).toBe("/space/ws-1/settings/integrations")
+    // AI providers own a settings section now, so the "connect a provider"
+    // affordance points there rather than at the integrations hub.
+    expect(link?.getAttribute("href")).toBe("/space/ws-1/settings/ai-providers")
   })
 
   test("clicking Generate calls generateCallAiSummaryAction with the selected provider", async () => {

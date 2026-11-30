@@ -39,8 +39,24 @@ export const workspaceMemberPermissionsSchema = z.object({
   emailAndPhone: z.boolean(),
   broadcast: z.boolean(),
   ecommerce: z.boolean(),
+  /**
+   * Master Agent, two levels: `masterAgentUse` sees the launcher and chats
+   * with the agent; `masterAgentManage` also edits its configuration. Manage
+   * implies use (`normalizeMasterAgentPermissions`) and `superAdmin` implies
+   * both. Defaulted so every pre-existing jsonb row parses.
+   */
+  masterAgentUse: z.boolean().default(false),
+  masterAgentManage: z.boolean().default(false),
 })
 export type WorkspaceMemberPermissions = z.infer<
+  typeof workspaceMemberPermissionsSchema
+>
+/**
+ * The schema's INPUT type: the two Master Agent keys are optional here because
+ * they carry a default, so a form or request built from a partial JSON payload
+ * still type-checks. Stored/select values use the output type above.
+ */
+export type WorkspaceMemberPermissionsInput = z.input<
   typeof workspaceMemberPermissionsSchema
 >
 

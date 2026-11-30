@@ -33,6 +33,8 @@ import { WorkspaceRealtimeShell } from "@/components/workspace-realtime-shell"
 import { isCloud } from "@/env"
 import { AnalyticsApiProvider } from "@/features/analytics/components/analytics-api-provider"
 import { CouponTopicStoreProvider } from "@/features/coupons/provider/coupon-topic-store-context"
+import { MasterAgentLauncher } from "@/features/master-agent/components/master-agent-launcher"
+import { resolveMasterAgentLauncherState } from "@/features/master-agent/lib/launcher-state"
 import { getTenantSettings } from "@/features/tenant/utils"
 import { hasWorkspacePermission } from "@/lib/auth/permission-routes"
 import { enforcePasswordCurrent } from "@/lib/auth/require-password-current"
@@ -75,6 +77,13 @@ export default async function WorkspaceLayout({
     isSupportSession,
     allWorkspaces: memberWorkspaces,
   } = userAndWorkspace
+
+  // The floating Master Agent entry point is decided here: the layout is the
+  // only place that already holds the viewer's permissions and the workspace.
+  const masterAgentLauncher = await resolveMasterAgentLauncherState({
+    workspaceId,
+    permissions: targetWorkspaceMember.permissions,
+  })
 
   // Plan + usage limits only apply to the hosted cloud edition. Self-hosted
   // community/enterprise installs use every feature freely — no quota gating.
@@ -218,6 +227,13 @@ export default async function WorkspaceLayout({
               </CouponTopicStoreProvider>
             </AnalyticsApiProvider>
           </main>
+          {masterAgentLauncher.visible ? (
+            <MasterAgentLauncher
+              canManage={masterAgentLauncher.canManage}
+              ready={masterAgentLauncher.ready}
+              workspaceId={workspaceId}
+            />
+          ) : null}
           <SidebarTrigger className="absolute -inset-s-2 top-3 z-10 hidden border md:inline-flex" />
           {/*
           Below `md` the sidebar collapses into a Sheet and `SidebarTrigger`

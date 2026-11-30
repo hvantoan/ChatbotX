@@ -71,7 +71,7 @@ Every `tools/list` definition also includes a human-readable `title` and explici
 
 ## Available tools
 
-Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 52 tools:
+Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 59 tools:
 
 ### Capabilities
 
@@ -90,6 +90,14 @@ Tool names are derived from the OpenAPI `operationId` converted to `snake_case` 
 | `ai_agents_update` | Update AI agent |
 | `ai_files_list` | List AI files |
 | `ai_functions_list` | List AI functions |
+
+### AI Providers
+
+| Tool | Description |
+|---|---|
+| `ai_providers_get_defaults` | Get workspace AI defaults (Classify and LLM model lists) |
+| `ai_providers_update_defaults` | Update workspace AI defaults |
+| `ai_providers_list_models` | List the models a connected provider serves |
 
 ### Analytics
 
@@ -166,6 +174,15 @@ For `connections_create` with `provider: "api"`, the response includes a one-tim
 | Tool | Description |
 |---|---|
 | `keywords_list` | List keywords (automated responses) |
+
+### Master Agent
+
+| Tool | Description |
+|---|---|
+| `master_agent_send_message` | Send a message to the Master Agent |
+| `master_agent_get_session` | Get a Master Agent session |
+| `master_agent_list_sessions` | List the caller's Master Agent sessions |
+| `master_agent_count_pending_actions` | Count approvals waiting in the caller's sessions |
 
 ### Messages
 

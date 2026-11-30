@@ -1,17 +1,17 @@
 import { getIdFromParams } from "@inboxos.io/utils"
-import { notFound } from "next/navigation"
-import { MuseConnect } from "@/features/integration-muse/muse-connect"
-import { findIntegrationMuse } from "@/features/integration-muse/queries"
+import { notFound, redirect } from "next/navigation"
 
-export default async function SettingsIntegrationMusePage(props: {
+/**
+ * AI providers moved to Settings → AI Providers. The old path stays as a
+ * redirect so bookmarks, deep links and any doc still pointing here keep
+ * working.
+ */
+export default async function LegacyIntegrationPage(props: {
   params: Promise<{ workspaceId: string }>
 }) {
   const workspaceId = getIdFromParams(await props.params, "workspaceId")
   if (!workspaceId) {
     return notFound()
   }
-
-  const promises = Promise.all([findIntegrationMuse({ workspaceId })])
-
-  return <MuseConnect promises={promises} />
+  return redirect(`/space/${workspaceId}/settings/ai-providers/muse`)
 }

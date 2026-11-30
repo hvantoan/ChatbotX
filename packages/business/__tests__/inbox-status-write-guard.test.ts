@@ -29,10 +29,20 @@
 
 import { readFileSync } from "node:fs"
 import { glob } from "node:fs/promises"
-import { resolve } from "node:path"
+import { resolve, sep } from "node:path"
 import { describe, expect, test } from "vitest"
 
 const SRC_ROOT = resolve(import.meta.dirname, "../src")
+
+/**
+ * `glob` yields OS-native separators (`integration-context\\auth-store.ts` on
+ * Windows), so entries are normalised before they are compared with the
+ * forward-slash allow-list. Without this the guard reports every real writer as
+ * an offender on Windows and can never pass there.
+ */
+function toPosixPath(entry: string): string {
+  return sep === "/" ? entry : entry.split(sep).join("/")
+}
 
 const ALLOWED_WRITERS = new Set([
   "inbox/service.ts",
@@ -52,9 +62,9 @@ describe("Inbox.status write guard", () => {
       const source = readFileSync(resolve(SRC_ROOT, entry), "utf8")
       if (
         DIRECT_INBOX_UPDATE_REGEX.test(source) &&
-        !ALLOWED_WRITERS.has(entry)
+        !ALLOWED_WRITERS.has(toPosixPath(entry))
       ) {
-        offenders.push(entry)
+        offenders.push(toPosixPath(entry))
       }
     }
 
