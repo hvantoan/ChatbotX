@@ -200,7 +200,7 @@ export function ConnectSelectionForm<TFieldName extends string>({
         {/* `overflow-y-auto` alone computes the x axis to `auto` too, so a row
             whose trailing switch is wide enough would add a horizontal
             scrollbar — the rows clip and truncate instead. */}
-        <div className="max-h-75 overflow-y-auto overflow-x-hidden pe-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar]:w-2">
+        <div className="max-h-75 overflow-y-auto overflow-x-hidden pe-2">
           <CheckboxGroupField<ConnectSelectionFormValues>
             name="selectedIds"
             options={options}

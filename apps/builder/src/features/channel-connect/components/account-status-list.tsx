@@ -32,7 +32,7 @@ export function AccountStatusList<TItem extends AccountStatusItem>({
       className={cn(
         // `overflow-y-auto` alone computes the x axis to `auto` too — the
         // rows clip and truncate instead of scrolling sideways.
-        "max-h-75 overflow-y-auto overflow-x-hidden pe-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar]:w-2",
+        "max-h-75 overflow-y-auto overflow-x-hidden pe-2",
         className,
       )}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: intentional — a keyboard-focusable scroll region (plan §2.7: "20 rows can be scrolled with the keyboard on mobile"), not a real widget.

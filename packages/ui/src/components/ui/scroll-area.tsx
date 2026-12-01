@@ -50,9 +50,11 @@ function ScrollBar({
       )}
       {...props}
     >
+      {/* Matches the global scrollbar in `styles/default.css`: 8px thumb
+          (2.5 = 10px track minus p-px) using the same theme token and opacity. */}
       <ScrollAreaPrimitive.Thumb
         data-slot="scroll-area-thumb"
-        className="relative flex-1 rounded-full bg-border"
+        className="relative flex-1 rounded-full bg-muted-foreground/35 transition-colors hover:bg-muted-foreground/60 active:bg-muted-foreground/60"
       />
     </ScrollAreaPrimitive.Scrollbar>
   )
