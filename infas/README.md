@@ -37,11 +37,67 @@ All five application images are built locally from `apps/*/docker/Dockerfile`, s
 
 The stack bundles `filesystem` (RustFS) for object storage, mirroring the root `docker-compose.yml`: point `S3_ENDPOINT` at `http://filesystem:9000`, `S3_BUCKET=chatbotx`, and reuse the `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` values as the S3 credentials. The `public/` key prefix is anonymous-readable (channel media, avatars); everything else stays private. To use an external S3-compatible store (e.g. Cloudflare R2) instead, set `S3_*` to that endpoint — the `filesystem` services can then be left out.
 
-> **Env gotcha:** `docker compose` interpolates `${VAR:?}` from the shell and the project-directory `.env` (i.e. `infas/.env`), **not** from the `env_file: ../.env` that containers receive. Run every command with `--env-file ../.env` (or copy the env to `infas/.env`) or `config`/`up` fails with `required variable ... is missing a value`.
+> **Env gotcha:** `docker compose` interpolates `${VAR:?}` from the shell and the project-directory `.env` (i.e. `infas/.env`), **not** from the `env_file: ../.env` that containers receive. Run every command with `--env-file ../.env` (or copy the env to `infas/.env`) or `config`/`up` fails with `required variable ... is missing a value`:
 >
 > ```bash
 > docker compose --env-file ../.env -f infas/docker-compose.prod.yml up -d --build
 > ```
+
+#### RustFS bucket CORS (browser uploads)
+
+Browser uploads never pass through the builder: the client asks
+`/api/presigned-upload` for a presigned URL and then `PUT`s the bytes straight to
+the S3 endpoint. That cross-origin request needs CORS headers, and current
+`rustfs/rustfs` images (build 2026-11-15 and later) ignore the old
+`RUSTFS_API_CORS_ALLOW_ORIGIN` variable — they only answer with
+`Access-Control-*` headers for a bucket that carries a CORS configuration
+(`PutBucketCors`). A bucket without one still returns `200` to the preflight but
+without any `Access-Control-Allow-*` header, so the browser blocks the `PUT` and
+every browser upload fails.
+
+Both `docker-compose.yml` and `infas/docker-compose.prod.yml` therefore apply the
+bucket CORS from `filesystem-init`, right after the bucket is created. The step
+is idempotent (`rc bucket cors set` replaces the config), so it runs again on
+every `docker compose up` and survives volume/bucket recreation:
+
+| Setting          | Value                                                        |
+| ---------------- | ------------------------------------------------------------ |
+| Allowed origins  | `RUSTFS_CORS_ALLOWED_ORIGINS`, comma separated (default `*`) |
+| Allowed methods  | `GET, PUT, POST, HEAD, DELETE`                               |
+| Allowed headers  | `*`                                                          |
+| Expose headers   | `ETag`                                                       |
+| Max age seconds  | `3600`                                                       |
+
+`*` is safe here: browsers send no cookies to the S3 endpoint, so the presigned
+URL itself is what authorises the request. Set `RUSTFS_CORS_ALLOWED_ORIGINS` to a
+comma-separated origin list (`https://chatbot.example.com,https://admin.example.com`)
+to restrict it. `RUSTFS_API_CORS_ALLOW_ORIGIN` is deprecated — it is still passed
+for older images, which ignore the bucket config, but do not rely on it.
+
+To repair a running server without redeploying the stack, run the script from
+any machine with docker. Credentials come from the environment and are never
+printed or passed on a command line:
+
+```bash
+S3_ENDPOINT=https://rustfs.example.com \
+S3_BUCKET=chatbotx \
+S3_ACCESS_KEY_ID=... S3_SECRET_ACCESS_KEY=... \
+  ./scripts/rustfs-cors.sh          # --list / --remove also supported
+```
+
+The script uses the S3 API (image `rustfs/rc`, override with `RC_IMAGE`), so it
+works against the bundled RustFS and any S3-compatible store. `RUSTFS_*`
+variables are accepted instead of `S3_*`.
+
+Verify with a preflight — `access-control-allow-origin` must be in the response:
+
+```bash
+curl -si -X OPTIONS "$S3_ENDPOINT/$S3_BUCKET/public/probe.png" \
+  -H 'Origin: https://chatbot.example.com' \
+  -H 'Access-Control-Request-Method: PUT' \
+  -H 'Access-Control-Request-Headers: content-type' \
+  | grep -i access-control
+```
 
 > **Note:** In production, `zalo-personal-gateway` and `javascript-executor` are not published to host ports; `builder` and `worker` reach them over the internal Docker bridge network (`http://zalo-personal-gateway:3220`, `http://javascript-executor:3210`).
 
