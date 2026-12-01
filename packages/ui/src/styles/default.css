@@ -17,6 +17,63 @@
   }
 }
 
+/**
+ * Global thin scrollbar (CB-34).
+ *
+ * One source of truth for every scroll container in the app. It lives in
+ * `@layer base` with a zero-specificity `:where(*)` selector so the
+ * `scrollbar-hide` utility (utilities layer) and unlayered component CSS such as
+ * tiptap's inline-editor hide still win.
+ *
+ * Colours derive from `--muted-foreground`, so light/dark and white-label themes
+ * follow the workspace tokens automatically: 35% at rest, 60% when hovered or
+ * dragged. Blink/WebKit get the exact 8px rounded thumb; Firefox ignores the
+ * `::-webkit-scrollbar-*` pseudo-elements, so Gecko (the only engine matching
+ * `-moz-appearance`) receives the standard `scrollbar-width`/`scrollbar-color`
+ * pair instead.
+ */
+@layer base {
+  :where(*)::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  :where(*)::-webkit-scrollbar-track,
+  :where(*)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  :where(*)::-webkit-scrollbar-thumb {
+    background-color: color-mix(
+      in oklab,
+      var(--muted-foreground) 35%,
+      transparent
+    );
+    border-radius: 9999px;
+  }
+
+  :where(*)::-webkit-scrollbar-thumb:hover,
+  :where(*)::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(
+      in oklab,
+      var(--muted-foreground) 60%,
+      transparent
+    );
+  }
+
+  @supports (-moz-appearance: none) {
+    :where(*) {
+      scrollbar-color: color-mix(
+          in oklab,
+          var(--muted-foreground) 35%,
+          transparent
+        )
+        transparent;
+      scrollbar-width: thin;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
