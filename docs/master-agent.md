@@ -24,7 +24,8 @@ member / workspace-token caller
       runs generateText with the catalog meta-tools
   → meta-tools (apps/worker/src/lib/master-agent/run.ts)
       search_tools / inspect_tool / call_tool / get_guide
-      call_tool enforces hitlPolicy server-side before any HTTP call
+      call_tool validates args, then enforces hitlPolicy server-side
+      before any HTTP call
   → HTTP to the workspace's own public API
 ```
 
@@ -163,6 +164,89 @@ credential in `apps/builder/src/lib/master-agent/resolve-master-agent-principal.
 
 The crypto lives behind the subpath `@inboxos.io/business/master-agent/internal-credential`
 so node:crypto never enters the builder's Edge router graph (invariant 25).
+
+### Argument validation
+
+`call_tool` checks the arguments against the operation's `inputSchema` before
+it does anything with a side effect. The order in `runCatalogTool` is fixed:
+
+1. **strip `_confirm`** — the human-only argument never reaches a validator or
+the API;
+2. **`prepareToolExecution`** — nullable-required completion, missing-field
+preflight and contact-identifier normalization (a bare `123` becomes
+`id:123`);
+3. **validate** — `validateToolArguments` from
+`@inboxos.io/openapi-catalog/validate`, compiled by
+`@earendil-works/pi-schema` (pinned `1.6.1`; JSON Schema draft 2020-12, no
+eval, errors as JSON Pointers);
+4. **hitl gate** — mint the credential and execute, or store a
+`MasterAgentPendingAction`.
+
+Validating *after* normalization is what keeps a correct call from being
+rejected for the shape the normalizer was about to fix; validating *before*
+the hitl gate is what guarantees a bad call neither reaches the API nor queues
+an approval a human would then have to reject.
+
+Errors go back to the model as the tool result — never as an exception — and
+name the exact field so the fix is mechanical:
+
+```text
+Invalid arguments for "contacts_add_tags_by_name":
+- /identifier: expected string (type)
+- /tags/1: expected string (type)
+Fix these fields and call call_tool again. No action was executed or queued.
+```
+
+At most ten issues are listed; the rest are summarized as `...and N more
+error(s)`.
+
+**Validation is strict (no coercion).** The arguments the model sends are the
+arguments the API receives, and they must match what the spec documents. This
+is a deliberate behaviour change for scalars the HTTP transport happens to
+coerce: the public schemas declare pagination and other query values as
+integers (`z.coerce.number()`), and a request carrying `"20"` still reaches
+the API fine — but `call_tool` reports `/perPage: expected integer` and the
+model retries once with a number. Coercing in the validator instead would be
+worse in both directions: it would wave through `{ identifier: 123 }` for a
+`type: "string"` field — the most common model mistake, and exactly the one
+the pointers exist to catch — and it would queue a `MasterAgentPendingAction`
+for a call the API then rejects after a human approved it. `inputSchema` is
+the contract; the model reads it with `inspect_tool` before building
+arguments. `apps/builder/__tests__/public-spec-mcp.test.ts` pins both
+behaviours so neither flips silently.
+
+**Cache.** Validators are compiled once per operation and memoized in a
+`WeakMap` keyed by the `DynamicTool` object. The spec loader replaces every
+tool object when the ETag revalidation returns a new document, so a refreshed
+schema is compiled afresh and the old validators are collected with the old
+tools. Keying by `operationId` instead would keep validating a refreshed
+operation against the previous schema.
+
+**Keywords.** The generated spec uses a small, pinned vocabulary
+(`apps/builder/__tests__/public-spec-mcp.test.ts` holds the list and fails when
+a new one appears). Two are worth naming:
+
+- `format` is an **annotation**, not an assertion — no format map is passed to
+  `compile`, which is draft 2020-12 behaviour. A malformed email reaches the
+  API, whose own schema rejects it; the argument check must not become a
+  second, drifting source of format rules. Pass `formats` from
+  `@earendil-works/pi-schema/formats` if that ever needs to change.
+- `x-native-type` is `@orpc/zod`'s marker for a JavaScript-only Zod type. The
+  validator ignores unknown keywords, and the emitted `type` already describes
+  the JSON value the API receives.
+
+Keywords pi-schema does not assert (`contentMediaType`, `contentEncoding`,
+`$vocabulary`, draft 2019-09 `$recursiveRef`) are not emitted by the spec
+converter; if one appears, it is ignored the same way `x-native-type` is, and
+the pinned-vocabulary test is where that decision gets made. A schema that
+cannot compile does not make its operation uncallable: the call proceeds
+unvalidated and the worker logs the reason (`[master-agent] argument validation
+skipped: …`) — silence would be the real bug. The AC5 test compiles every
+operation of the public spec, so that path should not be reachable.
+
+The MCP server and the CLI do **not** use this validator: their hitl gate is
+client-side by design, and changing their behaviour is out of scope for this
+ticket.
 
 ## Human-in-the-loop confirmation
 
@@ -304,7 +388,15 @@ the `_confirm` argument outright. The workspace's extra `prompt` is appended.
   mint/verify round trip, expiry, tampering, wrong secret, wrong purpose.
 - `apps/worker/__tests__/master-agent.test.ts` — the consumer loop, hitl
   enforcement (outbound/destructive never reach HTTP unapproved,
-  `confirm_diff` honors `autoApproveDiff`), `_confirm` stripping.
+  `confirm_diff` honors `autoApproveDiff`), `_confirm` stripping, and
+  argument validation (wrong args on both the run-now and approval branches:
+  no API call, no pending action, JSON Pointers in the error).
+- `packages/openapi-catalog/__tests__/validate.test.ts` — the validator:
+  pointer paths, per-tool-object caching, `format` as annotation, the
+  uncompilable-schema fallback, message formatting.
+- `apps/builder/__tests__/public-spec-mcp.test.ts` — compiles the
+  `inputSchema` of every operation in the generated public spec (worker and
+  MCP variants) and pins the schema keyword vocabulary.
 - `apps/builder/__tests__/master-agent-principal.test.ts` — credential
   resolution: cross-workspace forbidden, revoked token 401, permission-derived
   scopes.

@@ -13,11 +13,15 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./search": "./src/search/rank.ts",
-    "./guides": "./src/guides.ts"
+    "./guides": "./src/guides.ts",
+    "./validate": "./src/validate.ts"
   },
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@earendil-works/pi-schema": "1.6.1"
   }
 }

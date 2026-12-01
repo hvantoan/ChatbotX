@@ -13,6 +13,10 @@ import {
   prepareToolExecution,
   rankTools,
 } from "@inboxos.io/openapi-catalog"
+import {
+  formatToolArgumentError,
+  validateToolArguments,
+} from "@inboxos.io/openapi-catalog/validate"
 import { env } from "../../env"
 import { logger } from "../logger"
 import {
@@ -129,6 +133,26 @@ export const runCatalogTool = async (
     return { kind: "error", message: prepared.error }
   }
   const preparedArgs = prepared.args ?? {}
+
+  // Validate the arguments the API would receive — after `_confirm` is gone
+  // and after identifier normalization, so a bare `email:...` the API accepts
+  // is never reported as a type error — and before anything with a side
+  // effect: no credential is minted, no API call is made, no pending action is
+  // recorded. The model gets JSON Pointers to the offending fields instead.
+  const validation = validateToolArguments(tool, preparedArgs)
+  if (validation.ok) {
+    if (validation.skipped) {
+      logger.warn(
+        { operationId: tool.operationId },
+        `[master-agent] argument validation skipped: ${validation.skipped}`,
+      )
+    }
+  } else {
+    return {
+      kind: "error",
+      message: formatToolArgumentError(tool, validation.issues),
+    }
+  }
 
   let token: string
   try {
