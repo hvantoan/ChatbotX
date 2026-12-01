@@ -7,7 +7,13 @@ x-network: &network
 x-rustfs-environment: &rustfs-environment
   RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:-chatbotx}
   RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:-secretkey}
+  # Deprecated: rustfs/rustfs images built after 2026-11-15 ignore this and
+  # read CORS from the bucket config only (applied by filesystem-init below).
+  # Kept so older images keep working.
   RUSTFS_API_CORS_ALLOW_ORIGIN: ${RUSTFS_API_CORS_ALLOW_ORIGIN:-*}
+  # Comma-separated browser origins allowed to call the S3 API directly
+  # (presigned uploads/reads). Applied to the bucket CORS by filesystem-init.
+  RUSTFS_CORS_ALLOWED_ORIGINS: ${RUSTFS_CORS_ALLOWED_ORIGINS:-*}
 
 services:
   postgres:
@@ -77,11 +83,39 @@ services:
         condition: service_healthy
     environment:
       <<: *rustfs-environment
-    entrypoint: >
-      /bin/sh -c "rc alias set local http://filesystem:9000
-      $${RUSTFS_ACCESS_KEY} $${RUSTFS_SECRET_KEY}; rc mb local/chatbotx
-      --ignore-existing; touch /tmp/empty && rc cp /tmp/empty
-      local/chatbotx/public/; rc anonymous set public local/chatbotx/public;"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        rc alias set local http://filesystem:9000 \
+          "$$RUSTFS_ACCESS_KEY" "$$RUSTFS_SECRET_KEY"
+        rc mb local/chatbotx --ignore-existing
+        touch /tmp/empty && rc cp /tmp/empty local/chatbotx/public/
+        rc anonymous set public local/chatbotx/public
+        # Bucket-level CORS: newer rustfs images only emit Access-Control-*
+        # headers for a bucket that carries a CORS config, so browser presigned
+        # PUT/GET fail without it. `cors set` replaces, so re-running is safe.
+        origins=""
+        set -f # split the origin list below without globbing
+        IFS=', '
+        for origin in $${RUSTFS_CORS_ALLOWED_ORIGINS:-*}; do
+          origins="$$origins<AllowedOrigin>$$origin</AllowedOrigin>"
+        done
+        unset IFS
+        {
+          printf '<CORSConfiguration><CORSRule>%s' "$$origins"
+          printf '<AllowedMethod>GET</AllowedMethod>'
+          printf '<AllowedMethod>PUT</AllowedMethod>'
+          printf '<AllowedMethod>POST</AllowedMethod>'
+          printf '<AllowedMethod>HEAD</AllowedMethod>'
+          printf '<AllowedMethod>DELETE</AllowedMethod>'
+          printf '<AllowedHeader>*</AllowedHeader>'
+          printf '<ExposeHeader>ETag</ExposeHeader>'
+          printf '<MaxAgeSeconds>3600</MaxAgeSeconds>'
+          printf '</CORSRule></CORSConfiguration>'
+        } | rc bucket cors set local/chatbotx -
+        rc bucket cors list local/chatbotx
 
   redis:
     <<: *network
