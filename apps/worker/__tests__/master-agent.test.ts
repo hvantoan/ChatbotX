@@ -462,3 +462,156 @@ describe("runCatalogTool hitl policies", () => {
     expect(outcome.kind).toBe("error")
   })
 })
+
+/**
+ * The schema a `call_tool` argument check runs against: `identifier` plus a
+ * string array. Deliberately narrow — the point is that a wrong shape is
+ * caught, not which operation it belongs to.
+ */
+const validatedToolFixture = (overrides: Record<string, unknown> = {}) =>
+  toolFixture({
+    name: "contacts_add_tags_by_name",
+    operationId: "contacts.addTagsByName",
+    method: "POST",
+    pathTemplate: "/v1/contacts/add-tags-by-name",
+    bodyParamNames: ["identifier", "tags"],
+    inputSchema: {
+      type: "object",
+      properties: {
+        identifier: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["identifier", "tags"],
+    },
+    ...overrides,
+  })
+
+const INVALID_ARGS = { identifier: 42, tags: "vip" }
+
+describe("runCatalogTool argument validation (AC4)", () => {
+  test("rejects a wrong argument shape before the API call on the run-now branch", async () => {
+    const tool = validatedToolFixture({ hitlPolicy: "none" })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(turnContext, tool.name, INVALID_ARGS)
+
+    expect(outcome.kind).toBe("error")
+    const { message } = outcome as { message: string }
+    // JSON Pointer to each offending field, with the failing keyword.
+    expect(message).toContain("/identifier")
+    expect(message).toContain("/tags")
+    expect(message).toContain("Invalid arguments")
+    expect(message).toContain("No action was executed or queued")
+    expect(mocks.executeOperation).not.toHaveBeenCalled()
+    expect(mocks.createPendingAction).not.toHaveBeenCalled()
+    // Nothing with a side effect happens: no credential is even minted.
+    expect(mocks.mintMasterAgentCredential).not.toHaveBeenCalled()
+  })
+
+  test("rejects a wrong argument shape on the approval branch without queueing a pending action", async () => {
+    const tool = validatedToolFixture({ hitlPolicy: "confirm_outbound" })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(turnContext, tool.name, INVALID_ARGS)
+
+    expect(outcome.kind).toBe("error")
+    expect((outcome as { message: string }).message).toContain("/identifier")
+    expect(mocks.createPendingAction).not.toHaveBeenCalled()
+    expect(mocks.executeOperation).not.toHaveBeenCalled()
+  })
+
+  test("a destructive operation is validated the same way", async () => {
+    const tool = validatedToolFixture({ hitlPolicy: "confirm_destructive" })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(
+      { ...turnContext, autoApproveDiff: true },
+      tool.name,
+      { tags: ["vip"] },
+    )
+
+    expect(outcome.kind).toBe("error")
+    expect((outcome as { message: string }).message).toContain("/identifier")
+    expect(mocks.createPendingAction).not.toHaveBeenCalled()
+  })
+
+  test("valid arguments still reach the hitl gate untouched", async () => {
+    const tool = validatedToolFixture({ hitlPolicy: "confirm_outbound" })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(turnContext, tool.name, {
+      identifier: "id:1",
+      tags: ["vip"],
+    })
+
+    expect(outcome).toEqual({
+      kind: "pending",
+      actionId: "action-1",
+      operationId: "contacts.addTagsByName",
+    })
+    expect(mocks.createPendingAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: { identifier: "id:1", tags: ["vip"] },
+      }),
+    )
+  })
+
+  test("validates the prepared arguments, so a normalized identifier is not reported", async () => {
+    const tool = validatedToolFixture({
+      hitlPolicy: "none",
+      inputSchema: {
+        type: "object",
+        properties: {
+          identifier: { type: "string", pattern: "^(id|email|phone):" },
+          tags: { type: "array", items: { type: "string" } },
+        },
+        required: ["identifier", "tags"],
+      },
+    })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+    // `prepareToolExecution` is where a bare `123` becomes `id:123`; the
+    // validator must see that value, not the raw one.
+    mocks.prepareToolExecution.mockImplementation((_tool, args) => ({
+      args: { ...args, identifier: "id:123" },
+    }))
+
+    const outcome = await runCatalogTool(turnContext, tool.name, {
+      identifier: "123",
+      tags: ["vip"],
+    })
+
+    expect(outcome).toEqual({ kind: "ok", body: { done: true } })
+  })
+
+  test("the model's _confirm argument is not validated and does not leak into the args", async () => {
+    const tool = validatedToolFixture({
+      hitlPolicy: "none",
+      inputSchema: {
+        type: "object",
+        properties: {
+          identifier: { type: "string" },
+          tags: { type: "array", items: { type: "string" } },
+        },
+        required: ["identifier", "tags"],
+        additionalProperties: false,
+      },
+    })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(turnContext, tool.name, {
+      identifier: "id:1",
+      tags: ["vip"],
+      _confirm: true,
+    })
+
+    // With `additionalProperties: false`, a `_confirm` left in the args would
+    // fail validation — it is stripped first.
+    expect(outcome).toEqual({ kind: "ok", body: { done: true } })
+    expect(mocks.executeOperation).toHaveBeenCalledWith(
+      tool,
+      { identifier: "id:1", tags: ["vip"] },
+      { token: "minted-jwt" },
+      30_000,
+    )
+  })
+})

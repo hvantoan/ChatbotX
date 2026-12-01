@@ -3525,6 +3525,10 @@ importers:
         version: 7.0.2
 
   packages/openapi-catalog:
+    dependencies:
+      '@earendil-works/pi-schema':
+        specifier: 1.6.1
+        version: 1.6.1
     devDependencies:
       '@inboxos.io/typescript-config':
         specifier: workspace:*
@@ -4631,6 +4635,10 @@ packages:
 
   '@drizzle-team/brocli@0.11.0':
     resolution: {integrity: sha512-hD3pekGiPg0WPCCGAZmusBBJsDqGUR66Y452YgQsZOnkdQ7ViEPKuyP4huUGEZQefp8g34RRodXYmJ2TbCH+tg==}
+
+  '@earendil-works/pi-schema@1.6.1':
+    resolution: {integrity: sha512-Q/6W4IiDdIQUochCuvXFpglTByNTFTuMYvMqXjcRiOnxOl/3mQYLAZpZTpBSRWiS4WgeV7NyH/8dQp6ipYZeNg==}
+    engines: {node: '>=22.19.0'}
 
   '@edenchazard/tiny-chunk-array@1.0.1':
     resolution: {integrity: sha512-kskQw5TeJH+h0eP8n9vDCmNf56/T89QzgLVRuP/8uMW523VhzrOnPj5yvQCaGV7eqUEq1t+k+sC8Q5GiePcAdw==}
@@ -12692,6 +12700,8 @@ snapshots:
       tslib: 2.9.1
 
   '@drizzle-team/brocli@0.11.0': {}
+
+  '@earendil-works/pi-schema@1.6.1': {}
 
   '@edenchazard/tiny-chunk-array@1.0.1': {}
 

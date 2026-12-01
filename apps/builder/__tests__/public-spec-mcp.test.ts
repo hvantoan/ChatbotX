@@ -2,7 +2,11 @@
 
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-
+import { parseToolsFromSpec } from "@inboxos.io/openapi-catalog"
+import {
+  compileToolInputSchema,
+  validateToolArguments,
+} from "@inboxos.io/openapi-catalog/validate"
 import { OpenAPIGenerator } from "@orpc/openapi"
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4"
 import { beforeAll, describe, expect, test, vi } from "vitest"
@@ -143,6 +147,9 @@ function mcpToolNamesFromMarkdownTable(
 }
 
 let operations: McpSpecOperation[]
+// The generated document itself, kept for the argument-schema compilation test
+// (AC5) — regenerating it costs a full router walk.
+let specDocument: Parameters<typeof parseToolsFromSpec>[0]
 
 beforeAll(async () => {
   const { publicRouter } = await import("@/routers/public")
@@ -164,6 +171,8 @@ beforeAll(async () => {
       ),
     ),
   )
+
+  specDocument = spec as Parameters<typeof parseToolsFromSpec>[0]
 
   operations = []
   for (const [path, methods] of Object.entries(spec.paths ?? {})) {
@@ -470,5 +479,269 @@ describe("default tool set", () => {
         .map((op) => op.operationId)
         .sort(),
     ).toMatchSnapshot()
+  })
+})
+
+/**
+ * AC5 — the argument check the Master Agent runs on every `call_tool` is only
+ * as good as the schemas it compiles. Every operation of the public spec must
+ * produce an `inputSchema` that `@earendil-works/pi-schema` reads without
+ * throwing; an operation it cannot read would be an operation the agent can
+ * never call (or, worse, one validated by a rule nobody documented).
+ *
+ * The tools are parsed the way the worker parses them (`parseToolsFromSpec`),
+ * so this covers exactly the schemas `runCatalogTool` validates — plus the
+ * MCP server's variant, which adds the `_confirm` input.
+ */
+/**
+ * Keywords that hold subschemas: their values are walked, and the keyword
+ * itself is recorded. Every other key of a schema object is a keyword whose
+ * value is data (`properties` keys are property names, not keywords, which is
+ * why a plain recursive walk over the whole schema would drown the inventory
+ * in field names).
+ */
+const SUBSCHEMA_KEYWORDS = new Set([
+  "additionalProperties",
+  "allOf",
+  "anyOf",
+  "else",
+  "if",
+  "items",
+  "not",
+  "$defs",
+  "oneOf",
+  "prefixItems",
+  "properties",
+  "patternProperties",
+  "then",
+])
+
+const collectSchemaKeywords = (schema: unknown, into: Set<string>): void => {
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
+    return
+  }
+  for (const [keyword, value] of Object.entries(schema)) {
+    into.add(keyword)
+    if (!SUBSCHEMA_KEYWORDS.has(keyword)) {
+      continue
+    }
+    if (keyword === "properties" || keyword === "patternProperties") {
+      for (const subschema of Object.values(
+        (value ?? {}) as Record<string, unknown>,
+      )) {
+        collectSchemaKeywords(subschema, into)
+      }
+      continue
+    }
+    if (Array.isArray(value)) {
+      for (const subschema of value) {
+        collectSchemaKeywords(subschema, into)
+      }
+      continue
+    }
+    collectSchemaKeywords(value, into)
+  }
+}
+
+/**
+ * The JSON Schema vocabulary the generated public spec actually uses. Pinned on
+ * purpose: a keyword the validator reads differently (or not at all) is a
+ * validation bug nobody notices, because it silently never fires. Add a keyword
+ * only together with its handling in `docs/master-agent.md`.
+ */
+const DOCUMENTED_SCHEMA_KEYWORDS = [
+  // Assertions — all supported by pi-schema.
+  "additionalProperties",
+  "allOf",
+  "anyOf",
+  "const",
+  "enum",
+  "exclusiveMinimum",
+  "items",
+  "maxItems",
+  "maxLength",
+  "maximum",
+  "minItems",
+  "minLength",
+  "minimum",
+  "multipleOf",
+  "not",
+  "pattern",
+  "prefixItems",
+  "properties",
+  "propertyNames",
+  "required",
+  "type",
+  // Annotations — never reject a value.
+  "default",
+  "description",
+  "examples",
+  // `format` is an annotation in draft 2020-12; pi-schema asserts it only when a
+  // format map is passed, and the catalog compiles without one.
+  "format",
+  "title",
+  // `x-native-type` is @orpc/zod's marker for a JS-only Zod type (date, bigint,
+  // ...). pi-schema ignores unknown keywords, and the emitted `type` already
+  // describes the JSON value the API receives.
+  "x-native-type",
+] as const
+
+describe("call_tool argument schemas (AC5)", () => {
+  test("compiles the inputSchema of every catalog tool the Master Agent validates", () => {
+    const tools = parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      excludeOperationIdPrefixes: ["masterAgent."],
+    })
+
+    expect(tools.length).toBeGreaterThan(100)
+
+    const failures: Array<{ operationId: string; error: string }> = []
+    for (const tool of tools) {
+      try {
+        compileToolInputSchema(tool)
+      } catch (error) {
+        failures.push({
+          operationId: tool.operationId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    expect(failures).toEqual([])
+  })
+
+  test("compiles the MCP variant, which adds the synthetic _confirm input", () => {
+    const tools = parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      includeConfirmInput: true,
+    })
+
+    const failures: string[] = []
+    for (const tool of tools) {
+      try {
+        compileToolInputSchema(tool)
+      } catch (error) {
+        failures.push(
+          `${tool.operationId}: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+
+    expect(failures).toEqual([])
+  })
+
+  test("a schema-valid argument object passes and a wrong one is reported", () => {
+    const tools = parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      excludeOperationIdPrefixes: ["masterAgent."],
+    })
+    const tool = tools.find(
+      (candidate) => candidate.operationId === "contacts.addTagsByName",
+    )
+
+    expect(tool).toBeDefined()
+    if (!tool) {
+      return
+    }
+
+    expect(
+      validateToolArguments(tool, { identifier: "id:1", tags: ["vip"] }),
+    ).toEqual({ ok: true })
+
+    const invalid = validateToolArguments(tool, { identifier: 1, tags: "vip" })
+    expect(invalid.ok).toBe(false)
+    expect(
+      (invalid as { issues: Array<{ path: string }> }).issues.map(
+        (issue) => issue.path,
+      ),
+    ).toEqual(["/identifier", "/tags"])
+  })
+
+  test("the keyword inventory of every tool schema stays a documented set", () => {
+    const tools = parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      excludeOperationIdPrefixes: ["masterAgent."],
+    })
+    const keywords = new Set<string>()
+    for (const tool of tools) {
+      collectSchemaKeywords(tool.inputSchema, keywords)
+    }
+
+    expect([...keywords].sort()).toEqual([...DOCUMENTED_SCHEMA_KEYWORDS].sort())
+  })
+})
+
+/**
+ * The public API declares pagination and other query scalars as integers and
+ * booleans (`z.coerce.number()` in the request schema, emitted as
+ * `type: "integer"`), and the HTTP layer coerces the string it receives. The
+ * argument check is deliberately **strict**: it validates against what the
+ * spec documents, not against what the transport happens to tolerate, so a
+ * model that sends `"20"` gets `/perPage: expected integer` and retries once
+ * with a number.
+ *
+ * This is an intentional behaviour change (such a call used to reach the API
+ * and succeed) and is recorded in `docs/master-agent.md`. Lenient coercion
+ * here would be worse: it would also wave through `{ identifier: 123 }` for a
+ * `type: "string"` field — the most common model mistake, and exactly the one
+ * the pointers exist to catch — and would queue a pending action for a call
+ * the API then rejects after a human approved it.
+ */
+describe("argument validation strictness (documented behaviour)", () => {
+  const toolsFor = () =>
+    parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      excludeOperationIdPrefixes: ["masterAgent."],
+    })
+
+  test("a numeric query scalar must be a JSON number, not a string", () => {
+    const tool = toolsFor().find(
+      (candidate) => candidate.operationId === "contacts.list",
+    )
+    expect(tool).toBeDefined()
+    if (!tool) {
+      return
+    }
+
+    // `anyOf: [integer, null]` — nullable in the request schema.
+    expect(JSON.stringify(tool.inputSchema.properties.perPage)).toContain(
+      '"integer"',
+    )
+
+    const asString = validateToolArguments(tool, { perPage: "20" })
+    expect(asString.ok).toBe(false)
+    expect(
+      (asString as { issues: Array<{ path: string }> }).issues.map(
+        (issue) => issue.path,
+      ),
+    ).toEqual(["/perPage"])
+
+    expect(validateToolArguments(tool, { perPage: 20 })).toEqual({ ok: true })
+  })
+
+  test("a numeric string for a string field is rejected, not coerced", () => {
+    const tool = toolsFor().find(
+      (candidate) => candidate.operationId === "contacts.addTagsByName",
+    )
+    expect(tool).toBeDefined()
+    if (!tool) {
+      return
+    }
+
+    const result = validateToolArguments(tool, {
+      identifier: 123,
+      tags: ["vip"],
+    })
+    expect(result.ok).toBe(false)
+    expect(
+      (result as { issues: Array<{ path: string }> }).issues.map(
+        (issue) => issue.path,
+      ),
+    ).toEqual(["/identifier"])
   })
 })
