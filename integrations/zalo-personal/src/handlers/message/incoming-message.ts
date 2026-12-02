@@ -9,6 +9,7 @@ import {
 } from "@inboxos.io/sdk"
 import {
   type ZaloPersonalAuthValue,
+  type ZaloPersonalWebhookPayload,
   zaloPersonalWebhookPayloadSchema,
 } from "../../schema"
 
@@ -26,6 +27,24 @@ const MIME_BY_TYPE: Record<"image" | "video" | "audio" | "file", string> = {
   video: "video/mp4",
   audio: "audio/mpeg",
   file: "application/octet-stream",
+}
+
+/**
+ * Display name for the contact/conversation a payload belongs to.
+ *
+ * A self message's `senderName` is the account owner, not the other party, so
+ * it is never used as the fallback: naming the new contact after the owner
+ * would put the owner's name on the customer. The gateway enriches
+ * `threadName` for live self 1-1 messages; the thread id is the safe fallback.
+ */
+function resolveContactName(payload: ZaloPersonalWebhookPayload): string {
+  if (payload.threadName) {
+    return payload.threadName
+  }
+  if (payload.threadType === "group") {
+    return `Group ${payload.threadId}`
+  }
+  return payload.isSelf ? payload.threadId : payload.senderName
 }
 
 export const receiveMessage = ({
@@ -68,11 +87,7 @@ export const receiveMessage = ({
   const avatar = payload.threadAvatar ?? payload.senderAvatar
   const contact: IncomingContact = {
     sourceId: toContactSourceId(payload.threadType, payload.threadId),
-    firstName:
-      payload.threadName ||
-      (payload.threadType === "group"
-        ? `Group ${payload.threadId}`
-        : payload.senderName),
+    firstName: resolveContactName(payload),
     ...(avatar ? { avatar } : {}),
   }
 
@@ -85,6 +100,12 @@ export const receiveMessage = ({
     ...(payload.timestamp > 0
       ? { occurredAt: new Date(payload.timestamp) }
       : {}),
-    ...(payload.isHistorySync ? { suppressAutomation: true } : {}),
+    // Store only: a history import and an echo of the account's own message
+    // both persist the row and nothing else. In particular a self message
+    // must never start a keyword/flow/bot reply, and creating a contact from
+    // it must not fire `newContact` triggers.
+    ...(payload.isHistorySync || payload.isSelf
+      ? { suppressAutomation: true }
+      : {}),
   })
 }

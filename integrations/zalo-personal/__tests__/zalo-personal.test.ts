@@ -273,3 +273,169 @@ describe("history sync", () => {
     expect(res.suppressAutomation).toBe(true)
   })
 })
+
+describe("live self messages", () => {
+  const secret = "test-webhook-secret-123456"
+
+  const signedRequest = (payload: ZaloPersonalWebhookPayload) => {
+    const body = JSON.stringify(payload)
+    const sig = createHmac("sha256", secret).update(body).digest("hex")
+    return new Request("https://example.com/webhook", {
+      method: "POST",
+      headers: { "X-Zalo-Personal-Signature": sig },
+      body,
+    })
+  }
+
+  test("a self message from another device is queued as an echo, not dropped", async () => {
+    const liveSelf: ZaloPersonalWebhookPayload = {
+      ...basePayload,
+      isSelf: true,
+    }
+    const addMock = vi.fn().mockResolvedValue(undefined)
+
+    const result = await webhookHandler({
+      req: signedRequest(liveSelf),
+      config: { zaloUid: "99999", webhookSecret: secret },
+      queue: { add: addMock } as never,
+    })
+
+    expect(result).toBe("ok")
+    expect(addMock).toHaveBeenCalledWith("incomingMessageEcho", {
+      type: "incomingMessageEcho",
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: liveSelf,
+      },
+    })
+  })
+
+  test("a self message in a group is stored even when group replies are disabled", async () => {
+    const liveSelfGroup: ZaloPersonalWebhookPayload = {
+      ...basePayload,
+      threadType: "group",
+      threadId: "grp-7",
+      isSelf: true,
+    }
+    const addMock = vi.fn().mockResolvedValue(undefined)
+
+    await webhookHandler({
+      req: signedRequest(liveSelfGroup),
+      config: {
+        zaloUid: "99999",
+        webhookSecret: secret,
+        groupReplyConfig: { mode: "disabled" },
+      },
+      queue: { add: addMock } as never,
+    })
+
+    // The reply filter decides whether to ANSWER a group; the account's own
+    // message still belongs in the transcript.
+    expect(addMock).toHaveBeenCalledWith(
+      "incomingMessageEcho",
+      expect.objectContaining({
+        data: expect.objectContaining({ payload: liveSelfGroup }),
+      }),
+    )
+  })
+
+  test("a contact's group message is still filtered out when group replies are disabled", async () => {
+    const addMock = vi.fn().mockResolvedValue(undefined)
+
+    await webhookHandler({
+      req: signedRequest({
+        ...basePayload,
+        threadType: "group",
+        threadId: "grp-7",
+      }),
+      config: {
+        zaloUid: "99999",
+        webhookSecret: secret,
+        groupReplyConfig: { mode: "disabled" },
+      },
+      queue: { add: addMock } as never,
+    })
+
+    expect(addMock).not.toHaveBeenCalled()
+  })
+
+  test("receiveMessage maps a live self message to outgoing and store-only", async () => {
+    const res = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          isSelf: true,
+          threadName: "Alice Nguyen",
+          timestamp: 1_700_000_000_000,
+        },
+      },
+    })
+
+    expect(res.message?.messageType).toBe("outgoing")
+    expect(res.message?.sourceId).toBe("msg-1")
+    expect(res.occurredAt).toEqual(new Date(1_700_000_000_000))
+    expect(res.suppressAutomation).toBe(true)
+    expect(res.contact.firstName).toBe("Alice Nguyen")
+  })
+
+  test("a self 1-1 message without a thread name never names the contact after the owner", async () => {
+    const res = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          isSelf: true,
+          senderName: "Chu Tai Khoan",
+        },
+      },
+    })
+
+    // `senderName` is the account owner on a self message, so it must not
+    // become the contact's name; the thread id is the safe fallback.
+    expect(res.contact.firstName).toBe("thread-1")
+  })
+
+  test("an echo of a ChatbotX send carries the sourceId that send recorded, so the row is not duplicated", async () => {
+    const sendSpy = vi
+      .spyOn(gatewayClient, "sendMessage")
+      .mockResolvedValue({ messageIds: ["zalo-msg-42"] })
+
+    const sent = await sendMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        contact: { sourceId: "thread-1" } as never,
+        message: { contentType: "text", text: "Da gui" } as never,
+      },
+    } as never)
+
+    // The worker stores Zalo's msgId as the outgoing row's `sourceId`.
+    expect(sent.messageIds).toEqual(["zalo-msg-42"])
+
+    const echo = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          isSelf: true,
+          messageId: "zalo-msg-42",
+        },
+      },
+    })
+
+    // Same `sourceId` ⇒ the message store's dedup index (conversationId,
+    // sourceId) returns the existing row instead of inserting a second one
+    // (see packages/database/__tests__/sharded-message-repository.test.ts,
+    // "idempotent echo save").
+    expect(echo.message?.sourceId).toBe(sent.messageIds[0])
+    expect(echo.message?.messageType).toBe("outgoing")
+    sendSpy.mockRestore()
+  })
+})
