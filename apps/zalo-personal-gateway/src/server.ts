@@ -11,6 +11,7 @@ import {
 const ACCOUNT_STATUS_PATH_RE = /^\/accounts\/([^/]+)\/status$/
 const ACCOUNT_SYNC_PATH_RE = /^\/accounts\/([^/]+)\/sync$/
 const ACCOUNT_FRIENDS_PATH_RE = /^\/accounts\/([^/]+)\/friends$/
+const ACCOUNT_GROUPS_PATH_RE = /^\/accounts\/([^/]+)\/groups$/
 
 const startQrSchema = z.object({
   proxyUrl: z.string().url().optional(),
@@ -120,6 +121,7 @@ export type GatewayServerDeps = {
     | "stopAccount"
     | "syncHistory"
     | "listFriends"
+    | "listGroups"
     | "verifyCredentials"
     | "sendMessage"
   >
@@ -221,6 +223,14 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
         const zaloUid = decodeURIComponent(friendsMatch[1])
         const friends = await deps.sessionManager.listFriends(zaloUid)
         sendJson(res, 200, { friends })
+        return
+      }
+
+      const groupsMatch = ACCOUNT_GROUPS_PATH_RE.exec(pathname)
+      if (req.method === "GET" && groupsMatch) {
+        const zaloUid = decodeURIComponent(groupsMatch[1])
+        const groups = await deps.sessionManager.listGroups(zaloUid)
+        sendJson(res, 200, { groups })
         return
       }
 

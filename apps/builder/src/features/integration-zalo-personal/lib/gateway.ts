@@ -174,6 +174,21 @@ export const zaloPersonalGateway = {
       }),
     ),
 
+  listGroups: (zaloUid: string) =>
+    callGateway(
+      `/accounts/${encodeURIComponent(zaloUid)}/groups`,
+      { method: "GET" },
+      z.object({
+        groups: z.array(
+          z.object({
+            groupId: z.string(),
+            name: z.string(),
+            avatar: z.string().optional(),
+          }),
+        ),
+      }),
+    ),
+
   syncAccount: (zaloUid: string) =>
     callGateway(
       `/accounts/${encodeURIComponent(zaloUid)}/sync`,

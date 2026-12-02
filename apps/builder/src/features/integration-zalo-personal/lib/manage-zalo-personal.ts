@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto"
 import { integrationZaloPersonalService } from "@inboxos.io/business"
 import type { ZaloPersonalGroupReplyConfig } from "@inboxos.io/database/schema"
-import { ZaloPersonalAPIException } from "@inboxos.io/integration-zalo-personal"
+import {
+  toContactSourceId,
+  ZaloPersonalAPIException,
+} from "@inboxos.io/integration-zalo-personal"
 import { logger } from "@/lib/log"
 import { zaloPersonalGateway } from "./gateway"
 
@@ -96,8 +99,10 @@ export async function updateZaloPersonalChannel(input: {
 }
 
 /**
- * Adds every Zalo friend as a contact (even friends with no messages yet),
- * then starts the background group history backfill on the gateway.
+ * Adds every Zalo friend as a contact (even friends with no messages yet), then
+ * adds every group as a contact + conversation (including groups Zalo returns
+ * no history for), then starts the background group history backfill on the
+ * gateway.
  */
 export async function syncZaloPersonalChannel(input: {
   workspaceId: string
@@ -105,6 +110,7 @@ export async function syncZaloPersonalChannel(input: {
 }): Promise<{
   ok: boolean
   friends: { total: number; imported: number }
+  groups: { total: number; imported: number }
 } | null> {
   const row = await integrationZaloPersonalService.findById({
     id: input.id,
@@ -113,9 +119,10 @@ export async function syncZaloPersonalChannel(input: {
   if (!row) {
     return null
   }
-  const { friends } = await withSessionRestore(row, () =>
-    zaloPersonalGateway.listFriends(row.zaloUid),
-  )
+  const { friends, groups } = await withSessionRestore(row, async () => ({
+    ...(await zaloPersonalGateway.listFriends(row.zaloUid)),
+    groups: await listGroupsForSync(row.zaloUid),
+  }))
   const imported = await integrationZaloPersonalService.importFriends({
     id: row.id,
     workspaceId: input.workspaceId,
@@ -124,10 +131,57 @@ export async function syncZaloPersonalChannel(input: {
   if (!imported) {
     return null
   }
+  const importedGroups = await integrationZaloPersonalService.importGroups({
+    id: row.id,
+    workspaceId: input.workspaceId,
+    groups: groups.map((group) => ({
+      // Must match what an inbound group message resolves to, or the message
+      // would create a second contact for the same group.
+      sourceId: toContactSourceId("group", group.groupId),
+      name: group.name,
+      ...(group.avatar ? { avatar: group.avatar } : {}),
+    })),
+  })
+  if (!importedGroups) {
+    return null
+  }
   const { ok } = await withSessionRestore(row, () =>
     zaloPersonalGateway.syncAccount(row.zaloUid),
   )
-  return { ok, friends: imported }
+  return { ok, friends: imported, groups: importedGroups }
+}
+
+/**
+ * Only a gateway that predates the group endpoint (404/405) is tolerated: a
+ * rolling deploy can pair this builder with an older gateway, and failing the
+ * whole Sync would cost the user their friend import and history backfill for
+ * a capability that is simply not there yet. Everything else propagates —
+ * notably 409, which `withSessionRestore` restores and retries, and upstream
+ * failures, which must not look like "this account has no groups".
+ */
+function isMissingGroupEndpointError(error: unknown): boolean {
+  return (
+    error instanceof ZaloPersonalAPIException &&
+    (error.httpStatusCode === 404 || error.httpStatusCode === 405)
+  )
+}
+
+async function listGroupsForSync(
+  zaloUid: string,
+): Promise<Array<{ groupId: string; name: string; avatar?: string }>> {
+  try {
+    const { groups } = await zaloPersonalGateway.listGroups(zaloUid)
+    return groups
+  } catch (err) {
+    if (!isMissingGroupEndpointError(err)) {
+      throw err
+    }
+    logger.warn(
+      { err, zaloUid },
+      "Gateway does not expose the Zalo group listing yet; importing friends only",
+    )
+    return []
+  }
 }
 
 const isSessionNotConnected = (error: unknown): boolean =>

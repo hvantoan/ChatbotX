@@ -230,3 +230,93 @@ describe("ZaloSessionManager.listFriends", () => {
     await manager.stopAccount("uid-1")
   })
 })
+
+describe("ZaloSessionManager.listGroups", () => {
+  let manager: ZaloSessionManager | null = null
+
+  afterEach(async () => {
+    if (manager) {
+      await manager.stopAccount("uid-1")
+      manager = null
+    }
+    listenerHandlers.clear()
+    for (const mock of Object.values(mocks)) {
+      mock.mockReset()
+    }
+  })
+
+  test("rejects when the account has no session", async () => {
+    await expect(buildManager().listGroups("nobody")).rejects.toThrow(
+      "not connected",
+    )
+  })
+
+  test("returns every group with the name and avatar Zalo holds", async () => {
+    mocks.getAllGroups.mockResolvedValue({
+      version: "1",
+      gridVerMap: { "g-1": "1", "g-2": "2" },
+    })
+    mocks.getGroupInfo.mockResolvedValue({
+      gridInfoMap: {
+        "g-1": { name: "Team Alpha", avt: "http://a" },
+        // Zalo omits the avatar for groups that never set one.
+        "g-2": { name: "  Team Beta  " },
+      },
+    })
+    manager = buildManager()
+    await manager.startAccount(startInput)
+
+    await expect(manager.listGroups("uid-1")).resolves.toEqual([
+      { groupId: "g-1", name: "Team Alpha", avatar: "http://a" },
+      { groupId: "g-2", name: "Team Beta" },
+    ])
+    expect(mocks.getGroupInfo).toHaveBeenCalledWith(["g-1", "g-2"])
+  })
+
+  test("falls back to the default group label when metadata is missing", async () => {
+    mocks.getAllGroups.mockResolvedValue({
+      version: "1",
+      gridVerMap: { "g-1": "1", "g-2": "2" },
+    })
+    mocks.getGroupInfo.mockResolvedValue({
+      gridInfoMap: { "g-1": { name: "Team Alpha", avt: "http://a" } },
+    })
+    manager = buildManager()
+    await manager.startAccount(startInput)
+
+    await expect(manager.listGroups("uid-1")).resolves.toEqual([
+      { groupId: "g-1", name: "Team Alpha", avatar: "http://a" },
+      { groupId: "g-2", name: "Group g-2" },
+    ])
+  })
+
+  test("keeps the group list when one metadata batch fails", async () => {
+    const groupIds = Array.from({ length: 25 }, (_, i) => `g-${i}`)
+    mocks.getAllGroups.mockResolvedValue({
+      version: "1",
+      gridVerMap: Object.fromEntries(groupIds.map((id) => [id, "1"])),
+    })
+    mocks.getGroupInfo
+      .mockRejectedValueOnce(new Error("zalo said no"))
+      .mockResolvedValueOnce({
+        gridInfoMap: { "g-24": { name: "Last group" } },
+      })
+    manager = buildManager()
+    await manager.startAccount(startInput)
+
+    const groups = await manager.listGroups("uid-1")
+
+    expect(mocks.getGroupInfo).toHaveBeenCalledTimes(2)
+    expect(mocks.getGroupInfo.mock.calls[1]?.[0]).toEqual([
+      "g-20",
+      "g-21",
+      "g-22",
+      "g-23",
+      "g-24",
+    ])
+    expect(groups).toHaveLength(25)
+    // Failed batch degrades to the fallback label instead of dropping groups.
+    expect(groups[0]).toEqual({ groupId: "g-0", name: "Group g-0" })
+    expect(groups[24]).toEqual({ groupId: "g-24", name: "Last group" })
+  })
+})
