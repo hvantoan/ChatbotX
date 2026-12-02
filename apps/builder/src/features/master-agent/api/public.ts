@@ -169,7 +169,7 @@ export const masterAgentPublicRouter = {
       method: "GET",
       path: "/v1/master-agent/sessions/{sessionId}",
       summary: "Get Master Agent session",
-      description: `Returns a session's messages and pending actions, scoped to the calling workspace (another workspace's session id is a 404). Use it to poll \`masterAgent.sendMessage\` while \`status\` is \`pending\`. ${TIMEZONE_NOTE}`,
+      description: `Returns a session's messages — each assistant turn carrying its full trace (tool calls and their results or errors, model, tokens, errors; failed turns included) — and pending actions, scoped to the calling workspace (another workspace's session id is a 404). Use it to poll \`masterAgent.sendMessage\` while \`status\` is \`pending\`. ${TIMEZONE_NOTE}`,
       tags: ["Master Agent"],
       spec: mcpSpec({ visibility: "default" }),
     })
@@ -186,6 +186,7 @@ export const masterAgentPublicRouter = {
           ? null
           : realWorkspaceTokenId(context.apiToken),
         viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
+        withTrace: true,
       })
     }),
 

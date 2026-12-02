@@ -100,3 +100,90 @@ export const masterAgentPageContextSchema = z.object({
 export type MasterAgentPageContext = z.infer<
   typeof masterAgentPageContextSchema
 >
+
+/**
+ * One tool call of a traced turn: what the model asked for and what it got
+ * back. `args`/`result` are whatever the tool saw and returned (scrubbed of
+ * credentials and size-capped before the row is written); `error` is the
+ * message of a failed execution, so a failed turn still shows which call died
+ * and why.
+ */
+export const masterAgentTurnTraceToolCallSchema = z.object({
+  toolCallId: z.string(),
+  toolName: z.string(),
+  args: z.unknown(),
+  result: z.unknown().optional(),
+  error: z.string().optional(),
+})
+export type MasterAgentTurnTraceToolCall = z.infer<
+  typeof masterAgentTurnTraceToolCallSchema
+>
+
+/** One model step: its text, why it stopped and the tool calls it made. */
+export const masterAgentTurnTraceStepSchema = z.object({
+  stepNumber: z.number().int().nonnegative(),
+  text: z.string(),
+  finishReason: z.string(),
+  toolCalls: z.array(masterAgentTurnTraceToolCallSchema),
+})
+export type MasterAgentTurnTraceStep = z.infer<
+  typeof masterAgentTurnTraceStepSchema
+>
+
+/** A provider/model failure the turn swallowed while falling back. */
+export const masterAgentTurnTraceErrorSchema = z.object({
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  message: z.string(),
+})
+export type MasterAgentTurnTraceError = z.infer<
+  typeof masterAgentTurnTraceErrorSchema
+>
+
+/**
+ * The complete, replayable history of one Master Agent turn — the product
+ * decision of 2026-11-27: every turn, failed ones included, keeps what the
+ * model saw and did so the harness (prompt, tools, guards) can be analysed.
+ *
+ * Built by the worker's turn handler and written by
+ * `masterAgentService.completeTurn` after credentials are scrubbed and the
+ * payload is capped, so a stored row never exceeds the row budget and never
+ * holds a token. Tool results are capped individually first; the whole payload
+ * is then capped step by step (then oldest message first), and `truncated`
+ * records what was cut.
+ */
+export const masterAgentTurnTraceSchema = z.object({
+  /** Version of the built-in instruction set that ran the turn. */
+  systemPromptVersion: z.string(),
+  /** Router decision, when the turn got that far. */
+  route: z.object({ name: z.string(), decidedBy: z.string() }).nullable(),
+  model: z.string().nullable(),
+  provider: z.string().nullable(),
+  /** The conversation the model was given, oldest first. */
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+  steps: z.array(masterAgentTurnTraceStepSchema),
+  /** Token usage of the reply call, when a model produced one. */
+  usage: z.unknown().nullable(),
+  /** Provider-reported cost in USD; null when the provider reports none. */
+  costUsd: z.number().nullable(),
+  stepCount: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative().nullable(),
+  /** Failures the turn hit, including ones it recovered from by falling back. */
+  errors: z.array(masterAgentTurnTraceErrorSchema),
+  /** What the size cap cut, absent when the payload fit untouched. */
+  truncated: z
+    .object({
+      /** Tool results cut by the per-value cap. */
+      toolResults: z.number().int().nonnegative(),
+      /** Tool-call arguments cut by the per-value cap. */
+      arguments: z.number().int().nonnegative(),
+      /** Steps dropped from the end to fit the row budget. */
+      steps: z.number().int().nonnegative(),
+      /** Messages dropped from the oldest end to fit the row budget. */
+      messages: z.number().int().nonnegative(),
+      /** Payload size before the row budget cut it, in bytes (row budget only). */
+      originalBytes: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
+})
+export type MasterAgentTurnTrace = z.infer<typeof masterAgentTurnTraceSchema>

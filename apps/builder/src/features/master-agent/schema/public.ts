@@ -5,6 +5,7 @@ import {
   masterAgentMessageStatuses,
   masterAgentPageContextSchema,
   masterAgentPendingActionStatuses,
+  masterAgentTurnTraceSchema,
 } from "@inboxos.io/database/partials"
 import z from "zod"
 
@@ -117,6 +118,11 @@ export const masterAgentMessageResource = z.object({
     "`pending` while the agent runs, then `completed` or `failed`.",
   ),
   createdAt: z.date(),
+  trace: masterAgentTurnTraceSchema
+    .nullable()
+    .describe(
+      "The turn's full trace: the conversation the model saw, every tool call with its arguments and result or error, model/provider, prompt version, token usage, step count, duration and errors. Null for user turns. Tool results are capped (8 KiB each, 256 KiB per trace) and credential-shaped values are redacted before the row is written.",
+    ),
 })
 
 export const masterAgentPendingActionResource = z.object({

@@ -6,7 +6,10 @@ import {
   masterAgentService,
   workspaceService,
 } from "@inboxos.io/business"
-import type { AIAgentProviderModels } from "@inboxos.io/database/partials"
+import type {
+  AIAgentProviderModels,
+  MasterAgentTurnTraceError,
+} from "@inboxos.io/database/partials"
 import type { AIJobProcessMasterAgent } from "@inboxos.io/worker-config"
 import { generateText, isStepCount, type ModelMessage, Output, tool } from "ai"
 import { normalizeError } from "universal-error-normalizer"
@@ -27,6 +30,7 @@ import {
   runCatalogTool,
   searchCatalogTools,
 } from "../../lib/master-agent/run"
+import { toTraceSteps } from "../../lib/master-agent/trace"
 
 /**
  * Discovery plus several mutations can chain inside one request — a Zoom
@@ -212,6 +216,21 @@ export async function processMasterAgent(
 ): Promise<void> {
   const { workspaceId, sessionId, messageId } = data
 
+  const startedAt = Date.now()
+  // Collected as the turn runs so the failure paths (no model, every provider
+  // failing, a crash) still store what happened: the trace is written for
+  // every branch, never only for a successful reply.
+  const providerErrors: MasterAgentTurnTraceError[] = []
+  let traceMessages: Array<{ role: string; content: string }> = []
+  // Kept outside the try so the crash path's trace still says which route the
+  // turn had taken before it died.
+  let turnRoute: { name: string; decidedBy: string } | null = null
+  const traceBase = () => ({
+    messages: traceMessages,
+    durationMs: Date.now() - startedAt,
+    errors: [...providerErrors],
+  })
+
   try {
     const session = await masterAgentService.getSession({
       workspaceId,
@@ -219,6 +238,28 @@ export async function processMasterAgent(
       // The job carries no viewer: it runs the turn it was handed.
       asSystem: true,
     })
+
+    // History stops at this turn's own row: a follow-up sent while this job was
+    // queued must not be answered by it (and must not be answered twice when
+    // its own job runs).
+    const turnIndex = session.messages.findIndex(
+      (message) => message.id === messageId,
+    )
+    const history =
+      turnIndex === -1 ? session.messages : session.messages.slice(0, turnIndex)
+    const messages: ModelMessage[] = history
+      .filter((message) => message.status === "completed")
+      .map((message) => ({
+        role: message.role,
+        content: message.content,
+      }))
+    traceMessages = messages.map((message) => ({
+      role: message.role,
+      content:
+        typeof message.content === "string"
+          ? message.content
+          : JSON.stringify(message.content),
+    }))
 
     const config = await masterAgentService.getConfig({ workspaceId })
     // SAFETY: `MasterAgentConfig.llmModels` is an untyped jsonb array column;
@@ -235,6 +276,17 @@ export async function processMasterAgent(
         messageId,
         content: "",
         status: "failed",
+        trace: {
+          ...traceBase(),
+          steps: [],
+          errors: [
+            ...providerErrors,
+            {
+              message:
+                "The Master Agent is not configured or disabled for this workspace.",
+            },
+          ],
+        },
       })
       logger.warn(
         { workspaceId, sessionId },
@@ -242,21 +294,6 @@ export async function processMasterAgent(
       )
       return
     }
-
-    // History stops at this turn's own row: a follow-up sent while this job was
-    // queued must not be answered by it (and must not be answered twice when
-    // its own job runs).
-    const turnIndex = session.messages.findIndex(
-      (message) => message.id === messageId,
-    )
-    const history =
-      turnIndex === -1 ? session.messages : session.messages.slice(0, turnIndex)
-    const messages: ModelMessage[] = history
-      .filter((message) => message.status === "completed")
-      .map((message) => ({
-        role: message.role,
-        content: message.content,
-      }))
 
     const turnContext: MasterAgentTurnContext = {
       workspaceId,
@@ -285,6 +322,7 @@ export async function processMasterAgent(
       })),
       context: data.context ?? null,
     })
+    turnRoute = { name: decision.route, decidedBy: decision.decidedBy }
     logger.info(
       {
         workspaceId,
@@ -304,6 +342,11 @@ export async function processMasterAgent(
         messageId,
         content: offTopicReply(workspace.language),
         status: "completed",
+        trace: {
+          ...traceBase(),
+          route: { name: decision.route, decidedBy: decision.decidedBy },
+          steps: [],
+        },
       })
       return
     }
@@ -319,6 +362,14 @@ export async function processMasterAgent(
     const tools = chatMode ? undefined : buildMetaTools(turnContext)
 
     let replyText: string | null = null
+    // The winning attempt's own metadata: the trace must name the model that
+    // actually answered, not the first one the fallback list tried.
+    let replyTrace: {
+      steps: ReturnType<typeof toTraceSteps>
+      usage: unknown
+      model: string
+      provider: string
+    } | null = null
     for (const providerInfo of models) {
       // The turn is operator-initiated, so the workspace's "AI Auto Reply"
       // switch (which gates automated customer replies) must not silence it.
@@ -344,11 +395,23 @@ export async function processMasterAgent(
           abortSignal: AbortSignal.timeout(aiTimeouts.aiTotal),
         })
         replyText = result.text.trim()
+        replyTrace = {
+          steps: toTraceSteps(result.steps),
+          usage: result.usage,
+          model: providerInfo.model,
+          provider: getProviderName(providerInfo),
+        }
         break
       } catch (error) {
+        const normalized = normalizeError(error)
+        providerErrors.push({
+          provider: getProviderName(providerInfo),
+          model: providerInfo.model,
+          message: normalized.message,
+        })
         logger.warn(
           {
-            err: normalizeError(error),
+            err: normalized,
             workspaceId,
             sessionId,
             provider: getProviderName(providerInfo),
@@ -363,6 +426,14 @@ export async function processMasterAgent(
       messageId,
       content: replyText ?? "",
       status: replyText ? "completed" : "failed",
+      trace: {
+        ...traceBase(),
+        route: { name: decision.route, decidedBy: decision.decidedBy },
+        model: replyTrace?.model ?? null,
+        provider: replyTrace?.provider ?? null,
+        steps: replyTrace?.steps ?? [],
+        usage: replyTrace?.usage ?? null,
+      },
     })
   } catch (error) {
     // Mark the turn before the job retries: a client polling the session sees
@@ -372,6 +443,12 @@ export async function processMasterAgent(
       messageId,
       content: "",
       status: "failed",
+      trace: {
+        ...traceBase(),
+        route: turnRoute,
+        steps: [],
+        errors: [...providerErrors, { message: normalizeError(error).message }],
+      },
     })
     throw error
   }
