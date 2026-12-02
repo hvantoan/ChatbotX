@@ -94,6 +94,7 @@ const session = {
       content: "Tóm tắt Zoom K5",
       status: "completed" as const,
       createdAt: new Date("2026-11-26T10:00:00.000Z"),
+      trace: null,
     },
   ],
   pendingActions: [],

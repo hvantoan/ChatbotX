@@ -15,6 +15,7 @@ import {
   type MasterAgentMessageRole,
   type MasterAgentMessageStatus,
   type MasterAgentPendingActionStatus,
+  type MasterAgentTurnTrace,
   masterAgentMessageRoles,
   masterAgentMessageStatuses,
   masterAgentPendingActionStatuses,
@@ -23,6 +24,7 @@ import {
   masterAgentConfigModel,
   masterAgentMessageModel,
   masterAgentPendingActionModel,
+  masterAgentTurnTraceModel,
 } from "@inboxos.io/database/schema"
 import type {
   MasterAgentConfigModel,
@@ -37,6 +39,10 @@ import {
   notFoundException,
   validationException,
 } from "../errors"
+import {
+  buildMasterAgentTurnTrace,
+  type MasterAgentTurnTraceInput,
+} from "./trace"
 
 /**
  * The one timezone every date the agent handles is written and read in.
@@ -57,6 +63,10 @@ export const MASTER_AGENT_PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000
  * The built-in system prompt. Times and dates are interpreted as Asia/Saigon
  * wall clock; the agent is told to read the operational guide of a resource
  * group before its first mutation there instead of guessing payload shapes.
+ *
+ * Changing this text (or the per-turn framing in the worker) means bumping
+ * `MASTER_AGENT_PROMPT_VERSION` in `trace.ts`, so a stored trace names the
+ * harness version that produced it.
  */
 export const MASTER_AGENT_DEFAULT_PROMPT = [
   "You are the Master Agent, the workspace operator's assistant. You manage the workspace through its public API: contacts, flows, broadcasts, AI agents, inbox, pipelines and everything else the catalog exposes.",
@@ -75,6 +85,11 @@ export type MasterAgentMessageView = {
   content: string
   status: MasterAgentMessageStatus
   createdAt: Date
+  /**
+   * The turn's full trace — null for user turns (which have no model run) and
+   * for an assistant turn whose job has not finished writing one yet.
+   */
+  trace: MasterAgentTurnTrace | null
 }
 
 import type {
@@ -332,6 +347,7 @@ class MasterAgentService {
       viewerMemberId: input.memberId ?? null,
       viewerTokenId: input.tokenId ?? null,
       viewerIsSuperAdmin: input.viewerIsSuperAdmin ?? false,
+      withTrace: true,
     })
   }
 
@@ -414,6 +430,13 @@ class MasterAgentService {
     viewerTokenId?: string | null
     viewerIsSuperAdmin?: boolean
     asSystem?: boolean
+    /**
+     * Load each assistant turn's trace. Off by default: the worker reads the
+     * same session on every turn to build the prompt and discards traces, so
+     * an always-on join would load (and parse) every turn's jsonb for nothing.
+     * The public and private session reads turn it on; nothing else needs it.
+     */
+    withTrace?: boolean
   }): Promise<MasterAgentSessionView> {
     const rows = await db.query.masterAgentMessageModel.findMany({
       where: {
@@ -463,7 +486,34 @@ class MasterAgentService {
       content: row.content,
       status: row.status,
       createdAt: row.createdAt,
+      trace: null,
     }))
+    // Traces are fetched for the messages of this window only: a long session
+    // must not load every turn's (capped but still sizeable) trace, and the
+    // worker's own history read (`withTrace` off) must not pay for any.
+    const tracedMessageIds = input.withTrace
+      ? messages
+          .filter(
+            (message) =>
+              message.role === masterAgentMessageRoles.enum.assistant,
+          )
+          .map((message) => message.id)
+      : []
+    if (tracedMessageIds.length > 0) {
+      const traceRows = await db.query.masterAgentTurnTraceModel.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          messageId: { in: tracedMessageIds },
+        },
+        columns: { messageId: true, trace: true },
+      })
+      const traceByMessageId = new Map(
+        traceRows.map((row) => [row.messageId, row.trace]),
+      )
+      for (const message of messages) {
+        message.trace = traceByMessageId.get(message.id) ?? null
+      }
+    }
     const lastAssistant = [...messages]
       .reverse()
       .find(
@@ -482,29 +532,56 @@ class MasterAgentService {
   /**
    * Fills in the pending assistant row. Called by the worker consumer with the
    * agent's final text; `status` is `failed` when the run produced nothing.
+   *
+   * The turn's trace rides the same transaction as the message update: a turn
+   * is either stored with its history or not at all, and a retried write
+   * replaces the turn's one trace row instead of duplicating it. The payload
+   * is scrubbed and capped by `buildMasterAgentTurnTrace` before it reaches
+   * the database.
    */
   async completeTurn(input: {
     workspaceId: string
     messageId: string
     content: string
     status?: Extract<MasterAgentMessageStatus, "completed" | "failed">
+    trace?: MasterAgentTurnTraceInput | null
   }): Promise<void> {
-    await db
-      .update(masterAgentMessageModel)
-      .set({
-        content: input.content,
-        status: input.status ?? masterAgentMessageStatuses.enum.completed,
-      })
-      .where(
-        and(
-          eq(masterAgentMessageModel.id, input.messageId),
-          eq(masterAgentMessageModel.workspaceId, input.workspaceId),
-          eq(
-            masterAgentMessageModel.role,
-            masterAgentMessageRoles.enum.assistant,
+    const trace = input.trace ? buildMasterAgentTurnTrace(input.trace) : null
+    await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(masterAgentMessageModel)
+        .set({
+          content: input.content,
+          status: input.status ?? masterAgentMessageStatuses.enum.completed,
+        })
+        .where(
+          and(
+            eq(masterAgentMessageModel.id, input.messageId),
+            eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+            eq(
+              masterAgentMessageModel.role,
+              masterAgentMessageRoles.enum.assistant,
+            ),
           ),
-        ),
-      )
+        )
+        .returning({ sessionId: masterAgentMessageModel.sessionId })
+      const row = updated[0]
+      if (!(row && trace)) {
+        return
+      }
+      await tx
+        .insert(masterAgentTurnTraceModel)
+        .values({
+          workspaceId: input.workspaceId,
+          sessionId: row.sessionId,
+          messageId: input.messageId,
+          trace,
+        })
+        .onConflictDoUpdate({
+          target: masterAgentTurnTraceModel.messageId,
+          set: { trace },
+        })
+    })
   }
 
   /** The workspace's Master Agent configuration row, or null when never saved. */

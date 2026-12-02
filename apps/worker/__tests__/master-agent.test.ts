@@ -108,6 +108,7 @@ const data = {
   messageId: "a-1",
   memberId: "m-1",
   tokenId: null,
+  context: null,
 }
 
 const toolFixture = (overrides: Record<string, unknown> = {}) => ({
@@ -209,12 +210,149 @@ describe("processMasterAgent", () => {
     expect(call.tools.inspect_tool).toBeDefined()
     expect(call.tools.call_tool).toBeDefined()
     expect(call.tools.get_guide).toBeDefined()
-    expect(mocks.completeTurn).toHaveBeenCalledWith({
-      workspaceId: "ws-1",
-      messageId: "a-1",
-      content: "Đã soạn nháp nhắc lịch K5 lúc 20:00 ngày 27/11.",
-      status: "completed",
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        messageId: "a-1",
+        content: "Đã soạn nháp nhắc lịch K5 lúc 20:00 ngày 27/11.",
+        status: "completed",
+      }),
+    )
+  })
+
+  test("records the turn's steps, order and model in its trace", async () => {
+    mocks.generateText.mockResolvedValue({
+      text: "Đã tạo lịch nhắc K5.",
+      usage: { inputTokens: 11, outputTokens: 5, totalTokens: 16 },
+      steps: [
+        {
+          stepNumber: 0,
+          text: "",
+          finishReason: "tool-calls",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "c-1",
+              toolName: "search_tools",
+              input: { query: "broadcasts schedule" },
+            },
+            {
+              type: "tool-result",
+              toolCallId: "c-1",
+              toolName: "search_tools",
+              input: { query: "broadcasts schedule" },
+              output: { matches: [{ name: "broadcasts_schedule" }] },
+            },
+          ],
+          toolCalls: [
+            {
+              toolCallId: "c-1",
+              toolName: "search_tools",
+              input: { query: "broadcasts schedule" },
+            },
+          ],
+        },
+        {
+          stepNumber: 1,
+          text: "",
+          finishReason: "tool-calls",
+          content: [
+            {
+              type: "tool-error",
+              toolCallId: "c-2",
+              toolName: "call_tool",
+              input: { name: "broadcasts_schedule", arguments: { id: "b-1" } },
+              error: new Error("Error 404: broadcast not found"),
+            },
+          ],
+          toolCalls: [
+            {
+              toolCallId: "c-2",
+              toolName: "call_tool",
+              input: { name: "broadcasts_schedule", arguments: { id: "b-1" } },
+            },
+          ],
+        },
+        {
+          stepNumber: 2,
+          text: "Đã tạo lịch nhắc K5.",
+          finishReason: "stop",
+          content: [],
+          toolCalls: [],
+        },
+      ],
     })
+
+    await processMasterAgent(data)
+
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "completed",
+        trace: expect.objectContaining({
+          route: { name: "operate", decidedBy: "classify" },
+          model: "gpt-x",
+          provider: "openai",
+          usage: { inputTokens: 11, outputTokens: 5, totalTokens: 16 },
+          messages: [
+            {
+              role: "user",
+              content: "Tóm tắt Zoom: nhóm K5, nhắc 20:00 ngày 27/11",
+            },
+          ],
+          steps: [
+            expect.objectContaining({
+              stepNumber: 0,
+              finishReason: "tool-calls",
+              toolCalls: [
+                expect.objectContaining({
+                  toolCallId: "c-1",
+                  toolName: "search_tools",
+                  args: { query: "broadcasts schedule" },
+                  result: { matches: [{ name: "broadcasts_schedule" }] },
+                }),
+              ],
+            }),
+            expect.objectContaining({
+              stepNumber: 1,
+              toolCalls: [
+                expect.objectContaining({
+                  toolCallId: "c-2",
+                  toolName: "call_tool",
+                  error: "Error 404: broadcast not found",
+                }),
+              ],
+            }),
+            expect.objectContaining({
+              stepNumber: 2,
+              text: "Đã tạo lịch nhắc K5.",
+            }),
+          ],
+        }),
+      }),
+    )
+  })
+
+  test("records the provider failure in the trace when every attempt dies", async () => {
+    mocks.generateText.mockRejectedValue(new Error("upstream timeout"))
+
+    await processMasterAgent(data)
+
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failed",
+        content: "",
+        trace: expect.objectContaining({
+          route: { name: "operate", decidedBy: "classify" },
+          steps: [],
+          errors: [
+            expect.objectContaining({
+              provider: "openai",
+              message: "upstream timeout",
+            }),
+          ],
+        }),
+      }),
+    )
   })
 
   test("fails the turn when the agent is not configured or disabled", async () => {
@@ -223,7 +361,18 @@ describe("processMasterAgent", () => {
     await processMasterAgent(data)
 
     expect(mocks.completeTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "failed", content: "" }),
+      expect.objectContaining({
+        status: "failed",
+        content: "",
+        trace: expect.objectContaining({
+          steps: [],
+          errors: [
+            expect.objectContaining({
+              message: expect.stringContaining("not configured"),
+            }),
+          ],
+        }),
+      }),
     )
     expect(mocks.generateText).not.toHaveBeenCalled()
   })

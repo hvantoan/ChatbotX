@@ -135,6 +135,7 @@ export const masterAgentPrivateAPIs = {
         viewerMemberId: context.user.id,
         viewerIsSuperAdmin:
           context.workspaceMember.permissions.superAdmin === true,
+        withTrace: true,
       })
     }),
 

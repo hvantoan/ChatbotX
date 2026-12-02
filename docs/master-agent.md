@@ -322,7 +322,7 @@ never reinterpreted as a token session.
 | Operation | Notes |
 |---|---|
 | `masterAgent.sendMessage` | Runs one turn. Scope: `automation`. Returns the session as it now stands (assistant row `pending`). |
-| `masterAgent.getSession` | Messages + pending actions of one session, workspace-scoped. |
+| `masterAgent.getSession` | Messages (each assistant turn with its full trace) + pending actions of one session, workspace-scoped. |
 | `masterAgent.listSessions` | The caller's own sessions, keyset-paginated (`cursor`/`limit`); superAdmin sees all. |
 | `masterAgent.countPendingActions` | Approvals waiting in the caller's own sessions (the launcher badge). |
 | `masterAgent.getConfig` / `masterAgent.updateConfig` | The configuration row (`llmModels`, `classifyModels` + resolved lists). |
@@ -340,6 +340,9 @@ the same service methods.
 - `MasterAgentPendingAction` — approval queue (status `pending`/`approved`/
   `rejected`/`expired`/`failed`, frozen execution, result, decidedById,
   expiresAt).
+- `MasterAgentTurnTrace` — one row per assistant turn: the turn's full trace in
+  a `jsonb` column, unique on `messageId` (one trace per turn, reused by a
+  retried write), cascading with both the workspace and the message.
 - `WorkspaceAiDefaults` — one row per workspace: the Classify and LLM fallback
   lists every AI feature resolves against. Cascades with the workspace (its
   unique `workspaceId` index is the leading index the purge needs).
@@ -349,28 +352,42 @@ The three Master Agent tables ship in `*_master_agent` /
 `*_master_agent_ai_defaults` (new table + `MasterAgentConfig.classifyModels`
 with a real `DEFAULT '[]'`). That migration was generated and reviewed but
 **not applied** — applying it needs the operator's approval.
+`*_master_agent_turn_trace` adds `MasterAgentTurnTrace`; it was generated and
+reviewed the same way, so applying it also waits for the operator.
 
-### Full turn history (trace): required, not implemented yet
+### Full turn history (trace)
 
 Product decision of 2026-11-27 (Jira CB-4, CB-12, CB-15): every turn, failed
-ones included, must keep a **complete, replayable** history so the harness
-(prompt, tools, guards) can be analysed and improved. This replaces the
-earlier rule of storing only the turn text.
+ones included, keeps a **complete, replayable** history so the harness
+(prompt, tools, guards) can be analysed and improved. This replaced the
+earlier rule of storing only the turn text (implemented in CB-36).
 
-- What a trace holds: the turn's full messages as JSON (text, tool calls,
-  arguments, results or errors), the codemode script and its inner calls if
-  any, model and provider, system prompt version, tokens, cost, step count,
-  duration and errors. The approval lifecycle stays in
+- `MasterAgentTurnTrace.trace` holds the turn's conversation as JSON, every
+  step in order (text, finish reason), every tool call with its arguments and
+  its result or error, model and provider, `systemPromptVersion`, token usage,
+  cost (`null` — providers do not report a price yet), step count, duration
+  and the errors the turn hit (including provider failures it recovered from
+  by falling back). The approval lifecycle stays in
   `MasterAgentPendingAction`.
-- Credentials and secrets (the internal credential, API keys, `Authorization`
-  headers) never reach a trace.
-- Large tool results need a size cap and a defined overflow (truncate with a
-  marker, or object storage).
-- Trace rows carry `workspaceId` and are purged with the workspace
-  (invariant 24).
+- Every `completeTurn` branch writes a trace, so an unconfigured agent, an
+  off-topic turn, a total provider failure and a crashed job all leave one.
+  The write rides the same transaction as the message update.
+- Credentials never reach a trace: `buildMasterAgentTurnTrace` redacts
+  `Authorization`/cookie/API-key keys and scrubs `Bearer`/JWT/`ma_`/provider
+  key shapes out of every string before the row is written
+  (`packages/business/src/master-agent/trace.ts`).
+- Size caps: **8 KiB per tool result** (truncated inline with
+  `…[truncated, original N bytes]`) and **256 KiB per row** (steps dropped from
+  the end, then the oldest messages; the cut is recorded in `truncated` with
+  the payload's original size).
+- `masterAgent.getSession` (public and private) returns each assistant
+  message's trace; the owner/superAdmin read rules are unchanged.
+- Trace rows carry `workspaceId`, are drained in bounded batches by the
+  workspace purge, and cascade with the workspace (invariant 24).
 - Open: retention period, whether traces from one workspace may improve the
   harness for all workspaces (they contain customer data, so this needs terms
-  or consent and possibly anonymisation), and who may read them.
+  or consent and possibly anonymisation), and who may read them beyond the
+  session's owner and a superAdmin.
 
 ## System prompt
 
@@ -383,14 +400,21 @@ the `_confirm` argument outright. The workspace's extra `prompt` is appended.
 ## Tests
 
 - `packages/business/src/master-agent/__tests__/service.test.ts` — send/config/
-  pending-action lifecycle, single-winner claim shape.
+  pending-action lifecycle, single-winner claim shape, trace write beside the
+  reply and trace attachment in `getSession`.
+- `packages/business/src/master-agent/__tests__/trace.test.ts` — trace builder:
+  step/tool-call order, credential scrubbing, the 8 KiB per-result and 256 KiB
+  per-row caps, and failed-turn errors.
+- `packages/database/__tests__/master-agent-turn-trace-schema.test.ts` — the
+  trace table's columns, cascade FKs, FK/unique indexes and purge registration.
 - `packages/business/src/master-agent/__tests__/internal-credential.test.ts` —
   mint/verify round trip, expiry, tampering, wrong secret, wrong purpose.
 - `apps/worker/__tests__/master-agent.test.ts` — the consumer loop, hitl
   enforcement (outbound/destructive never reach HTTP unapproved,
-  `confirm_diff` honors `autoApproveDiff`), `_confirm` stripping, and
-  argument validation (wrong args on both the run-now and approval branches:
-  no API call, no pending action, JSON Pointers in the error).
+  `confirm_diff` honors `autoApproveDiff`), `_confirm` stripping, argument
+  validation (wrong args on both the run-now and approval branches:
+  no API call, no pending action, JSON Pointers in the error), and the trace
+  every branch writes (steps in order, provider failures, unconfigured agent).
 - `packages/openapi-catalog/__tests__/validate.test.ts` — the validator:
   pointer paths, per-tool-object caching, `format` as annotation, the
   uncompilable-schema fallback, message formatting.

@@ -20,6 +20,9 @@ export const HEAVY_WORKSPACE_TABLES = [
   "AIEmbedding",
   "AIAgentSalesProfileVersion",
   "AIAgentTrainingMessage",
+  // Traces are large (up to the row budget per turn), so the final workspace
+  // cascade must not take them down in one statement.
+  "MasterAgentTurnTrace",
   "TriggerExecution",
   "FlowRun",
   "FlowVersion",

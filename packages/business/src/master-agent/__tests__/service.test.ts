@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   findManyMessage: vi.fn(),
   findFirstConfig: vi.fn(),
   findManyPendingAction: vi.fn(),
+  findManyTrace: vi.fn(),
   findFirstPendingAction: vi.fn(),
   findFirstAiDefaults: vi.fn(),
   findManyIntegration: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@inboxos.io/database/client", () => {
         findMany: mocks.findManyPendingAction,
         findFirst: mocks.findFirstPendingAction,
       },
+      masterAgentTurnTraceModel: { findMany: mocks.findManyTrace },
       workspaceAiDefaultsModel: { findFirst: mocks.findFirstAiDefaults },
       integrationModel: { findMany: mocks.findManyIntegration },
     },
@@ -106,6 +108,11 @@ vi.mock("@inboxos.io/database/schema", () => ({
     expiresAt: "MasterAgentPendingAction.expiresAt",
     createdAt: "MasterAgentPendingAction.createdAt",
   },
+  masterAgentTurnTraceModel: {
+    messageId: "MasterAgentTurnTrace.messageId",
+    workspaceId: "MasterAgentTurnTrace.workspaceId",
+    sessionId: "MasterAgentTurnTrace.sessionId",
+  },
 }))
 
 vi.mock("@inboxos.io/worker-config", () => ({
@@ -133,6 +140,7 @@ beforeEach(() => {
     },
   ])
   mocks.findManyPendingAction.mockResolvedValue([])
+  mocks.findManyTrace.mockResolvedValue([])
   // The session owner is read with an ascending findFirst; by default it is
   // the oldest row the test seeded for the session.
   mocks.findFirstMessage.mockImplementation(
@@ -704,5 +712,186 @@ describe("rejectPendingAction", () => {
 describe("timezone", () => {
   test("the master agent is pinned to Asia/Saigon", () => {
     expect(MASTER_AGENT_TIMEZONE).toBe("Asia/Saigon")
+  })
+})
+
+describe("completeTurn trace", () => {
+  const traceInput = {
+    route: { name: "operate", decidedBy: "classify" },
+    model: "gpt-x",
+    provider: "openai",
+    messages: [{ role: "user", content: "nhắc lịch K5" }],
+    steps: [
+      {
+        stepNumber: 0,
+        text: "",
+        finishReason: "tool-calls",
+        toolCalls: [
+          {
+            toolCallId: "call-1",
+            toolName: "call_tool",
+            args: {
+              headers: { authorization: "Bearer abcdefgh12345678" },
+              totalTokens: 7,
+            },
+            result: { ok: true },
+          },
+        ],
+      },
+    ],
+    usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+    durationMs: 42,
+  }
+
+  test("stores the scrubbed trace beside the reply in one transaction", async () => {
+    mocks.updateReturning.push([{ sessionId: "s-1" }])
+
+    await masterAgentService.completeTurn({
+      workspaceId: "ws-1",
+      messageId: "a-1",
+      content: "Đã tạo lịch.",
+      status: "completed",
+      trace: traceInput,
+    })
+
+    expect(mocks.updates[0]?.set).toMatchObject({
+      content: "Đã tạo lịch.",
+      status: "completed",
+    })
+    const row = mocks.insertValues.at(-1)
+    expect(row).toMatchObject({
+      workspaceId: "ws-1",
+      sessionId: "s-1",
+      messageId: "a-1",
+    })
+    const trace = row?.trace as {
+      steps: Array<{
+        toolCalls: Array<{ args: Record<string, unknown> }>
+      }>
+      messages: Array<{ content: string }>
+    }
+    expect(trace.steps[0]?.toolCalls[0]?.args).toMatchObject({
+      headers: { authorization: "[redacted]" },
+      totalTokens: 7,
+    })
+    expect(trace.messages[0]?.content).toBe("nhắc lịch K5")
+    // A retried turn replaces its one trace row instead of duplicating it.
+    expect(mocks.insertOnConflict).toHaveBeenCalledWith(
+      expect.objectContaining({ target: "MasterAgentTurnTrace.messageId" }),
+    )
+  })
+
+  test("writes no trace row when the turn carries none", async () => {
+    mocks.updateReturning.push([{ sessionId: "s-1" }])
+
+    await masterAgentService.completeTurn({
+      workspaceId: "ws-1",
+      messageId: "a-1",
+      content: "",
+      status: "failed",
+    })
+
+    expect(mocks.insertValues).toHaveLength(0)
+  })
+
+  test("skips the trace when the assistant row does not match", async () => {
+    await masterAgentService.completeTurn({
+      workspaceId: "ws-1",
+      messageId: "a-missing",
+      content: "",
+      status: "failed",
+      trace: traceInput,
+    })
+
+    expect(mocks.insertValues).toHaveLength(0)
+  })
+})
+
+describe("getSession trace", () => {
+  const assistantRow = {
+    id: "a-1",
+    role: "assistant",
+    content: "done",
+    status: "completed",
+    createdById: "member-1",
+    createdByTokenId: null,
+    createdAt: new Date("2026-11-26T10:01:00.000Z"),
+  }
+  const userRow = {
+    id: "u-1",
+    role: "user",
+    content: "hi",
+    status: "completed",
+    createdById: "member-1",
+    createdByTokenId: null,
+    createdAt: new Date("2026-11-26T10:00:00.000Z"),
+  }
+  const trace = {
+    systemPromptVersion: "2026-11-27",
+    route: { name: "chat", decidedBy: "classify" },
+    model: "gpt-x",
+    provider: "openai",
+    messages: [],
+    steps: [],
+    usage: null,
+    costUsd: null,
+    stepCount: 0,
+    durationMs: 5,
+    errors: [],
+  }
+
+  test("attaches each assistant turn's trace and leaves user turns null", async () => {
+    mocks.findManyMessage.mockResolvedValue([userRow, assistantRow])
+    mocks.findManyTrace.mockResolvedValue([{ messageId: "a-1", trace }])
+
+    const view = await masterAgentService.getSession({
+      workspaceId: "ws-1",
+      sessionId: "s-1",
+      asSystem: true,
+      withTrace: true,
+    })
+
+    expect(mocks.findManyTrace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: "ws-1",
+          messageId: { in: ["a-1"] },
+        },
+      }),
+    )
+    const assistant = view.messages.find(
+      (message) => message.role === "assistant",
+    )
+    const user = view.messages.find((message) => message.role === "user")
+    expect(assistant?.trace).toEqual(trace)
+    expect(user?.trace).toBeNull()
+  })
+
+  test("the worker's history read does not load any trace", async () => {
+    mocks.findManyMessage.mockResolvedValue([userRow, assistantRow])
+
+    await masterAgentService.getSession({
+      workspaceId: "ws-1",
+      sessionId: "s-1",
+      asSystem: true,
+    })
+
+    expect(mocks.findManyTrace).not.toHaveBeenCalled()
+  })
+
+  test("a turn without a stored trace still reads as a null trace", async () => {
+    mocks.findManyMessage.mockResolvedValue([userRow, assistantRow])
+
+    const view = await masterAgentService.getSession({
+      workspaceId: "ws-1",
+      sessionId: "s-1",
+      asSystem: true,
+      withTrace: true,
+    })
+
+    const assistant = view.messages.find(
+      (message) => message.role === "assistant",
+    )
+    expect(assistant?.trace).toBeNull()
   })
 })
