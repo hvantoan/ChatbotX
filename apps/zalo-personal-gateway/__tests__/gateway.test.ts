@@ -37,7 +37,7 @@ describe("signWebhookPayload", () => {
 })
 
 describe("normalizeIncomingMessage", () => {
-  test("ignores self messages", () => {
+  test("keeps self messages, so a send from another device can be stored as outgoing", () => {
     const result = normalizeIncomingMessage(
       {
         type: ThreadType.User,
@@ -56,7 +56,14 @@ describe("normalizeIncomingMessage", () => {
       "own",
       "int-1",
     )
-    expect(result).toBeNull()
+    expect(result).toMatchObject({
+      threadId: "123",
+      threadType: "user",
+      isSelf: true,
+      senderId: "own",
+      messageId: "m1",
+      text: "hi",
+    })
   })
 
   test("normalizes 1-1 User message", () => {

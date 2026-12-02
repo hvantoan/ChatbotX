@@ -74,12 +74,16 @@ export const webhookHandler = async (
   }
 
   const payload = zaloPersonalWebhookPayloadSchema.parse(JSON.parse(body))
-  if (!payload.isHistorySync && payload.isSelf) {
-    return "ok"
-  }
+  // A self message is the account's own send seen from another device (or a
+  // send ChatbotX made, echoed back). It is routed to `incomingMessageEcho`
+  // like a history self message: stored as outgoing, never treated as contact
+  // input. The group reply filter below governs whether to ANSWER a group, so
+  // it must not drop the account's own messages from the transcript.
+  const isSelfMessage = payload.isSelf
 
   if (
     !(
+      isSelfMessage ||
       payload.isHistorySync ||
       shouldProcessGroupMessage(payload, config.groupReplyConfig)
     )
@@ -87,10 +91,7 @@ export const webhookHandler = async (
     return "ok"
   }
 
-  const jobType =
-    payload.isHistorySync && payload.isSelf
-      ? "incomingMessageEcho"
-      : "incomingMessage"
+  const jobType = isSelfMessage ? "incomingMessageEcho" : "incomingMessage"
 
   await queue?.add(jobType, {
     type: jobType,

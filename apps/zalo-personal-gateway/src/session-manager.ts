@@ -205,12 +205,19 @@ export function normalizeMessage(
   }
 }
 
+/**
+ * Normalizes one live Zalo event for the webhook. Self messages are kept: with
+ * `selfListen` on, they are how a message the owner sends from their phone or
+ * Zalo Web reaches InboxOS (the builder stores them as outgoing). A message
+ * ChatbotX itself sent comes back this way too; the store dedupes it by
+ * `sourceId` (the Zalo msgId the send recorded).
+ */
 export function normalizeIncomingMessage(
   msg: Message,
   zaloUid: string,
   integrationId: string,
 ): NormalizedWebhookPayload | null {
-  return normalizeMessage(msg, zaloUid, integrationId)
+  return normalizeMessage(msg, zaloUid, integrationId, { allowSelf: true })
 }
 
 type ManagedSession = {
@@ -355,14 +362,7 @@ export class ZaloSessionManager {
       return
     }
 
-    const {
-      zaloUid,
-      credentials,
-      proxyUrl,
-      webhookUrl,
-      webhookSecret,
-      integrationId,
-    } = session.input
+    const { zaloUid, credentials, proxyUrl, integrationId } = session.input
 
     const lock = await this.lockManager.acquire(zaloUid)
     if (!lock) {
@@ -382,7 +382,11 @@ export class ZaloSessionManager {
 
     const effectiveProxy = proxyUrl ?? this.options.defaultProxyUrl
     const zalo = new Zalo({
-      selfListen: false,
+      // Self messages are the only source of "the owner typed this on another
+      // device": Zalo pushes them to every session of the account. Sends made
+      // through ChatbotX echo here as well, and are deduped downstream by
+      // `sourceId` (see `normalizeIncomingMessage`).
+      selfListen: true,
       checkUpdate: false,
       logging: false,
       ...(effectiveProxy
@@ -404,15 +408,7 @@ export class ZaloSessionManager {
       session.lastError = undefined
 
       api.listener.on("message", (msg: UserMessage | GroupMessage) => {
-        const normalized = normalizeIncomingMessage(msg, zaloUid, integrationId)
-        if (!normalized) {
-          return
-        }
-        this.forwardWebhook(
-          webhookUrl,
-          webhookSecret ?? this.options.defaultWebhookSecret,
-          normalized,
-        ).catch(() => undefined)
+        this.forwardLiveMessage(session, msg).catch(() => undefined)
       })
 
       api.listener.on(
@@ -985,6 +981,51 @@ export class ZaloSessionManager {
       }
     }
     return { messageIds }
+  }
+
+  /**
+   * Forwards one live Zalo event. A self message (the owner typing on their
+   * phone or Zalo Web) is the only record of that send, so it travels the same
+   * path as any other event. It carries the owner's own display name and no
+   * thread name, though, so the peer's profile is resolved first — otherwise a
+   * brand-new 1-1 conversation would be named after the owner. Every failure
+   * here degrades to the payload as received.
+   */
+  private async forwardLiveMessage(
+    session: ManagedSession,
+    msg: UserMessage | GroupMessage,
+  ): Promise<void> {
+    if (session.stopped) {
+      return
+    }
+    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
+    const normalized = normalizeIncomingMessage(msg, zaloUid, integrationId)
+    if (!normalized) {
+      return
+    }
+
+    let payload = normalized
+    if (normalized.isSelf && normalized.threadType === "user" && session.api) {
+      const metadata = await this.enrichThreadMetadata(
+        session.api,
+        [msg],
+        ThreadType.User,
+      )
+      const meta = metadata.get(normalized.threadId)
+      if (meta) {
+        payload = {
+          ...normalized,
+          ...(meta.name ? { threadName: meta.name } : {}),
+          ...(meta.avatar ? { threadAvatar: meta.avatar } : {}),
+        }
+      }
+    }
+
+    await this.forwardWebhook(
+      webhookUrl,
+      webhookSecret ?? this.options.defaultWebhookSecret,
+      payload,
+    )
   }
 
   private async forwardWebhook(
