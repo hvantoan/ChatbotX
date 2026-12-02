@@ -8,8 +8,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const findById = vi.fn()
 const importFriends = vi.fn()
+const importGroups = vi.fn()
 const getDecryptedCredentials = vi.fn()
 const listFriends = vi.fn()
+const listGroups = vi.fn()
 const syncAccount = vi.fn()
 const getAccountStatus = vi.fn()
 const startAccount = vi.fn()
@@ -18,6 +20,7 @@ vi.mock("@inboxos.io/business", () => ({
   integrationZaloPersonalService: {
     findById: (input: unknown) => findById(input),
     importFriends: (input: unknown) => importFriends(input),
+    importGroups: (input: unknown) => importGroups(input),
     getDecryptedCredentials: (input: unknown) => getDecryptedCredentials(input),
   },
 }))
@@ -25,6 +28,7 @@ vi.mock("@inboxos.io/business", () => ({
 vi.mock("@/features/integration-zalo-personal/lib/gateway", () => ({
   zaloPersonalGateway: {
     listFriends: (zaloUid: string) => listFriends(zaloUid),
+    listGroups: (zaloUid: string) => listGroups(zaloUid),
     syncAccount: (zaloUid: string) => syncAccount(zaloUid),
     getAccountStatus: (zaloUid: string) => getAccountStatus(zaloUid),
     startAccount: (input: unknown) => startAccount(input),
@@ -57,6 +61,11 @@ const row = {
 
 const credentials = { imei: "imei-1", cookie: [], userAgent: "ua-1" }
 const friends = [{ userId: "friend-1", displayName: "Alice" }]
+const groups = [
+  { groupId: "g-1", name: "Team", avatar: "http://a" },
+  { groupId: "g-2", name: "Group g-2" },
+]
+const importedGroups = { total: 2, imported: 2 }
 
 const RECONNECT_HINT = /disconnect and reconnect/i
 const MISSING_SECRET = /webhook secret/i
@@ -70,6 +79,8 @@ describe("syncZaloPersonalChannel session self-heal", () => {
     findById.mockResolvedValue(row)
     syncAccount.mockResolvedValue({ ok: true })
     importFriends.mockResolvedValue({ total: 1, imported: 1 })
+    importGroups.mockResolvedValue(importedGroups)
+    listGroups.mockResolvedValue({ groups })
     getDecryptedCredentials.mockResolvedValue({
       zaloUid: row.zaloUid,
       proxyUrl: null,
@@ -84,7 +95,11 @@ describe("syncZaloPersonalChannel session self-heal", () => {
 
     await expect(
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
-    ).resolves.toEqual({ ok: true, friends: { total: 1, imported: 1 } })
+    ).resolves.toEqual({
+      ok: true,
+      friends: { total: 1, imported: 1 },
+      groups: importedGroups,
+    })
 
     expect(getAccountStatus).not.toHaveBeenCalled()
     expect(startAccount).not.toHaveBeenCalled()
@@ -102,7 +117,11 @@ describe("syncZaloPersonalChannel session self-heal", () => {
 
     await expect(
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
-    ).resolves.toEqual({ ok: true, friends: { total: 1, imported: 1 } })
+    ).resolves.toEqual({
+      ok: true,
+      friends: { total: 1, imported: 1 },
+      groups: importedGroups,
+    })
 
     expect(getDecryptedCredentials).toHaveBeenCalledWith({
       id: "int-1",
@@ -135,6 +154,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
     expect((error as ZaloPersonalAPIError).httpStatusCode).toBe(409)
     expect((error as ZaloPersonalAPIError).message).toMatch(RECONNECT_HINT)
     expect(importFriends).not.toHaveBeenCalled()
+    expect(importGroups).not.toHaveBeenCalled()
   })
 
   test("does not start a session without a webhook secret", async () => {
@@ -177,5 +197,92 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
     ).resolves.toBeNull()
     expect(listFriends).not.toHaveBeenCalled()
+  })
+
+  test("imports every group under the group thread sourceId, avatar included", async () => {
+    listFriends.mockResolvedValue({ friends })
+
+    await syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" })
+
+    expect(importGroups).toHaveBeenCalledWith({
+      id: "int-1",
+      workspaceId: "ws-1",
+      groups: [
+        { sourceId: "group:g-1", name: "Team", avatar: "http://a" },
+        { sourceId: "group:g-2", name: "Group g-2" },
+      ],
+    })
+  })
+
+  test("a repeated sync maps every group to the same sourceId", async () => {
+    listFriends.mockResolvedValue({ friends })
+
+    await syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" })
+    await syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" })
+
+    const [first, second] = importGroups.mock.calls.map(
+      ([input]) => (input as { groups: { sourceId: string }[] }).groups,
+    )
+    expect(first?.map((g) => g.sourceId)).toEqual(["group:g-1", "group:g-2"])
+    expect(second?.map((g) => g.sourceId)).toEqual(
+      first?.map((g) => g.sourceId),
+    )
+  })
+
+  test("skips the group import when the gateway predates the group endpoint", async () => {
+    listFriends.mockResolvedValue({ friends })
+    listGroups.mockRejectedValue(new ZaloPersonalAPIException("not found", 404))
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).resolves.toEqual({
+      ok: true,
+      friends: { total: 1, imported: 1 },
+      groups: importedGroups,
+    })
+
+    expect(importFriends).toHaveBeenCalledTimes(1)
+    expect(importGroups).toHaveBeenCalledWith({
+      id: "int-1",
+      workspaceId: "ws-1",
+      groups: [],
+    })
+    expect(syncAccount).toHaveBeenCalledWith("uid-1")
+  })
+
+  test("a session that drops while listing groups is restored and retried", async () => {
+    listFriends.mockResolvedValue({ friends })
+    listGroups
+      .mockRejectedValueOnce(notConnected())
+      .mockResolvedValue({ groups })
+    getAccountStatus.mockResolvedValue({
+      tracked: false,
+      state: "disconnected",
+    })
+
+    await syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" })
+
+    expect(startAccount).toHaveBeenCalledTimes(1)
+    expect(listGroups).toHaveBeenCalledTimes(2)
+    expect(importGroups).toHaveBeenCalledWith({
+      id: "int-1",
+      workspaceId: "ws-1",
+      groups: [
+        { sourceId: "group:g-1", name: "Team", avatar: "http://a" },
+        { sourceId: "group:g-2", name: "Group g-2" },
+      ],
+    })
+  })
+
+  test("an upstream failure while listing groups fails the sync instead of hiding groups", async () => {
+    listFriends.mockResolvedValue({ friends })
+    listGroups.mockRejectedValue(new ZaloPersonalAPIException("boom", 500))
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).rejects.toThrow(UPSTREAM_MESSAGE)
+
+    expect(importFriends).not.toHaveBeenCalled()
+    expect(importGroups).not.toHaveBeenCalled()
   })
 })

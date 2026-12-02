@@ -202,6 +202,10 @@ describe("createGatewayServer", () => {
         listFriends: vi
           .fn()
           .mockResolvedValue([{ userId: "f-1", displayName: "Alice" }]),
+        listGroups: vi.fn().mockResolvedValue([
+          { groupId: "g-1", name: "Team", avatar: "http://a" },
+          { groupId: "g-2", name: "Group g-2" },
+        ]),
         verifyCredentials: vi.fn().mockResolvedValue({
           zaloUid: "uid-1",
           displayName: "Zalo User",
@@ -275,6 +279,17 @@ describe("createGatewayServer", () => {
     expect(await friendsRes.json()).toEqual({
       friends: [{ userId: "f-1", displayName: "Alice" }],
     })
+
+    const groupsRes = await fetch(`${baseUrl}/accounts/uid-1/groups`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(groupsRes.status).toBe(200)
+    expect(await groupsRes.json()).toEqual({
+      groups: [
+        { groupId: "g-1", name: "Team", avatar: "http://a" },
+        { groupId: "g-2", name: "Group g-2" },
+      ],
+    })
   })
 
   test("answers 409 session_not_connected when the gateway holds no session", async () => {
@@ -335,6 +350,11 @@ describe("createGatewayServer", () => {
       headers,
     })
     expect(friendsRes.status).toBe(409)
+
+    const groupsRes = await fetch(`${baseUrl}/accounts/uid-9/groups`, {
+      headers,
+    })
+    expect(groupsRes.status).toBe(409)
   })
 })
 

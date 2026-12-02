@@ -66,6 +66,12 @@ export type ZaloFriend = {
   phoneNumber?: string
 }
 
+export type ZaloGroup = {
+  groupId: string
+  name: string
+  avatar?: string
+}
+
 export type SendMessageInput = {
   zaloUid: string
   threadId: string
@@ -86,6 +92,8 @@ const LOCK_RENEW_INTERVAL_MS = 10_000
 // both the imported history and the request burst.
 const GROUP_HISTORY_MAX_MESSAGES = 200
 const GROUP_HISTORY_PAGE_DELAY_MS = 400
+// `getGroupInfo` accepts a batch of group ids; Zalo rejects oversized ones.
+const GROUP_INFO_CHUNK_SIZE = 20
 
 /**
  * The gateway holds no session for this account (never started, stopped, or
@@ -556,6 +564,61 @@ export class ZaloSessionManager {
       }))
   }
 
+  /**
+   * Every group the account belongs to, with the name and avatar Zalo holds
+   * for it, so the builder can add each group as a contact/conversation. The
+   * group list is the only complete source: Zalo returns no message history
+   * for many groups, and a conversation is otherwise only created once a
+   * message arrives.
+   */
+  async listGroups(zaloUid: string): Promise<ZaloGroup[]> {
+    const session = this.sessions.get(zaloUid)
+    if (!session?.api || session.stopped || session.state !== "connected") {
+      throw new SessionNotConnectedError(zaloUid)
+    }
+    const api = session.api
+    const groups = await api.getAllGroups()
+    const groupIds = Object.keys(groups.gridVerMap ?? {})
+    const metadata = await this.loadGroupMetadata(api, groupIds, zaloUid)
+
+    return groupIds.map((groupId) => {
+      const meta = metadata.get(groupId)
+      // Same fallback the inbound webhook uses when it has no thread name.
+      const name = meta?.name?.trim() || `Group ${groupId}`
+      return {
+        groupId,
+        name,
+        ...(meta?.avatar ? { avatar: meta.avatar } : {}),
+      }
+    })
+  }
+
+  private async loadGroupMetadata(
+    api: API,
+    groupIds: string[],
+    zaloUid: string,
+  ): Promise<Map<string, { name?: string; avatar?: string }>> {
+    const metadata = new Map<string, { name?: string; avatar?: string }>()
+    for (let i = 0; i < groupIds.length; i += GROUP_INFO_CHUNK_SIZE) {
+      const chunk = groupIds.slice(i, i + GROUP_INFO_CHUNK_SIZE)
+      try {
+        const res = await api.getGroupInfo(chunk)
+        for (const [id, info] of Object.entries(res.gridInfoMap ?? {})) {
+          metadata.set(id, { name: info.name, avatar: info.avt })
+        }
+      } catch (err) {
+        // A failed chunk degrades to the `Group <id>` fallback instead of
+        // failing the whole listing: an unnamed conversation still lets the
+        // user reach the group and send into it.
+        logger.warn(
+          { err, zaloUid, count: chunk.length },
+          "Failed to load Zalo group metadata",
+        )
+      }
+    }
+    return metadata
+  }
+
   private requestOldMessages(zaloUid: string): void {
     const session = this.sessions.get(zaloUid)
     if (
@@ -735,10 +798,9 @@ export class ZaloSessionManager {
     const uniqueIds = Array.from(
       new Set(messages.map((m) => m.threadId).filter(Boolean)),
     )
-    const chunkSize = 20
 
-    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
-      const chunk = uniqueIds.slice(i, i + chunkSize)
+    for (let i = 0; i < uniqueIds.length; i += GROUP_INFO_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + GROUP_INFO_CHUNK_SIZE)
       try {
         if (threadType === ThreadType.Group) {
           const res = await api.getGroupInfo(chunk)
@@ -760,7 +822,7 @@ export class ZaloSessionManager {
           "Failed to enrich Zalo thread metadata",
         )
       }
-      if (i + chunkSize < uniqueIds.length) {
+      if (i + GROUP_INFO_CHUNK_SIZE < uniqueIds.length) {
         await new Promise((resolve) => setTimeout(resolve, 150))
       }
     }

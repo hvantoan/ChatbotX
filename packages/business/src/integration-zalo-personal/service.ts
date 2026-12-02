@@ -5,11 +5,13 @@ import {
   type ZaloPersonalGroupReplyConfig,
 } from "@inboxos.io/database/schema"
 import { type EncryptedData, encryptUtils } from "@inboxos.io/encryption"
+import type { IncomingContact } from "@inboxos.io/sdk"
 import { createId } from "@inboxos.io/utils"
 import { z } from "zod"
 import { bulkImportChannelContacts } from "../contact/bulk-import-channel-contacts"
 import { channelDuplicatedException } from "../errors"
 import { inboxService } from "../inbox"
+import { logger } from "../logger"
 
 export const zaloPersonalRawCredentialsSchema = z.object({
   imei: z.string().min(1),
@@ -27,9 +29,21 @@ export type ZaloPersonalFriend = {
   phoneNumber?: string
 }
 
-// Friends per bulk-import call: bounds each insert transaction for accounts
-// with thousands of friends.
-const FRIEND_IMPORT_BATCH_SIZE = 500
+/**
+ * One Zalo group as a contact. `sourceId` must be the id an inbound group
+ * message resolves to (`group:<groupId>`, see the integration's
+ * `toContactSourceId`), so a later message lands on the imported contact
+ * instead of creating a second one.
+ */
+export type ZaloPersonalGroupContact = {
+  sourceId: string
+  name: string
+  avatar?: string
+}
+
+// Contacts per bulk-import call: bounds each insert transaction for accounts
+// with thousands of friends/groups.
+const CONTACT_IMPORT_BATCH_SIZE = 500
 
 export type SanitizedZaloPersonalIntegration = {
   id: string
@@ -225,41 +239,39 @@ export const integrationZaloPersonalService = {
     id: string
     workspaceId: string
     friends: ZaloPersonalFriend[]
-  }): Promise<{ total: number; imported: number } | null> => {
-    const row = await db.query.integrationZaloPersonalModel.findFirst({
-      where: { id: input.id, workspaceId: input.workspaceId },
-      columns: { inboxId: true },
-    })
-    if (!row) {
-      return null
-    }
-    const inbox = await db.query.inboxModel.findFirst({
-      where: { id: row.inboxId, workspaceId: input.workspaceId },
-    })
-    if (!inbox) {
-      return null
-    }
+  }): Promise<{ total: number; imported: number } | null> =>
+    importInboxContacts({
+      id: input.id,
+      workspaceId: input.workspaceId,
+      contacts: input.friends.map((friend) => ({
+        sourceId: friend.userId,
+        firstName: friend.displayName,
+        ...(friend.avatar ? { avatar: friend.avatar } : {}),
+        ...(friend.phoneNumber ? { phoneNumber: friend.phoneNumber } : {}),
+      })),
+    }),
 
-    let imported = 0
-    for (let i = 0; i < input.friends.length; i += FRIEND_IMPORT_BATCH_SIZE) {
-      const batch = input.friends.slice(i, i + FRIEND_IMPORT_BATCH_SIZE)
-      const result = await bulkImportChannelContacts({
-        inbox,
-        workspaceId: input.workspaceId,
-        contacts: batch.map((friend) => ({
-          sourceId: friend.userId,
-          firstName: friend.displayName,
-          ...(friend.avatar ? { avatar: friend.avatar } : {}),
-          ...(friend.phoneNumber ? { phoneNumber: friend.phoneNumber } : {}),
-        })),
-      })
-      imported += result.importedContacts
-      if (result.failureReason) {
-        break
-      }
-    }
-    return { total: input.friends.length, imported }
-  },
+  /**
+   * Adds every group of the account as a contact + conversation on its inbox,
+   * including groups Zalo returns no message history for — those would
+   * otherwise stay invisible until someone writes. Idempotent for the same
+   * reason as `importFriends`: the sourceId is the group thread id an inbound
+   * message resolves to, and bulk import keeps existing rows untouched.
+   */
+  importGroups: async (input: {
+    id: string
+    workspaceId: string
+    groups: ZaloPersonalGroupContact[]
+  }): Promise<{ total: number; imported: number } | null> =>
+    importInboxContacts({
+      id: input.id,
+      workspaceId: input.workspaceId,
+      contacts: input.groups.map((group) => ({
+        sourceId: group.sourceId,
+        firstName: group.name,
+        ...(group.avatar ? { avatar: group.avatar } : {}),
+      })),
+    }),
 
   updateSettings: async (input: {
     id: string
@@ -333,4 +345,55 @@ export const integrationZaloPersonalService = {
 
     return { zaloUid: existing.zaloUid }
   },
+}
+
+/**
+ * Resolves the integration's inbox and bulk-imports the contacts in bounded
+ * batches. Friend and group import differ only in how a contact's sourceId
+ * and display name are derived, so both go through here.
+ */
+async function importInboxContacts(input: {
+  id: string
+  workspaceId: string
+  contacts: IncomingContact[]
+}): Promise<{ total: number; imported: number } | null> {
+  const row = await db.query.integrationZaloPersonalModel.findFirst({
+    where: { id: input.id, workspaceId: input.workspaceId },
+    columns: { inboxId: true },
+  })
+  if (!row) {
+    return null
+  }
+  const inbox = await db.query.inboxModel.findFirst({
+    where: { id: row.inboxId, workspaceId: input.workspaceId },
+  })
+  if (!inbox) {
+    return null
+  }
+
+  let imported = 0
+  for (let i = 0; i < input.contacts.length; i += CONTACT_IMPORT_BATCH_SIZE) {
+    const batch = input.contacts.slice(i, i + CONTACT_IMPORT_BATCH_SIZE)
+    const result = await bulkImportChannelContacts({
+      inbox,
+      workspaceId: input.workspaceId,
+      contacts: batch,
+    })
+    imported += result.importedContacts
+    if (result.failureReason) {
+      // A workspace contact cap stops the import part-way; the caller still
+      // gets the counts, so record why they are short of `total`.
+      logger.warn(
+        {
+          failureReason: result.failureReason,
+          imported,
+          total: input.contacts.length,
+          workspaceId: input.workspaceId,
+        },
+        "Channel contact import stopped before every contact was created",
+      )
+      break
+    }
+  }
+  return { total: input.contacts.length, imported }
 }
