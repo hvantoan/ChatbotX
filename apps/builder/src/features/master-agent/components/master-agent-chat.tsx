@@ -1,12 +1,30 @@
 "use client"
 
-import { Button } from "@inboxos.io/ui/components/ui/button"
-import { Textarea } from "@inboxos.io/ui/components/ui/textarea"
-import { cn } from "@inboxos.io/ui/lib/utils"
+import { Markdown } from "@inboxos.io/ui/components/markdown/markdown"
+import { Bubble, BubbleContent } from "@inboxos.io/ui/components/ui/bubble"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from "@inboxos.io/ui/components/ui/empty"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupTextarea,
+} from "@inboxos.io/ui/components/ui/input-group"
+import { Message, MessageContent } from "@inboxos.io/ui/components/ui/message"
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerViewport,
+} from "@inboxos.io/ui/components/ui/message-scroller"
+import { Spinner } from "@inboxos.io/ui/components/ui/spinner"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2Icon, SendIcon } from "lucide-react"
+import { SendIcon, SparklesIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { toast } from "sonner"
 import { orpc } from "@/lib/orpc/query"
 import type { MasterAgentPageContext } from "../lib/page-context"
@@ -117,71 +135,108 @@ export function MasterAgentChat({
   }
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
-      <div className="flex min-h-64 flex-col gap-3">
-        {messages.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{t("empty")}</p>
-        ) : null}
-        {messages.map((item) => (
-          <div
-            className={cn(
-              "max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm",
-              item.role === "user"
-                ? "self-end bg-primary text-primary-foreground"
-                : "self-start bg-muted",
-            )}
-            key={item.id}
-          >
-            {item.content ||
-              (item.status === "pending" ? t("thinking") : t("emptyReply"))}
-          </div>
-        ))}
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <MessageScroller>
+        <MessageScrollerViewport>
+          {messages.length === 0 ? (
+            <Empty className="border-0 p-6">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <SparklesIcon />
+                </EmptyMedia>
+                <EmptyDescription>{t("empty")}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : null}
 
-      <div className="flex flex-col gap-2">
-        <Textarea
-          disabled={working}
-          onChange={(event) => setMessage(event.target.value)}
-          placeholder={t("placeholder")}
-          rows={5}
-          value={message}
-        />
-        <Button
-          className="self-end"
-          disabled={working || message.trim().length === 0}
-          onClick={submit}
-          type="button"
-        >
-          {working ? (
-            <Loader2Icon className="animate-spin" data-icon="inline-start" />
-          ) : (
-            <SendIcon data-icon="inline-start" />
+          {messages.map((item) => {
+            const isUser = item.role === "user"
+            let body: ReactNode = t("emptyReply")
+            if (isUser) {
+              body = <p className="whitespace-pre-wrap">{item.content}</p>
+            } else if (item.content) {
+              body = (
+                <Markdown labels={{ imageHidden: t("markdown.imageHidden") }}>
+                  {item.content}
+                </Markdown>
+              )
+            } else if (item.status === "pending") {
+              body = (
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  <Spinner />
+                  {t("thinking")}
+                </span>
+              )
+            }
+            return (
+              <Message
+                align={isUser ? "end" : "start"}
+                className="text-sm"
+                key={item.id}
+              >
+                <MessageContent>
+                  <Bubble
+                    align={isUser ? "end" : "start"}
+                    variant={isUser ? "default" : "ghost"}
+                  >
+                    <BubbleContent>{body}</BubbleContent>
+                  </Bubble>
+                </MessageContent>
+              </Message>
+            )
+          })}
+
+          {pendingActions.length === 0 ? null : (
+            <div className="flex flex-col gap-2">
+              <h2 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+                {t("pendingActionsTitle")}
+              </h2>
+              {pendingActions.map((action) => (
+                <MasterAgentPendingActionCard
+                  action={action}
+                  isDeciding={
+                    deciding &&
+                    (confirm.variables?.actionId === action.id ||
+                      reject.variables?.actionId === action.id)
+                  }
+                  key={action.id}
+                  onConfirm={(actionId) =>
+                    confirm.mutate({ workspaceId, actionId })
+                  }
+                  onReject={(actionId) =>
+                    reject.mutate({ workspaceId, actionId })
+                  }
+                  workspaceId={workspaceId}
+                />
+              ))}
+            </div>
           )}
-          {t("send")}
-        </Button>
-      </div>
+        </MessageScrollerViewport>
+        <MessageScrollerButton label={t("panel.scrollToEnd")} />
+      </MessageScroller>
 
-      {pendingActions.length === 0 ? null : (
-        <div className="flex flex-col gap-2">
-          <h2 className="font-medium text-sm">{t("pendingActionsTitle")}</h2>
-          {pendingActions.map((action) => (
-            <MasterAgentPendingActionCard
-              action={action}
-              isDeciding={
-                deciding &&
-                (confirm.variables?.actionId === action.id ||
-                  reject.variables?.actionId === action.id)
-              }
-              key={action.id}
-              onConfirm={(actionId) =>
-                confirm.mutate({ workspaceId, actionId })
-              }
-              onReject={(actionId) => reject.mutate({ workspaceId, actionId })}
-              workspaceId={workspaceId}
-            />
-          ))}
-        </div>
-      )}
+      <div className="border-t p-3">
+        <InputGroup>
+          <InputGroupTextarea
+            disabled={working}
+            onChange={(event) => setMessage(event.target.value)}
+            placeholder={t("placeholder")}
+            rows={3}
+            value={message}
+          />
+          <InputGroupAddon align="block-end" className="justify-end">
+            <InputGroupButton
+              disabled={working || message.trim().length === 0}
+              onClick={submit}
+              size="sm"
+              variant="default"
+            >
+              {working ? <Spinner data-icon="inline-start" /> : <SendIcon />}
+              {t("send")}
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+      </div>
     </div>
   )
 }
