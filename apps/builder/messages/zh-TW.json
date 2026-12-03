@@ -12287,7 +12287,8 @@
     "panel": {
       "expand": "Expand to full screen",
       "collapse": "Return to panel",
-      "close": "Close"
+      "close": "Close",
+      "scrollToEnd": "跳到最新訊息"
     },
     "sessions": {
       "title": "Sessions",
@@ -12300,6 +12301,9 @@
     },
     "launcher": {
       "open": "Open the Master Agent"
+    },
+    "markdown": {
+      "imageHidden": "不顯示圖片"
     }
   }
 }

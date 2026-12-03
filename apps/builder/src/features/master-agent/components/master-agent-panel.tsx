@@ -83,7 +83,7 @@ export function MasterAgentPanel({
             onSelect={setActiveSessionId}
             workspaceId={workspaceId}
           />
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="flex min-h-0 flex-1 flex-col">
             <MasterAgentChat
               context={context}
               onSessionChange={setActiveSessionId}
