@@ -12291,6 +12291,11 @@
       "scrollToEnd": "Đến tin nhắn mới nhất"
     },
     "sessions": {
+      "description": "Các cuộc trò chuyện trước đây của bạn với Master Agent.",
+      "open": "Lịch sử trò chuyện",
+      "search": "Tìm phiên trò chuyện",
+      "searchPlaceholder": "Tìm nội dung tin nhắn",
+      "noMatch": "Không có phiên nào khớp từ khoá.",
       "title": "Sessions",
       "new": "New",
       "empty": "No sessions yet.",

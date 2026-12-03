@@ -12291,6 +12291,11 @@
       "scrollToEnd": "Ən son mesaja keç"
     },
     "sessions": {
+      "description": "Your earlier conversations with the Master Agent.",
+      "open": "Chat history",
+      "search": "Search sessions",
+      "searchPlaceholder": "Search messages",
+      "noMatch": "No session matches that keyword.",
       "title": "Sessions",
       "new": "New",
       "empty": "No sessions yet.",
