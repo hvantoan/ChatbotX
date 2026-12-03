@@ -695,11 +695,12 @@ class MasterAgentService {
    * keeps its true newest activity (and preview) rather than being re-timed to
    * the matching message.
    *
-   * The keyword reads the session the way `getSession` shows it: every message
-   * of a session the caller can see, not just the caller's own turns. A
+   * A session is ordered by, searched through and previewed from *all* of its
+   * messages, the way `getSession` shows it: the caller's own messages decide
+   * which sessions are on the list, never which messages count inside one. A
    * superAdmin who continued a member's session wrote rows under their own id,
-   * and the session's owner still reads them — hiding those from the owner's
-   * search would mean two visibility rules for one conversation.
+   * and the session's owner reads them — hiding those from the owner's list
+   * would mean two visibility rules for one conversation.
    */
   async listSessions(input: {
     workspaceId: string
@@ -731,9 +732,17 @@ class MasterAgentService {
       conditions.push(owner)
     }
 
-    // Correlated on the grouped session id, so the keyword can look past the
-    // caller's own messages without widening which sessions are candidates:
-    // `conditions` above already narrowed those.
+    // Which sessions the caller takes part in. The aggregate below then reads
+    // every message of those sessions, so ordering, preview and the keyword
+    // agree with `getSession` without widening the candidate set.
+    const visibleSessions = db
+      .select({ sessionId: masterAgentMessageModel.sessionId })
+      .from(masterAgentMessageModel)
+      .where(and(...conditions))
+      .groupBy(masterAgentMessageModel.sessionId)
+
+    // Correlated on the grouped session id, so the keyword looks past the
+    // caller's own messages inside a session the list already narrowed.
     const sessionHasKeyword = search
       ? sql`exists (
           select 1 from ${masterAgentMessageModel} as keyword_message
@@ -749,7 +758,12 @@ class MasterAgentService {
         lastMessageAt,
       })
       .from(masterAgentMessageModel)
-      .where(and(...conditions))
+      .where(
+        and(
+          eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+          inArray(masterAgentMessageModel.sessionId, visibleSessions),
+        ),
+      )
       .groupBy(masterAgentMessageModel.sessionId)
       // One builder shape for both cases: no cursor means "no bound".
       .having(

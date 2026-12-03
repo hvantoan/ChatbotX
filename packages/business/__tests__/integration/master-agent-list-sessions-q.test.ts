@@ -199,6 +199,18 @@ describe.skipIf(!realDatabaseUrl())("listSessions keyword search", () => {
     expect(
       await sessionIds({ workspaceId, memberId: ownerId, q: "webinar" }),
     ).toEqual(["s-supervised"])
+
+    // Ordering and preview come from the session's newest message, whoever
+    // wrote it — the same rows getSession shows the owner.
+    const ownerPage = await masterAgentService.listSessions({
+      workspaceId,
+      memberId: ownerId,
+      q: "webinar",
+    })
+    expect(ownerPage.sessions[0]?.preview).toBe("Booked the webinar room")
+    expect(ownerPage.sessions[0]?.lastMessageAt.getTime()).toBe(
+      base.getTime() + 500,
+    )
     // A member who never took part in the session still cannot see it.
     expect(
       await sessionIds({ workspaceId, memberId: otherMemberId, q: "webinar" }),
