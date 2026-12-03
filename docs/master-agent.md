@@ -57,11 +57,18 @@ The UI lives at Settings → Master Agent
 Every `/space/{workspaceId}/*` page (both layout trees, including the flow
 editor's no-sidebar one) mounts a floating Master Agent button
 (`features/master-agent/components/master-agent-launcher.tsx`). Clicking it
-opens a panel at the same spot: session list (`masterAgent.listSessions`), the
-chat, a full-screen toggle, and a badge with pending approvals
+opens a panel at the same spot: the chat fills the body, the header carries a
+history button (a `Sheet` with a keyword search over `masterAgent.listSessions`,
+which the sheet re-keys so paging starts over per keyword), a full-screen
+toggle, and a badge with pending approvals
 (`masterAgent.countPendingActions`, polled every 30s while the panel is closed
 and never from a background tab). The panel is a lazy `next/dynamic` chunk; only
 the round button ships in the initial bundle.
+
+The composer starts two lines tall, grows with the draft up to five lines and
+scrolls beyond that. Enter sends, Shift+Enter inserts a newline, and an Enter
+that commits an IME composition never sends — the same
+`event.nativeEvent.isComposing` guard the pipelines' stage input uses.
 
 The old `/space/{workspaceId}/master-agent` page is gone (it redirects to the
 workspace home) and its sidebar entry was removed.
@@ -323,7 +330,7 @@ never reinterpreted as a token session.
 |---|---|
 | `masterAgent.sendMessage` | Runs one turn. Scope: `automation`. Returns the session as it now stands (assistant row `pending`). |
 | `masterAgent.getSession` | Messages (each assistant turn with its full trace) + pending actions of one session, workspace-scoped. |
-| `masterAgent.listSessions` | The caller's own sessions, keyset-paginated (`cursor`/`limit`); superAdmin sees all. |
+| `masterAgent.listSessions` | The caller's own sessions, keyset-paginated (`cursor`/`limit`) and optionally narrowed by a message keyword (`q`, case-insensitive); superAdmin sees all. |
 | `masterAgent.countPendingActions` | Approvals waiting in the caller's own sessions (the launcher badge). |
 | `masterAgent.getConfig` / `masterAgent.updateConfig` | The configuration row (`llmModels`, `classifyModels` + resolved lists). |
 | `masterAgent.confirmPendingAction` / `masterAgent.rejectPendingAction` | The review decision. Confirm executes server-side with the caller's identity. |
