@@ -116,6 +116,37 @@ describe("MasterAgentChat", () => {
       button.textContent?.includes("Send"),
     )
 
+  const pressEnter = ({
+    shiftKey = false,
+    isComposing = false,
+  }: {
+    shiftKey?: boolean
+    isComposing?: boolean
+  } = {}) => {
+    const textarea = container.querySelector("textarea")
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      shiftKey,
+      bubbles: true,
+      cancelable: true,
+    })
+    if (isComposing) {
+      Object.defineProperty(event, "isComposing", { value: true })
+    }
+    act(() => {
+      textarea?.dispatchEvent(event)
+    })
+    return event
+  }
+
+  const settle = async () => {
+    for (let tick = 0; tick < 5; tick += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    }
+  }
+
   const render = async (sessionId = "session-1") => {
     act(() => {
       root.render(
@@ -200,6 +231,63 @@ describe("MasterAgentChat", () => {
     expect(sendButton).toBeDefined()
     expect(sendButton?.disabled).toBe(false)
     expect(container.querySelector("textarea")?.value).toBe(draft)
+  })
+
+  test("Enter sends the draft", async () => {
+    await render()
+
+    setTextareaValue("  audit the launch  ")
+    pressEnter()
+    await settle()
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "audit the launch" }),
+    )
+    expect(container.querySelector("textarea")?.value).toBe("")
+  })
+
+  test("Shift+Enter keeps the draft for a newline", async () => {
+    await render()
+
+    setTextareaValue("first line")
+    const event = pressEnter({ shiftKey: true })
+    await settle()
+
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(container.querySelector("textarea")?.value).toBe("first line")
+  })
+
+  test("an Enter that commits an IME composition does not send", async () => {
+    await render()
+
+    const draft = "nh\u1eadp l\u1ec7nh ti\u1ebfng Vi\u1ec7t"
+    setTextareaValue(draft)
+    const event = pressEnter({ isComposing: true })
+    await settle()
+
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(container.querySelector("textarea")?.value).toBe(draft)
+  })
+
+  test("Enter on an empty composer does not send", async () => {
+    await render()
+
+    pressEnter()
+    await settle()
+
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  test("the composer starts two lines tall and grows with its content", async () => {
+    await render()
+
+    const textarea = container.querySelector("textarea")
+    expect(textarea?.getAttribute("rows")).toBe("2")
+    // Auto-grow comes from the textarea's own `field-sizing-content`; the panel
+    // only caps the height, so a long draft scrolls instead of eating the chat.
+    expect(textarea?.className).toContain("field-sizing-content")
   })
 
   test("gives each session a fresh scroll container", async () => {

@@ -24,7 +24,7 @@ import { Spinner } from "@inboxos.io/ui/components/ui/spinner"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SendIcon, SparklesIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { type ReactNode, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useState } from "react"
 import { toast } from "sonner"
 import { orpc } from "@/lib/orpc/query"
 import type { MasterAgentPageContext } from "../lib/page-context"
@@ -134,6 +134,21 @@ export function MasterAgentChat({
     })
   }
 
+  // Enter sends so a turn takes one keystroke; Shift+Enter inserts a newline.
+  // A composing IME also reports Enter (to commit the composition), and sending
+  // then would submit half a word — the typing language is not ours to guess.
+  const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      event.key !== "Enter" ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing
+    ) {
+      return
+    }
+    event.preventDefault()
+    submit()
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <MessageScroller key={sessionId ?? "new"}>
@@ -218,11 +233,12 @@ export function MasterAgentChat({
       <div className="shrink-0 border-t p-3">
         <InputGroup>
           <InputGroupTextarea
-            className="field-sizing-fixed max-h-40 overflow-y-auto"
+            className="max-h-[7.25rem] min-h-[3.5rem]! overflow-y-auto leading-5"
             disabled={working}
             onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={onComposerKeyDown}
             placeholder={t("placeholder")}
-            rows={3}
+            rows={2}
             value={message}
           />
           <InputGroupAddon align="block-end" className="justify-end">
