@@ -8,8 +8,9 @@ import { MasterAgentHistorySheet } from "../src/features/master-agent/components
 import { MasterAgentPanel } from "../src/features/master-agent/components/master-agent-panel"
 import { useMasterAgentPanelStore } from "../src/features/master-agent/provider/panel-store"
 
-const { sessionInputs } = vi.hoisted(() => ({
+const { sessionInputs, sessionQuery } = vi.hoisted(() => ({
   sessionInputs: [] as Record<string, unknown>[],
+  sessionQuery: { fail: false },
 }))
 
 const sessions = [
@@ -30,7 +31,16 @@ vi.mock("@/lib/orpc/query", () => ({
           sessionInputs.push(options.input)
           return {
             queryKey: ["master-agent-sessions", options.input],
-            queryFn: async () => ({ sessions, nextCursor: null }),
+            queryFn: () => {
+              if (sessionQuery.fail) {
+                return Promise.reject(new Error("search unavailable"))
+              }
+              // A keyword that matches nothing looks like an empty page.
+              return Promise.resolve({
+                sessions: options.input.q ? [] : sessions,
+                nextCursor: null,
+              })
+            },
           }
         },
       },
@@ -79,6 +89,7 @@ describe("Master Agent history sheet", () => {
       defaultOptions: { queries: { retry: false } },
     })
     sessionInputs.length = 0
+    sessionQuery.fail = false
     onOpenChange.mockReset()
     onSelect.mockReset()
     onNewSession.mockReset()
@@ -147,6 +158,57 @@ describe("Master Agent history sheet", () => {
       workspaceId: "ws-1",
       q: "zoom",
     })
+  })
+
+  test("clamps a pasted keyword to the schema limit and explains the empty result", async () => {
+    await renderSheet()
+
+    const input = document.body.querySelector(
+      'input[type="search"]',
+    ) as HTMLInputElement
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, "a".repeat(250))
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await wait(350)
+    await flush()
+
+    const sent = sessionInputs.at(-1) as { q?: string }
+    expect(sent.q).toBe("a".repeat(200))
+    expect(input.value).toHaveLength(200)
+    // Not a blank list: the empty page says why it is empty.
+    expect(document.body.textContent).toContain(
+      "No session matches that keyword.",
+    )
+  })
+
+  test("a failed search says so instead of leaving the list blank", async () => {
+    sessionQuery.fail = true
+    await renderSheet()
+
+    expect(document.body.textContent).toContain(
+      "Could not load your sessions. Please try again.",
+    )
+
+    const input = document.body.querySelector(
+      'input[type="search"]',
+    ) as HTMLInputElement
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, "zoom")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await wait(350)
+    await flush()
+
+    expect(document.body.textContent).toContain(
+      "Could not search your sessions. Please try again.",
+    )
   })
 
   test("choosing a session opens it and closes the sheet", async () => {

@@ -16,6 +16,10 @@ import { MasterAgentSessionList } from "./master-agent-session-list"
 
 const SEARCH_DEBOUNCE_MS = 250
 
+/** The public schema rejects a longer keyword; clamping here keeps the list
+ * from going blank on a long paste instead of explaining anything. */
+const MAX_QUERY_LENGTH = 200
+
 /**
  * The chat history, off the panel body: the popup stays a chat, and sessions
  * open here. Choosing one (or starting a new one) closes the sheet so the
@@ -71,7 +75,10 @@ export function MasterAgentHistorySheet({
             <Input
               aria-label={t("sessions.search")}
               className="ps-9"
-              onChange={(event) => setSearch(event.target.value)}
+              maxLength={MAX_QUERY_LENGTH}
+              onChange={(event) =>
+                setSearch(event.target.value.slice(0, MAX_QUERY_LENGTH))
+              }
               placeholder={t("sessions.searchPlaceholder")}
               type="search"
               value={search}

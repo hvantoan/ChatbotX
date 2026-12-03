@@ -55,6 +55,11 @@ export function MasterAgentSessionList({
             {q ? t("sessions.noMatch") : t("sessions.empty")}
           </p>
         ) : null}
+        {sessions.isError ? (
+          <p className="text-muted-foreground text-sm">
+            {q ? t("sessions.searchFailed") : t("sessions.loadFailed")}
+          </p>
+        ) : null}
         {items.map((session) => (
           <button
             className={cn(
