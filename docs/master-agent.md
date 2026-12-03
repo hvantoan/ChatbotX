@@ -73,6 +73,19 @@ Shift), so it sends with the Send button or Ctrl/Cmd+Enter. The rules live in
 composers, which also covers IME typing — a composing Enter, and Safari's
 `keyCode === 229` after the composition has already ended, never send.
 
+Known trade-off from that shared rule: the device is classified by its pointer
+(`(hover: none) and (pointer: coarse)`), so a tablet with an external keyboard
+is treated as touch and Enter always breaks the line. Sending there needs the
+button or Ctrl/Cmd+Enter. Telling a detached keyboard apart from a soft one is
+a change to the shared helper, so it belongs to the Inbox and webchat composers
+too, not to this feature.
+
+The history keyword is a case-insensitive substring match (`ILIKE`) that
+respects diacritics: `khoa hoc` does not find `khoá học`. Accent-insensitive
+search is a separate change — `CREATE EXTENSION unaccent` plus a functional
+`gin_trgm_ops` index on `unaccent(content)`, and normalising the keyword in the
+service — and has not been made.
+
 The old `/space/{workspaceId}/master-agent` page is gone (it redirects to the
 workspace home) and its sidebar entry was removed.
 
