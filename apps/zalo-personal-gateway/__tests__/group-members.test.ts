@@ -137,6 +137,29 @@ describe("ZaloSessionManager.listGroupMembers", () => {
     })
   })
 
+  test("resolves profiles keyed by Zalo's versioned member id", async () => {
+    manager = buildManager()
+    await manager.startAccount(startInput)
+    mocks.getGroupInfo.mockResolvedValue(groupInfo(["u-1"]))
+    mocks.getGroupMembersInfo.mockResolvedValue({
+      profiles: {
+        "u-1_0": {
+          id: "u-1",
+          displayName: "Display u-1",
+          zaloName: "Zalo u-1",
+          avatar: "http://a",
+        },
+      },
+      unchangeds_profile: [],
+    })
+
+    const members = await manager.listGroupMembers("uid-1", "g-1")
+
+    expect(members).toEqual([
+      { uid: "u-1", displayName: "Display u-1", zaloName: "Zalo u-1" },
+    ])
+  })
+
   test("falls back to the uid when Zalo returns no profile for a member", async () => {
     manager = buildManager()
     await manager.startAccount(startInput)

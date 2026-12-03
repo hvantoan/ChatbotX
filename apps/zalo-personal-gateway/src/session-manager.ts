@@ -674,8 +674,17 @@ export class ZaloSessionManager {
     for (let i = 0; i < uniqueIds.length; i += GROUP_INFO_CHUNK_SIZE) {
       const chunk = uniqueIds.slice(i, i + GROUP_INFO_CHUNK_SIZE)
       const res = await api.getGroupMembersInfo(chunk)
+      // zca-js sends each id as `<uid>_0`, so Zalo may key the profile map by
+      // that versioned id. Normalize both shapes; a wrong guess here would
+      // silently turn every name into a bare uid.
+      const profilesByUid = new Map(
+        Object.entries(res.profiles ?? {}).map(([key, profile]) => [
+          key.endsWith("_0") ? key.slice(0, -2) : key,
+          profile,
+        ]),
+      )
       for (const uid of chunk) {
-        const profile = res.profiles?.[uid]
+        const profile = profilesByUid.get(uid)
         // A member Zalo returns no profile for keeps the uid, so the list stays
         // complete instead of silently losing that person.
         const displayName =
