@@ -691,8 +691,15 @@ class MasterAgentService {
    * no OFFSET scan is needed.
    *
    * `q` narrows the list to sessions with at least one message matching it.
-   * The match is a group-level filter, so a session keeps its true newest
-   * activity (and preview) rather than being re-timed to the matching message.
+   * The match is a session-level filter applied after grouping, so a session
+   * keeps its true newest activity (and preview) rather than being re-timed to
+   * the matching message.
+   *
+   * The keyword reads the session the way `getSession` shows it: every message
+   * of a session the caller can see, not just the caller's own turns. A
+   * superAdmin who continued a member's session wrote rows under their own id,
+   * and the session's owner still reads them — hiding those from the owner's
+   * search would mean two visibility rules for one conversation.
    */
   async listSessions(input: {
     workspaceId: string
@@ -724,6 +731,18 @@ class MasterAgentService {
       conditions.push(owner)
     }
 
+    // Correlated on the grouped session id, so the keyword can look past the
+    // caller's own messages without widening which sessions are candidates:
+    // `conditions` above already narrowed those.
+    const sessionHasKeyword = search
+      ? sql`exists (
+          select 1 from ${masterAgentMessageModel} as keyword_message
+          where keyword_message."workspaceId" = ${input.workspaceId}
+            and keyword_message."sessionId" = ${masterAgentMessageModel.sessionId}
+            and keyword_message."content" ilike ${likeContains(search)}
+        )`
+      : undefined
+
     const rows = await db
       .select({
         sessionId: masterAgentMessageModel.sessionId,
@@ -738,9 +757,7 @@ class MasterAgentService {
           cursor
             ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
             : undefined,
-          search
-            ? sql`bool_or(${masterAgentMessageModel.content} ILIKE ${likeContains(search)})`
-            : undefined,
+          sessionHasKeyword,
         ),
       )
       .orderBy(desc(lastMessageAt), desc(masterAgentMessageModel.sessionId))

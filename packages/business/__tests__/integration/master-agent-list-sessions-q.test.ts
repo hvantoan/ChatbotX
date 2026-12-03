@@ -173,6 +173,47 @@ describe.skipIf(!realDatabaseUrl())("listSessions keyword search", () => {
     ).toEqual(["s-reply"])
   })
 
+  test("a member's session is searchable by the superAdmin's own turn", async () => {
+    const { workspaceId, ownerId } = await newWorkspace()
+    const otherMemberId = await newUser()
+    const superAdminId = await newUser()
+    const base = new Date("2026-12-03T09:00:00.000Z")
+
+    await addMessage({
+      workspaceId,
+      sessionId: "s-supervised",
+      createdById: ownerId,
+      content: "book the room",
+      createdAt: base,
+    })
+    // The superAdmin continued the member's session, so this row is theirs.
+    await addMessage({
+      workspaceId,
+      sessionId: "s-supervised",
+      createdById: superAdminId,
+      content: "Booked the webinar room",
+      createdAt: new Date(base.getTime() + 500),
+    })
+
+    // The owner reads this message via getSession, so the keyword must match it.
+    expect(
+      await sessionIds({ workspaceId, memberId: ownerId, q: "webinar" }),
+    ).toEqual(["s-supervised"])
+    // A member who never took part in the session still cannot see it.
+    expect(
+      await sessionIds({ workspaceId, memberId: otherMemberId, q: "webinar" }),
+    ).toEqual([])
+    // A superAdmin sees every session in the workspace.
+    expect(
+      await sessionIds({
+        workspaceId,
+        memberId: superAdminId,
+        viewerIsSuperAdmin: true,
+        q: "webinar",
+      }),
+    ).toEqual(["s-supervised"])
+  })
+
   test("keyset paging stays consistent under a keyword", async () => {
     const { workspaceId, ownerId } = await newWorkspace()
     const base = new Date("2026-12-03T09:00:00.000Z")
