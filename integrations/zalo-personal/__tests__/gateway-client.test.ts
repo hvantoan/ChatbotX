@@ -5,8 +5,11 @@ vi.mock("../src/lib/logger", () => ({
   logger: { error: (input: unknown, msg: string) => logError(input, msg) },
 }))
 
-const { startZaloPersonalGatewaySession, ZaloPersonalAPIException } =
-  await import("../src")
+const {
+  startZaloPersonalGatewaySession,
+  ZaloPersonalAPIException,
+  gatewayClient,
+} = await import("../src")
 
 // The gateway URL and token come from process.env, so each case stubs the
 // environment rather than the module. The webhook origin is passed by the
@@ -17,6 +20,8 @@ const origin = "http://broker.test:3123"
 const RECONNECT_HINT = /disconnect and reconnect/i
 const UPSTREAM_STATUS = /Zalo Personal Gateway error \(500\)/
 const UNREACHABLE_GATEWAY = /Gateway is unreachable/i
+const GROUP_NOT_FOUND_STATUS = /Zalo Personal Gateway error \(404\)/
+const GATEWAY_GROUP_NOT_FOUND_BODY = /was not found/i
 const UPSTREAM_BODY = /boom/
 const INTERNAL_DETAIL = /gateway\.test|pnpm dev/
 
@@ -91,6 +96,76 @@ describe("startZaloPersonalGatewaySession", () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(JSON.parse(init.body as string)).not.toHaveProperty("proxyUrl")
+  })
+})
+
+describe("gatewayClient.getGroupMembers", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs()
+    vi.stubEnv("ZALO_PERSONAL_GATEWAY_URL", "http://gateway.test:3220")
+    vi.stubEnv("ZALO_PERSONAL_GATEWAY_TOKEN", "t".repeat(32))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  test("GETs the group's members with the account token", async () => {
+    const fetchMock = stubFetch({
+      json: {
+        members: [
+          { uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" },
+        ],
+      },
+    })
+
+    const result = await gatewayClient.getGroupMembers("uid-1", "g-1/a b")
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(
+      "http://gateway.test:3220/accounts/uid-1/groups/g-1%2Fa%20b/members",
+    )
+    expect(init.method).toBe("GET")
+    expect(init.body).toBeUndefined()
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      `Bearer ${"t".repeat(32)}`,
+    )
+    expect(result).toEqual({
+      members: [{ uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" }],
+    })
+  })
+
+  test("rejects a body that does not match the member shape", async () => {
+    stubFetch({ json: { members: [{ uid: "u-1" }] } })
+
+    const error = await gatewayClient
+      .getGroupMembers("uid-1", "g-1")
+      .catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(ZaloPersonalAPIException)
+  })
+
+  test("surfaces a missing group as a gateway error without leaking the body", async () => {
+    stubFetch({
+      ok: false,
+      status: 404,
+      text: '{"error":"Zalo group g-404 was not found for uid-1","code":"group_not_found"}',
+    })
+
+    const error = await gatewayClient
+      .getGroupMembers("uid-1", "g-404")
+      .catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(ZaloPersonalAPIException)
+    expect((error as ZaloPersonalAPIException).httpStatusCode).toBe(404)
+    expect((error as ZaloPersonalAPIException).message).toMatch(
+      GROUP_NOT_FOUND_STATUS,
+    )
+    expect((error as ZaloPersonalAPIException).message).not.toMatch(
+      GATEWAY_GROUP_NOT_FOUND_BODY,
+    )
   })
 })
 

@@ -4,6 +4,7 @@ import { z } from "zod"
 import { logger } from "./logger"
 import type { QrSessionManager } from "./qr-manager"
 import {
+  GroupNotFoundError,
   SessionNotConnectedError,
   type ZaloSessionManager,
 } from "./session-manager"
@@ -12,6 +13,8 @@ const ACCOUNT_STATUS_PATH_RE = /^\/accounts\/([^/]+)\/status$/
 const ACCOUNT_SYNC_PATH_RE = /^\/accounts\/([^/]+)\/sync$/
 const ACCOUNT_FRIENDS_PATH_RE = /^\/accounts\/([^/]+)\/friends$/
 const ACCOUNT_GROUPS_PATH_RE = /^\/accounts\/([^/]+)\/groups$/
+const ACCOUNT_GROUP_MEMBERS_PATH_RE =
+  /^\/accounts\/([^/]+)\/groups\/([^/]+)\/members$/
 
 const startQrSchema = z.object({
   proxyUrl: z.string().url().optional(),
@@ -122,6 +125,7 @@ export type GatewayServerDeps = {
     | "syncHistory"
     | "listFriends"
     | "listGroups"
+    | "listGroupMembers"
     | "verifyCredentials"
     | "sendMessage"
   >
@@ -234,6 +238,18 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
         return
       }
 
+      const groupMembersMatch = ACCOUNT_GROUP_MEMBERS_PATH_RE.exec(pathname)
+      if (req.method === "GET" && groupMembersMatch) {
+        const zaloUid = decodeURIComponent(groupMembersMatch[1])
+        const groupId = decodeURIComponent(groupMembersMatch[2])
+        const members = await deps.sessionManager.listGroupMembers(
+          zaloUid,
+          groupId,
+        )
+        sendJson(res, 200, { members })
+        return
+      }
+
       if (req.method === "POST" && pathname === "/messages/send") {
         const body = sendMessageSchema.parse(await readJsonBody(req))
         const result = await deps.sessionManager.sendMessage(body)
@@ -254,6 +270,13 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
         sendJson(res, 409, {
           error: err.message,
           code: "session_not_connected",
+        })
+        return
+      }
+      if (err instanceof GroupNotFoundError) {
+        sendJson(res, 404, {
+          error: err.message,
+          code: "group_not_found",
         })
         return
       }
