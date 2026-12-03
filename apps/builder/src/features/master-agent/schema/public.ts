@@ -51,6 +51,15 @@ export const sendMasterAgentMessageRequest = z.object({
 })
 
 export const listMasterAgentSessionsRequest = z.object({
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      "Case-insensitive keyword; only sessions with a matching message are listed. Omit to list every session.",
+    ),
   cursor: z
     .string()
     .trim()

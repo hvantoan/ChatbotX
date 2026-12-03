@@ -122,7 +122,7 @@ export const masterAgentPublicRouter = {
       path: "/v1/master-agent/sessions",
       summary: "List Master Agent sessions",
       description:
-        "The caller's own chat sessions, newest activity first, one page at a time. A session is visible only to the principal that started it: a member sees their own sessions, a workspace token the sessions it started, and a superAdmin every session in the workspace. Use `nextCursor` for the next page, then `masterAgent.getSession` for a session's messages.",
+        "The caller's own chat sessions, newest activity first, one page at a time. A session is visible only to the principal that started it: a member sees their own sessions, a workspace token the sessions it started, and a superAdmin every session in the workspace. Narrow with the `q` keyword, which matches session messages (the session keeps its true newest activity and preview). Use `nextCursor` for the next page, then `masterAgent.getSession` for a session's messages.",
       tags: ["Master Agent"],
       spec: mcpSpec({ visibility: "default" }),
     })
@@ -138,6 +138,7 @@ export const masterAgentPublicRouter = {
         viewerIsSuperAdmin: context.member?.permissions.superAdmin === true,
         cursor: input.cursor ?? null,
         limit: input.limit,
+        q: input.q ?? null,
       })
     }),
 

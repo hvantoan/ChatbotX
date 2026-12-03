@@ -93,6 +93,7 @@ export const masterAgentPrivateAPIs = {
           context.workspaceMember.permissions.superAdmin === true,
         cursor: input.cursor ?? null,
         limit: input.limit,
+        q: input.q ?? null,
       })
     }),
 

@@ -30,6 +30,7 @@ import type {
   MasterAgentConfigModel,
   MasterAgentPendingActionModel,
 } from "@inboxos.io/database/types"
+import { likeContains } from "@inboxos.io/database/utils"
 import { createId } from "@inboxos.io/utils"
 import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
 import { resolveModelList } from "../ai-defaults/resolve-models"
@@ -688,6 +689,10 @@ class MasterAgentService {
    * Keyset pagination on `(lastMessageAt, sessionId)`: a session that gets a
    * new message between two pages moves to the top instead of duplicating, and
    * no OFFSET scan is needed.
+   *
+   * `q` narrows the list to sessions with at least one message matching it.
+   * The match is a group-level filter, so a session keeps its true newest
+   * activity (and preview) rather than being re-timed to the matching message.
    */
   async listSessions(input: {
     workspaceId: string
@@ -696,12 +701,14 @@ class MasterAgentService {
     viewerIsSuperAdmin?: boolean
     cursor?: string | null
     limit?: number
+    q?: string | null
   }): Promise<MasterAgentSessionList> {
     const limit = Math.min(
       Math.max(input.limit ?? SESSION_LIST_DEFAULT_LIMIT, 1),
       SESSION_LIST_MAX_LIMIT,
     )
     const cursor = decodeSessionCursor(input.cursor ?? null)
+    const search = input.q?.trim() ?? ""
     // Truncated to milliseconds: the column keeps microseconds but the cursor
     // round-trips through a JS Date, and a sub-millisecond remainder would
     // drop sessions from both sides of the keyset comparison.
@@ -727,9 +734,14 @@ class MasterAgentService {
       .groupBy(masterAgentMessageModel.sessionId)
       // One builder shape for both cases: no cursor means "no bound".
       .having(
-        cursor
-          ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
-          : sql`true`,
+        and(
+          cursor
+            ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
+            : undefined,
+          search
+            ? sql`bool_or(${masterAgentMessageModel.content} ILIKE ${likeContains(search)})`
+            : undefined,
+        ),
       )
       .orderBy(desc(lastMessageAt), desc(masterAgentMessageModel.sessionId))
       .limit(limit + 1)
