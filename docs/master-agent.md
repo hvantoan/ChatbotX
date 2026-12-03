@@ -66,9 +66,12 @@ and never from a background tab). The panel is a lazy `next/dynamic` chunk; only
 the round button ships in the initial bundle.
 
 The composer starts two lines tall, grows with the draft up to five lines and
-scrolls beyond that. Enter sends, Shift+Enter inserts a newline, and an Enter
-that commits an IME composition never sends — the same
-`event.nativeEvent.isComposing` guard the pipelines' stage input uses.
+scrolls beyond that. Enter sends and Shift+Enter inserts a newline on a
+hardware keyboard; a touch keyboard keeps Enter for the newline (most have no
+Shift), so it sends with the Send button or Ctrl/Cmd+Enter. The rules live in
+`lib/keyboard/should-send-on-enter`, shared with the Inbox and webchat
+composers, which also covers IME typing — a composing Enter, and Safari's
+`keyCode === 229` after the composition has already ended, never send.
 
 The old `/space/{workspaceId}/master-agent` page is gone (it redirects to the
 workspace home) and its sidebar entry was removed.

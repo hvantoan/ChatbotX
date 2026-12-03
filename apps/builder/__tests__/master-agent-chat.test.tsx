@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import messages from "../messages/en.json"
 import { MasterAgentChat } from "../src/features/master-agent/components/master-agent-chat"
 
-const { sendMessage } = vi.hoisted(() => ({ sendMessage: vi.fn() }))
+const { sendMessage, touch } = vi.hoisted(() => ({
+  sendMessage: vi.fn(),
+  touch: { current: false },
+}))
+
+vi.mock("@inboxos.io/ui/hooks/use-touch-device", () => ({
+  useIsTouchDevice: () => touch.current,
+}))
 
 const sessionView = {
   sessionId: "session-1",
@@ -94,6 +101,7 @@ describe("MasterAgentChat", () => {
     queryClient.clear()
     container.remove()
     sendMessage.mockReset()
+    touch.current = false
   })
 
   const setTextareaValue = (
@@ -119,9 +127,11 @@ describe("MasterAgentChat", () => {
   const pressEnter = ({
     shiftKey = false,
     isComposing = false,
+    keyCode = 13,
   }: {
     shiftKey?: boolean
     isComposing?: boolean
+    keyCode?: number
   } = {}) => {
     const textarea = container.querySelector("textarea")
     const event = new KeyboardEvent("keydown", {
@@ -130,6 +140,7 @@ describe("MasterAgentChat", () => {
       bubbles: true,
       cancelable: true,
     })
+    Object.defineProperty(event, "keyCode", { value: keyCode })
     if (isComposing) {
       Object.defineProperty(event, "isComposing", { value: true })
     }
@@ -269,6 +280,41 @@ describe("MasterAgentChat", () => {
     expect(sendMessage).not.toHaveBeenCalled()
     expect(event.defaultPrevented).toBe(false)
     expect(container.querySelector("textarea")?.value).toBe(draft)
+  })
+
+  test("Safari's IME Enter (keyCode 229) does not send after the composition ends", async () => {
+    await render()
+
+    const draft = "nh\u1eadp l\u1ec7nh"
+    setTextareaValue(draft)
+    const event = pressEnter({ keyCode: 229 })
+    await settle()
+
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(container.querySelector("textarea")?.value).toBe(draft)
+  })
+
+  test("a touch keyboard keeps Enter for the newline and still sends by button", async () => {
+    touch.current = true
+    await render()
+
+    setTextareaValue("first line")
+    const event = pressEnter()
+    await settle()
+
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(container.querySelector("textarea")?.value).toBe("first line")
+
+    act(() => {
+      findSendButton()?.click()
+    })
+    await settle()
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "first line" }),
+    )
   })
 
   test("Enter on an empty composer does not send", async () => {
