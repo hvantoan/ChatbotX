@@ -21,11 +21,13 @@ import {
   MessageScrollerViewport,
 } from "@inboxos.io/ui/components/ui/message-scroller"
 import { Spinner } from "@inboxos.io/ui/components/ui/spinner"
+import { useIsTouchDevice } from "@inboxos.io/ui/hooks/use-touch-device"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SendIcon, SparklesIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { type ReactNode, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useState } from "react"
 import { toast } from "sonner"
+import { shouldSendOnEnter } from "@/lib/keyboard/should-send-on-enter"
 import { orpc } from "@/lib/orpc/query"
 import type { MasterAgentPageContext } from "../lib/page-context"
 import { MasterAgentPendingActionCard } from "./master-agent-pending-action-card"
@@ -52,6 +54,7 @@ export function MasterAgentChat({
 }) {
   const t = useTranslations("masterAgent")
   const queryClient = useQueryClient()
+  const isTouchDevice = useIsTouchDevice()
   const [message, setMessage] = useState("")
   const [ownSessionId, setOwnSessionId] = useState<string | null>(null)
   const sessionId =
@@ -132,6 +135,19 @@ export function MasterAgentChat({
       sessionId: sessionId ?? undefined,
       context: context ?? undefined,
     })
+  }
+
+  // Enter sends on a hardware keyboard, Shift+Enter inserts a newline. A touch
+  // keyboard keeps Enter for the newline (most have no Shift key), so sending
+  // there is the Send button, or Ctrl/Cmd+Enter. `shouldSendOnEnter` owns the
+  // IME rules, including Safari's keyCode 229 where the composition has already
+  // ended but the keypress is still the IME's.
+  const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!shouldSendOnEnter(event, isTouchDevice)) {
+      return
+    }
+    event.preventDefault()
+    submit()
   }
 
   return (
@@ -218,11 +234,12 @@ export function MasterAgentChat({
       <div className="shrink-0 border-t p-3">
         <InputGroup>
           <InputGroupTextarea
-            className="field-sizing-fixed max-h-40 overflow-y-auto"
+            className="max-h-[7.25rem] min-h-[3.5rem]! overflow-y-auto leading-5"
             disabled={working}
             onChange={(event) => setMessage(event.target.value)}
+            onKeyDown={onComposerKeyDown}
             placeholder={t("placeholder")}
-            rows={3}
+            rows={2}
             value={message}
           />
           <InputGroupAddon align="block-end" className="justify-end">

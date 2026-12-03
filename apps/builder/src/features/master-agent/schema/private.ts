@@ -14,6 +14,7 @@ export const sendMasterAgentMessagePrivateRequest = workspaceScoped.extend({
 })
 
 export const listMasterAgentSessionsPrivateRequest = workspaceScoped.extend({
+  q: z.string().trim().min(1).max(200).optional(),
   cursor: z.string().trim().min(1).optional(),
   limit: z.number().int().min(1).max(50).optional(),
 })

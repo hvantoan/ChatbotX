@@ -526,7 +526,43 @@ describe("session list and pending count", () => {
       viewerIsSuperAdmin: false,
       cursor: null,
       limit: 10,
+      q: null,
     })
+  })
+
+  test("a keyword and its keyset cursor reach the service together", async () => {
+    await invoke(masterAgentPublicRouter.listSessions, {
+      q: "zoom summary",
+      cursor: "cursor-2",
+      limit: 5,
+    })
+
+    expect(listSessions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        tokenId: "token-1",
+        q: "zoom summary",
+        cursor: "cursor-2",
+        limit: 5,
+      }),
+    )
+  })
+
+  test("an OAuth admin's keyword search stays inside the workspace", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(
+      authResult(null, "oauth:client-1:user-9"),
+    )
+
+    await invoke(masterAgentPublicRouter.listSessions, { q: "launch" })
+
+    expect(listSessions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        memberId: "user-9",
+        tokenId: null,
+        q: "launch",
+      }),
+    )
   })
 
   test("the pending count is the caller's own", async () => {

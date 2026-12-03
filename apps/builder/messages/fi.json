@@ -12291,6 +12291,13 @@
       "scrollToEnd": "Siirry uusimpaan viestiin"
     },
     "sessions": {
+      "description": "Your earlier conversations with the Master Agent.",
+      "open": "Chat history",
+      "search": "Search sessions",
+      "searchPlaceholder": "Search messages",
+      "noMatch": "No session matches that keyword.",
+      "loadFailed": "Could not load your sessions. Please try again.",
+      "searchFailed": "Could not search your sessions. Please try again.",
       "title": "Sessions",
       "new": "New",
       "empty": "No sessions yet.",

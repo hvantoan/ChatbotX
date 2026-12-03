@@ -30,6 +30,7 @@ import type {
   MasterAgentConfigModel,
   MasterAgentPendingActionModel,
 } from "@inboxos.io/database/types"
+import { likeContains } from "@inboxos.io/database/utils"
 import { createId } from "@inboxos.io/utils"
 import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
 import { resolveModelList } from "../ai-defaults/resolve-models"
@@ -688,6 +689,18 @@ class MasterAgentService {
    * Keyset pagination on `(lastMessageAt, sessionId)`: a session that gets a
    * new message between two pages moves to the top instead of duplicating, and
    * no OFFSET scan is needed.
+   *
+   * `q` narrows the list to sessions with at least one message matching it.
+   * The match is a session-level filter applied after grouping, so a session
+   * keeps its true newest activity (and preview) rather than being re-timed to
+   * the matching message.
+   *
+   * A session is ordered by, searched through and previewed from *all* of its
+   * messages, the way `getSession` shows it: the caller's own messages decide
+   * which sessions are on the list, never which messages count inside one. A
+   * superAdmin who continued a member's session wrote rows under their own id,
+   * and the session's owner reads them — hiding those from the owner's list
+   * would mean two visibility rules for one conversation.
    */
   async listSessions(input: {
     workspaceId: string
@@ -696,12 +709,14 @@ class MasterAgentService {
     viewerIsSuperAdmin?: boolean
     cursor?: string | null
     limit?: number
+    q?: string | null
   }): Promise<MasterAgentSessionList> {
     const limit = Math.min(
       Math.max(input.limit ?? SESSION_LIST_DEFAULT_LIMIT, 1),
       SESSION_LIST_MAX_LIMIT,
     )
     const cursor = decodeSessionCursor(input.cursor ?? null)
+    const search = input.q?.trim() ?? ""
     // Truncated to milliseconds: the column keeps microseconds but the cursor
     // round-trips through a JS Date, and a sub-millisecond remainder would
     // drop sessions from both sides of the keyset comparison.
@@ -717,19 +732,47 @@ class MasterAgentService {
       conditions.push(owner)
     }
 
+    // Which sessions the caller takes part in. The aggregate below then reads
+    // every message of those sessions, so ordering, preview and the keyword
+    // agree with `getSession` without widening the candidate set.
+    const visibleSessions = db
+      .select({ sessionId: masterAgentMessageModel.sessionId })
+      .from(masterAgentMessageModel)
+      .where(and(...conditions))
+      .groupBy(masterAgentMessageModel.sessionId)
+
+    // Correlated on the grouped session id, so the keyword looks past the
+    // caller's own messages inside a session the list already narrowed.
+    const sessionHasKeyword = search
+      ? sql`exists (
+          select 1 from ${masterAgentMessageModel} as keyword_message
+          where keyword_message."workspaceId" = ${input.workspaceId}
+            and keyword_message."sessionId" = ${masterAgentMessageModel.sessionId}
+            and keyword_message."content" ilike ${likeContains(search)}
+        )`
+      : undefined
+
     const rows = await db
       .select({
         sessionId: masterAgentMessageModel.sessionId,
         lastMessageAt,
       })
       .from(masterAgentMessageModel)
-      .where(and(...conditions))
+      .where(
+        and(
+          eq(masterAgentMessageModel.workspaceId, input.workspaceId),
+          inArray(masterAgentMessageModel.sessionId, visibleSessions),
+        ),
+      )
       .groupBy(masterAgentMessageModel.sessionId)
       // One builder shape for both cases: no cursor means "no bound".
       .having(
-        cursor
-          ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
-          : sql`true`,
+        and(
+          cursor
+            ? sql`(${lastMessageAt} < ${cursor.lastMessageAt} OR (${lastMessageAt} = ${cursor.lastMessageAt} AND ${masterAgentMessageModel.sessionId} < ${cursor.sessionId}))`
+            : undefined,
+          sessionHasKeyword,
+        ),
       )
       .orderBy(desc(lastMessageAt), desc(masterAgentMessageModel.sessionId))
       .limit(limit + 1)
