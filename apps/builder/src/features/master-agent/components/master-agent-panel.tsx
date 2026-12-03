@@ -79,7 +79,12 @@ export function MasterAgentPanel({
           </Button>
           <Button
             aria-label={t("panel.close")}
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              // The panel renders nothing while closed but keeps its state, so
+              // the sheet must not reopen with the popup.
+              setHistoryOpen(false)
+              setOpen(false)
+            }}
             size="icon"
             type="button"
             variant="ghost"

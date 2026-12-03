@@ -260,7 +260,7 @@ describe("Master Agent panel", () => {
     useMasterAgentPanelStore.setState({ open: false })
   })
 
-  test("the body is the chat, and history sits behind the header button", async () => {
+  const renderPanel = async () => {
     act(() => {
       root.render(
         <QueryClientProvider client={queryClient}>
@@ -280,6 +280,10 @@ describe("Master Agent panel", () => {
       )
     })
     await flush()
+  }
+
+  test("the body is the chat, and history sits behind the header button", async () => {
+    await renderPanel()
 
     expect(
       container.querySelector('[data-testid="master-agent-chat"]'),
@@ -290,5 +294,33 @@ describe("Master Agent panel", () => {
     // No session list in the body: nothing fetches sessions until the sheet opens.
     expect(sessionInputs).toHaveLength(0)
     expect(container.textContent).not.toContain("Plan the launch")
+  })
+
+  test("reopening the panel starts on the chat, not the history sheet", async () => {
+    await renderPanel()
+
+    act(() => {
+      ;(
+        container.querySelector(
+          'button[aria-label="Chat history"]',
+        ) as HTMLButtonElement | null
+      )?.click()
+    })
+    await flush()
+    expect(document.body.querySelector('input[type="search"]')).not.toBeNull()
+
+    act(() => {
+      ;(
+        container.querySelector(
+          'button[aria-label="Close"]',
+        ) as HTMLButtonElement | null
+      )?.click()
+    })
+    await flush()
+
+    useMasterAgentPanelStore.setState({ open: true })
+    await renderPanel()
+
+    expect(document.body.querySelector('input[type="search"]')).toBeNull()
   })
 })
