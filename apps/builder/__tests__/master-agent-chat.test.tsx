@@ -96,7 +96,27 @@ describe("MasterAgentChat", () => {
     sendMessage.mockReset()
   })
 
-  const render = async () => {
+  const setTextareaValue = (
+    value: string,
+  ): HTMLTextAreaElement | null | undefined => {
+    const textarea = container.querySelector("textarea")
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set
+    act(() => {
+      setValue?.call(textarea, value)
+      textarea?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    return textarea
+  }
+
+  const findSendButton = () =>
+    Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Send"),
+    )
+
+  const render = async (sessionId = "session-1") => {
     act(() => {
       root.render(
         <QueryClientProvider client={queryClient}>
@@ -105,7 +125,7 @@ describe("MasterAgentChat", () => {
             messages={messages}
             timeZone="UTC"
           >
-            <MasterAgentChat sessionId="session-1" workspaceId="ws-1" />
+            <MasterAgentChat sessionId={sessionId} workspaceId="ws-1" />
           </NextIntlClientProvider>
         </QueryClientProvider>,
       )
@@ -145,19 +165,9 @@ describe("MasterAgentChat", () => {
   test("sends the trimmed message and clears the input", async () => {
     await render()
 
-    const textarea = container.querySelector("textarea")
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )?.set
-    act(() => {
-      setValue?.call(textarea, "  audit the launch  ")
-      textarea?.dispatchEvent(new Event("input", { bubbles: true }))
-    })
+    setTextareaValue("  audit the launch  ")
 
-    const sendButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("Send"),
-    )
+    const sendButton = findSendButton()
     act(() => {
       sendButton?.click()
     })
@@ -175,5 +185,38 @@ describe("MasterAgentChat", () => {
       }),
     )
     expect(container.querySelector("textarea")?.value).toBe("")
+  })
+
+  test("keeps Send reachable for a long multi-line draft", async () => {
+    await render()
+
+    const draft = Array.from(
+      { length: 50 },
+      (_, index) => `line ${index}`,
+    ).join("\n")
+    setTextareaValue(draft)
+
+    const sendButton = findSendButton() as HTMLButtonElement | undefined
+    expect(sendButton).toBeDefined()
+    expect(sendButton?.disabled).toBe(false)
+    expect(container.querySelector("textarea")?.value).toBe(draft)
+  })
+
+  test("gives each session a fresh scroll container", async () => {
+    await render("session-1")
+    const firstScroller = container.querySelector(
+      '[data-slot="message-scroller"]',
+    )
+
+    await render("session-2")
+    const secondScroller = container.querySelector(
+      '[data-slot="message-scroller"]',
+    )
+
+    expect(firstScroller).not.toBeNull()
+    expect(secondScroller).not.toBeNull()
+    // A new key remounts the scroller, so session B starts at its own (latest)
+    // position instead of inheriting where session A was scrolled to.
+    expect(secondScroller).not.toBe(firstScroller)
   })
 })

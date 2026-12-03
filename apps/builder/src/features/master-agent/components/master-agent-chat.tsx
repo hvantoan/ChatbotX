@@ -136,7 +136,7 @@ export function MasterAgentChat({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <MessageScroller>
+      <MessageScroller key={sessionId ?? "new"}>
         <MessageScrollerViewport>
           {messages.length === 0 ? (
             <Empty className="border-0 p-6">
@@ -215,9 +215,10 @@ export function MasterAgentChat({
         <MessageScrollerButton label={t("panel.scrollToEnd")} />
       </MessageScroller>
 
-      <div className="border-t p-3">
+      <div className="shrink-0 border-t p-3">
         <InputGroup>
           <InputGroupTextarea
+            className="field-sizing-fixed max-h-40 overflow-y-auto"
             disabled={working}
             onChange={(event) => setMessage(event.target.value)}
             placeholder={t("placeholder")}
