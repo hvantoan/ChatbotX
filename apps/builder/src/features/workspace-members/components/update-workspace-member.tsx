@@ -12,7 +12,6 @@ import {
 } from "@inboxos.io/ui/components/ui/dialog"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { Label } from "@inboxos.io/ui/components/ui/label"
-import { ScrollArea } from "@inboxos.io/ui/components/ui/scroll-area"
 import { cn } from "@inboxos.io/ui/lib/utils"
 import { useHookFormAction } from "@next-safe-action/adapter-react-hook-form/hooks"
 import { Loader2Icon } from "lucide-react"
@@ -53,7 +52,13 @@ export function UpdateWorkspaceMemberDialog({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent>
+      {/*
+        Same shell as the invite dialog: capped at the viewport (minus the
+        1rem gutter each side) and laid out as a flex column. The form owns the
+        only scroll region, so the Hủy/Xác nhận footer stays visible on a short
+        screen instead of sitting at a fixed 18.75rem offset.
+      */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {t("messages.editFeature", {
@@ -63,14 +68,11 @@ export function UpdateWorkspaceMemberDialog({
           <DialogDescription />
         </DialogHeader>
 
-        <ScrollArea className="h-75">
-          <UpdateWorkspaceMemberForm
-            cancelHandler={onCancel}
-            className="me-3"
-            submitHandler={onSuccess}
-            workspaceMember={workspaceMember}
-          />
-        </ScrollArea>
+        <UpdateWorkspaceMemberForm
+          cancelHandler={onCancel}
+          submitHandler={onSuccess}
+          workspaceMember={workspaceMember}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -154,121 +156,129 @@ export function UpdateWorkspaceMemberForm({
   return (
     <Form {...form}>
       <form
-        className={cn("flex flex-col gap-6", className)}
+        className={cn("flex min-h-0 flex-1 flex-col gap-6", className)}
         onSubmit={handleSubmitWithAction}
       >
-        <div className="flex flex-col gap-4">
-          <Label>{t("fields.permissions.label")}</Label>
+        {/*
+          `py-2` is not decoration: the Switch primitive draws an 8px
+          hit-area pseudo-element above and below itself, and an absolutely
+          positioned child still counts as scrollable overflow. Without the
+          padding the last switch produced a stray 7px scrollbar.
+        */}
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain py-2">
           <div className="flex flex-col gap-4">
-            <SwitchField
-              disabled={isCommunity()}
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.permissions.superAdmin")}
-              name="permissions.superAdmin"
-              required
-            />
-            {!isSuperAdmin && (
-              <>
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.analytics")}
-                  name="permissions.analytics"
-                  required
-                />
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.flows")}
-                  name="permissions.flows"
-                  required
-                />
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.contacts")}
-                  name="permissions.contacts"
-                  required
-                />
-                {!contactsEnabled && (
+            <Label>{t("fields.permissions.label")}</Label>
+            <div className="flex flex-col gap-4">
+              <SwitchField
+                disabled={isCommunity()}
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.permissions.superAdmin")}
+                name="permissions.superAdmin"
+                required
+              />
+              {!isSuperAdmin && (
+                <>
                   <SwitchField
                     formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                    label={t("fields.permissions.onlyAssignedContacts")}
-                    name="permissions.onlyAssignedContacts"
+                    label={t("fields.permissions.analytics")}
+                    name="permissions.analytics"
                     required
                   />
-                )}
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.emailAndPhone")}
-                  name="permissions.emailAndPhone"
-                  required
-                />
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.broadcast")}
-                  name="permissions.broadcast"
-                  required
-                />
-                <SwitchField
-                  formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-                  label={t("fields.permissions.ecommerce")}
-                  name="permissions.ecommerce"
-                  required
-                />
-              </>
-            )}
+                  <SwitchField
+                    formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                    label={t("fields.permissions.flows")}
+                    name="permissions.flows"
+                    required
+                  />
+                  <SwitchField
+                    formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                    label={t("fields.permissions.contacts")}
+                    name="permissions.contacts"
+                    required
+                  />
+                  {!contactsEnabled && (
+                    <SwitchField
+                      formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                      label={t("fields.permissions.onlyAssignedContacts")}
+                      name="permissions.onlyAssignedContacts"
+                      required
+                    />
+                  )}
+                  <SwitchField
+                    formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                    label={t("fields.permissions.emailAndPhone")}
+                    name="permissions.emailAndPhone"
+                    required
+                  />
+                  <SwitchField
+                    formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                    label={t("fields.permissions.broadcast")}
+                    name="permissions.broadcast"
+                    required
+                  />
+                  <SwitchField
+                    formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                    label={t("fields.permissions.ecommerce")}
+                    name="permissions.ecommerce"
+                    required
+                  />
+                </>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-col gap-4">
-          <Label>{t("fields.notificationType.label")}</Label>
           <div className="flex flex-col gap-4">
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationType.notifyAdmin")}
-              name="notificationTypes.notifyAdmin"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationType.newMessageToHuman")}
-              name="notificationTypes.newMessageToHuman"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationType.newOrder")}
-              name="notificationTypes.newOrder"
-              required
-            />
+            <Label>{t("fields.notificationType.label")}</Label>
+            <div className="flex flex-col gap-4">
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationType.notifyAdmin")}
+                name="notificationTypes.notifyAdmin"
+                required
+              />
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationType.newMessageToHuman")}
+                name="notificationTypes.newMessageToHuman"
+                required
+              />
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationType.newOrder")}
+                name="notificationTypes.newOrder"
+                required
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="flex flex-col gap-4">
-          <Label>{t("fields.notificationChannel.label")}</Label>
           <div className="flex flex-col gap-4">
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationChannel.messenger")}
-              name="notificationChannels.messenger"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationChannel.email")}
-              name="notificationChannels.email"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationChannel.telegram")}
-              name="notificationChannels.telegram"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
-              label={t("fields.notificationChannel.browser")}
-              name="notificationChannels.browser"
-              required
-            />
+            <Label>{t("fields.notificationChannel.label")}</Label>
+            <div className="flex flex-col gap-4">
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationChannel.messenger")}
+                name="notificationChannels.messenger"
+                required
+              />
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationChannel.email")}
+                name="notificationChannels.email"
+                required
+              />
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationChannel.telegram")}
+                name="notificationChannels.telegram"
+                required
+              />
+              <SwitchField
+                formItemClassName="flex flex-row-reverse items-center justify-end gap-2"
+                label={t("fields.notificationChannel.browser")}
+                name="notificationChannels.browser"
+                required
+              />
+            </div>
           </div>
         </div>
 

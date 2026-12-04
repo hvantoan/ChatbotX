@@ -96,7 +96,16 @@ export function InviteWorkspaceMemberDialog({
           }
         />
       )}
-      <DialogContent className={"max-h-screen max-w-xl overflow-y-scroll"}>
+      {/*
+        The dialog caps at the viewport (minus the 1rem gutter on each side)
+        and lays header, body and footer out as a flex column: the body owns
+        the only scroll region, so the footer buttons stay visible however many
+        switches are enabled, and short content (super admin on) renders with
+        no scrollbar at all. A grid `1fr` row here squeezed the body by a few
+        pixels and re-introduced a stray scrollbar. `overflow-hidden` keeps the
+        page behind from scrolling along with the list.
+      */}
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {t("actions.inviteFeature", {
@@ -106,7 +115,7 @@ export function InviteWorkspaceMemberDialog({
           <DialogDescription />
         </DialogHeader>
         {invitationUrl && (
-          <div className="break-word flex flex-col gap-2">
+          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain break-all">
             <p>{t("messages.copyInvitationUrlSuccess")}</p>
             <Link
               className="text-blue-500"
@@ -186,30 +195,41 @@ export function AddWorkspaceMemberForm({
 
   return (
     <Form {...form}>
-      <form className="flex-1 space-y-6" onSubmit={handleSubmitWithAction}>
-        <Label>{t("fields.permissions.label")}</Label>
-        <div className="flex flex-col gap-4">
-          <WorkspaceMemberPermissionFields form={form} />
-          <div className="flex items-center justify-end gap-2">
-            <Button
-              onClick={() => cancelHandler?.()}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("actions.cancel")}
-            </Button>
-            <Button
-              disabled={!form.formState.isValid || form.formState.isSubmitting}
-              size="sm"
-              type="submit"
-            >
-              {form.formState.isSubmitting && (
-                <Loader2Icon className="animate-spin" />
-              )}
-              {t("actions.confirm")}
-            </Button>
+      <form
+        className="flex min-h-0 flex-1 flex-col gap-6"
+        onSubmit={handleSubmitWithAction}
+      >
+        {/*
+          `py-2` is not decoration: the Switch primitive draws an 8px
+          hit-area pseudo-element above and below itself, and an absolutely
+          positioned child still counts as scrollable overflow. Without the
+          padding a single switch produced a stray 7px scrollbar.
+        */}
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain py-2">
+          <Label>{t("fields.permissions.label")}</Label>
+          <div className="flex flex-col gap-4">
+            <WorkspaceMemberPermissionFields form={form} />
           </div>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <Button
+            onClick={() => cancelHandler?.()}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            {t("actions.cancel")}
+          </Button>
+          <Button
+            disabled={!form.formState.isValid || form.formState.isSubmitting}
+            size="sm"
+            type="submit"
+          >
+            {form.formState.isSubmitting && (
+              <Loader2Icon className="animate-spin" />
+            )}
+            {t("actions.confirm")}
+          </Button>
         </div>
       </form>
     </Form>
