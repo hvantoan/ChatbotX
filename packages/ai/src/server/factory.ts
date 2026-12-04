@@ -1,3 +1,4 @@
+import { integrationOpenaiCompatibleService } from "@inboxos.io/business"
 import { resolveAiProviderAuth } from "@inboxos.io/business/connection/ai-provider-auth"
 import { db } from "@inboxos.io/database/client"
 import type {
@@ -121,13 +122,11 @@ export async function getOpenaiCompatibleAutoReplyIntegrationInDB(props: {
 export async function getOpenaiCompatibleEmbeddingIntegrationInDB(props: {
   workspaceId: string
 }) {
-  const row = await db.query.integrationOpenaiCompatibleModel.findFirst({
-    where: {
-      enabled: true,
-      workspaceId: props.workspaceId,
-    },
-    orderBy: (table, { asc }) => [asc(table.createdAt)],
-  })
+  // Same query the AI-file gate uses, so the two cannot disagree.
+  const row =
+    await integrationOpenaiCompatibleService.findEnabledEmbeddingIntegration(
+      props.workspaceId,
+    )
   return row ? await withDecryptedAuth(row, "openaiCompatible") : row
 }
 

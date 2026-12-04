@@ -60,6 +60,7 @@ import {
 } from "../errors"
 import { integrationGeminiService } from "../integration-gemini/service"
 import { integrationOpenAIService } from "../integration-openai/service"
+import { integrationOpenaiCompatibleService } from "../integration-openai-compatible/service"
 import { logger } from "../logger"
 import { assertPublicUrl } from "../net/ssrf-guard"
 import {
@@ -355,17 +356,23 @@ class AiFileService extends BaseService {
   }
 
   async assertEmbeddingProviderConfigured(workspaceId: string): Promise<void> {
-    const [hasOpenAI, hasGemini] = await Promise.all([
+    const [hasOpenAI, hasGemini, hasOpenaiCompatible] = await Promise.all([
       integrationOpenAIService.findByWorkspaceId(workspaceId),
       integrationGeminiService.findByWorkspaceId(workspaceId),
+      // Must stay the same row `resolveEmbeddingModel()` falls back to
+      // (packages/ai/src/server/factory.ts), or the gate rejects a workspace
+      // the worker can embed for.
+      integrationOpenaiCompatibleService.findEnabledEmbeddingIntegration(
+        workspaceId,
+      ),
     ])
-    if (!(hasOpenAI || hasGemini)) {
+    if (!(hasOpenAI || hasGemini || hasOpenaiCompatible)) {
       // Kept as its own "noEmbeddingProvider" code (rather than the generic
       // "businessError") so the private create action can catch it and
       // surface a translated message via next-intl — see
       // apps/builder/src/features/ai-files/actions/create-ai-file.action.ts.
       throw new InboxOSException(
-        "No embedding provider configured. AI file embeddings require OpenAI or Gemini integration. DeepSeek, Claude and Muse do not support embedding models.",
+        "No embedding provider configured. AI file embeddings require OpenAI, Gemini or an OpenAI-compatible integration whose embedding model returns 1536 dimensions. DeepSeek, Claude and Muse do not support embedding models.",
         "noEmbeddingProvider",
         400,
       )

@@ -63,9 +63,9 @@ const aiFileStageKey = (sourceId: string): string => `aiFiles:${sourceId}`
  * dispatched after commit (see `ai-file-dispatch`). On a rollback the install
  * service deletes every object `stage` recorded.
  *
- * Without an OpenAI or Gemini integration nothing could ever be embedded, so
- * the files are skipped (once, for the whole list) rather than installed as
- * rows stuck in `queued`.
+ * Without an OpenAI, Gemini or OpenAI-compatible integration nothing could
+ * ever be embedded, so the files are skipped (once, for the whole list)
+ * rather than installed as rows stuck in `queued`.
  */
 export const aiFilesAdapter: ResourceAdapter<TemplateAIFileEntry> = {
   category: "aiFiles",

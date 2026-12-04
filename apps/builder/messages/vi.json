@@ -273,7 +273,7 @@
         "tooManyChunks": "File tạo ra quá nhiều đoạn.",
         "fileUnreadable": "Không đọc được file. Với file CSV, hãy lưu dưới dạng CSV UTF-8 rồi thử lại.",
         "noExtractableContent": "Không trích xuất được nội dung. Hãy kiểm tra dòng tiêu đề của bảng tính, hoặc file có thể là bản scan/trống.",
-        "noEmbeddingProvider": "Chưa cấu hình nhà cung cấp embedding.",
+        "noEmbeddingProvider": "Chưa cấu hình nhà cung cấp embedding. Hãy kết nối OpenAI, Gemini hoặc tích hợp OpenAI-compatible có model embedding 1536 chiều.",
         "enqueueFailed": "File đã được lưu nhưng không xếp hàng xử lý được. Hãy bấm Reindex để thử lại.",
         "unknown": "Xử lý thất bại ngoài dự kiến."
       }
@@ -314,7 +314,7 @@
     },
     "description": "Cho phép Agents của bạn truy cập PDF, Docs và nhiều hơn nữa",
     "title": "Knowledge",
-    "noEmbeddingProvider": "Chưa cấu hình nhà cung cấp embedding. Tính năng AI File yêu cầu tích hợp OpenAI hoặc Gemini. DeepSeek, Claude và Muse không hỗ trợ mô hình embedding.",
+    "noEmbeddingProvider": "Chưa cấu hình nhà cung cấp embedding. Tính năng AI File yêu cầu OpenAI, Gemini hoặc tích hợp OpenAI-compatible có model embedding trả về 1536 chiều. DeepSeek, Claude và Muse không hỗ trợ mô hình embedding.",
     "testQuery": {
       "title": "Thử truy vấn",
       "description": "Chọn file, đặt câu hỏi và xem chunk nào trả lời. Chỉ mô phỏng khâu tìm kiếm, không tạo câu trả lời của AI.",
@@ -4906,7 +4906,7 @@
     },
     "connect": {
       "description": "Trả lời người dùng một cách tự nhiên với AI được hỗ trợ bởi dữ liệu kinh doanh của bạn.",
-      "embeddingHint": "Muse không có model embedding. Knowledge Base và AI file vẫn cần kết nối OpenAI hoặc Gemini.",
+      "embeddingHint": "Muse không có model embedding. Knowledge Base và AI file vẫn cần kết nối OpenAI, Gemini hoặc tích hợp OpenAI-compatible.",
       "label": "Muse"
     },
     "title": "Muse"
@@ -7735,7 +7735,7 @@
       "integration": "Một mục được tham chiếu không có trong workspace này nên liên kết đã bị bỏ.",
       "localModifiedOverwritten": "Một mục đã sửa tại chỗ bị ghi đè. Bản sao lưu đã được lưu và có thể khôi phục.",
       "name": "Không tìm được tên trống cho mục này nên đã bỏ qua.",
-      "noEmbeddingProvider": "Workspace này chưa cấu hình nhà cung cấp embedding nên các tệp kiến thức đã bị bỏ qua. Hãy kết nối OpenAI hoặc Gemini rồi cài lại.",
+      "noEmbeddingProvider": "Workspace này chưa cấu hình nhà cung cấp embedding nên các tệp kiến thức đã bị bỏ qua. Hãy kết nối OpenAI, Gemini hoặc tích hợp OpenAI-compatible rồi cài lại.",
       "notUpdatable": "Loại mục này chưa được cập nhật tự động.",
       "pipeline": "Dùng pipeline không còn tồn tại.",
       "pipelineField": "Dùng trường pipeline không còn tồn tại.",

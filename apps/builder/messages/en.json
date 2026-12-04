@@ -273,7 +273,7 @@
         "tooManyChunks": "The file produced too many chunks.",
         "fileUnreadable": "The file could not be read. For CSV files, save as CSV UTF-8 and try again.",
         "noExtractableContent": "No content could be extracted. Check the spreadsheet header row, or the file may be a scan or empty.",
-        "noEmbeddingProvider": "No embedding provider is configured.",
+        "noEmbeddingProvider": "No embedding provider is configured. Connect OpenAI, Gemini or an OpenAI-compatible integration with a 1536-dimension embedding model.",
         "enqueueFailed": "The file was saved but processing could not be queued. Reindex it to try again.",
         "unknown": "Processing failed unexpectedly."
       }
@@ -314,7 +314,7 @@
     },
     "description": "Give Your Agents Access to PDFs, Docs, and More",
     "title": "Knowledge",
-    "noEmbeddingProvider": "No embedding provider configured. AI file embeddings require OpenAI or Gemini integration. DeepSeek, Claude and Muse do not support embedding models.",
+    "noEmbeddingProvider": "No embedding provider configured. AI file embeddings require OpenAI, Gemini or an OpenAI-compatible integration whose embedding model returns 1536 dimensions. DeepSeek, Claude and Muse do not support embedding models.",
     "testQuery": {
       "title": "Test query",
       "description": "Pick files, ask a question and see which chunk answers it. Only the retrieval step is simulated; no AI answer is generated.",
@@ -5546,7 +5546,7 @@
     },
     "connect": {
       "description": "Respond to users naturally with AI powered by your business data.",
-      "embeddingHint": "Muse does not provide embedding models. Knowledge Base and AI files still need an OpenAI or Gemini integration.",
+      "embeddingHint": "Muse does not provide embedding models. Knowledge Base and AI files still need an OpenAI, Gemini or OpenAI-compatible integration.",
       "label": "Muse"
     },
     "title": "Muse"
@@ -8379,7 +8379,7 @@
       "integration": "A referenced item was not found in this workspace, so the link was dropped.",
       "localModifiedOverwritten": "A locally edited item was overwritten. A backup was saved and can be restored.",
       "name": "No free name was found for this item, so it was skipped.",
-      "noEmbeddingProvider": "No embedding provider is configured in this workspace, so knowledge files were skipped. Connect OpenAI or Gemini, then reinstall.",
+      "noEmbeddingProvider": "No embedding provider is configured in this workspace, so knowledge files were skipped. Connect OpenAI, Gemini or an OpenAI-compatible integration, then reinstall.",
       "notUpdatable": "This kind of item is not updated automatically yet.",
       "pipeline": "Uses a pipeline that no longer exists.",
       "pipelineField": "Uses a pipeline field that no longer exists.",
