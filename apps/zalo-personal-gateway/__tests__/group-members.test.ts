@@ -202,6 +202,38 @@ describe("ZaloSessionManager.listGroupMembers", () => {
     expect(members.map((m) => m.uid)).toEqual(["u-1", "u-2"])
   })
 
+  test("builds the roster from memVerList when the other id sources are empty", async () => {
+    manager = buildManager()
+    await manager.startAccount(startInput)
+    mocks.getGroupInfo.mockResolvedValue(
+      groupInfo([], { currentMems: [], memVerList: ["u-1_0", "u-2_3"] }),
+    )
+    mocks.getGroupMembersInfo.mockResolvedValue(profiles(["u-1", "u-2"]))
+
+    const members = await manager.listGroupMembers("uid-1", "g-1")
+
+    expect(mocks.getGroupMembersInfo).toHaveBeenCalledWith(["u-1", "u-2"])
+    expect(members.map((m) => m.uid)).toEqual(["u-1", "u-2"])
+  })
+
+  test("keeps the inline names when Zalo omits a member's profile", async () => {
+    manager = buildManager()
+    await manager.startAccount(startInput)
+    mocks.getGroupInfo.mockResolvedValue(
+      groupInfo(["u-1", "u-2"], {
+        currentMems: [{ id: "u-2", dName: "Binh", zaloName: "Tran Van Binh" }],
+      }),
+    )
+    mocks.getGroupMembersInfo.mockResolvedValue(profiles(["u-1"]))
+
+    const members = await manager.listGroupMembers("uid-1", "g-1")
+
+    expect(members).toEqual([
+      { uid: "u-1", displayName: "Display u-1", zaloName: "Zalo u-1" },
+      { uid: "u-2", displayName: "Binh", zaloName: "Tran Van Binh" },
+    ])
+  })
+
   test("throws GroupNotFoundError when Zalo has no such group", async () => {
     manager = buildManager()
     await manager.startAccount(startInput)

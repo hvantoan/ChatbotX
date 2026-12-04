@@ -644,8 +644,9 @@ export class ZaloSessionManager {
    *
    * Zalo may truncate `memberIds` for very large groups and
    * `getGroupMembersInfo` takes no cursor, so there is no way to page past it.
-   * The ids carried inline in the group info are unioned in, which can add
-   * coverage but cannot recover a truncated tail either.
+   * Every id the group info carries is unioned in (`memberIds`, the versioned
+   * `memVerList` entries and the inline profiles), which can widen a truncated
+   * one but cannot recover a missing tail either.
    */
   async listGroupMembers(
     zaloUid: string,
@@ -662,13 +663,18 @@ export class ZaloSessionManager {
       throw new GroupNotFoundError(zaloUid, groupId)
     }
 
-    // Union both id sources: the inline profiles cost nothing and can only
-    // widen a server-truncated `memberIds`.
+    // Union every id source the group info carries. `memVerList` entries are
+    // `<uid>_<version>` (the same versioned shape zca-js sends), and inline
+    // profiles cost nothing; each source can only widen a truncated roster.
     const memberIds = [
       ...(group.memberIds ?? []),
+      ...(group.memVerList ?? []).map((entry) => entry.split("_")[0] ?? entry),
       ...(group.currentMems ?? []).map((m) => m.id),
     ]
     const uniqueIds = Array.from(new Set(memberIds.filter(Boolean)))
+    const inlineProfiles = new Map(
+      (group.currentMems ?? []).map((m) => [m.id, m]),
+    )
 
     const members: ZaloGroupMember[] = []
     for (let i = 0; i < uniqueIds.length; i += GROUP_INFO_CHUNK_SIZE) {
@@ -685,14 +691,23 @@ export class ZaloSessionManager {
       )
       for (const uid of chunk) {
         const profile = profilesByUid.get(uid)
-        // A member Zalo returns no profile for keeps the uid, so the list stays
-        // complete instead of silently losing that person.
+        // Zalo sometimes omits a profile even though the group info already
+        // carried the member's names, so prefer those over dropping to the uid
+        // (which would read as a different person to whoever matches names).
+        const inline = inlineProfiles.get(uid)
         const displayName =
-          profile?.displayName?.trim() || profile?.zaloName?.trim() || uid
+          profile?.displayName?.trim() ||
+          profile?.zaloName?.trim() ||
+          inline?.dName?.trim() ||
+          inline?.zaloName?.trim() ||
+          uid
         members.push({
           uid,
           displayName,
-          zaloName: profile?.zaloName?.trim() || displayName,
+          zaloName:
+            profile?.zaloName?.trim() ||
+            inline?.zaloName?.trim() ||
+            displayName,
         })
       }
     }
