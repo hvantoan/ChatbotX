@@ -35,6 +35,13 @@ x-storage-environment: &storage-environment
   S3_BUCKET: ${S3_BUCKET:?}
   S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?}
   S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?}
+  # Public base URL for stored objects, shared by builder and worker. Set it to
+  # `<public-s3-endpoint>/<bucket>` (e.g. https://rustfs.example.com/chatbotx)
+  # when S3/RustFS is exposed on its own domain and <APP_URL>/storage/* is not
+  # proxied. Leave empty when a reverse proxy already routes <APP_URL>/storage/*
+  # to the bucket: presigned PUTs hit S3 directly, but public GETs fall back to
+  # <APP_URL>/storage/... and 404 on production if neither is configured.
+  NEXT_PUBLIC_STORAGE_URL: ${NEXT_PUBLIC_STORAGE_URL:-}
 
 # Resend SMTP (used by @inboxos.io/mail in builder and worker)
 # SMTP_SERVER=smtps://resend:<RESEND_API_KEY>@smtp.resend.com:465
