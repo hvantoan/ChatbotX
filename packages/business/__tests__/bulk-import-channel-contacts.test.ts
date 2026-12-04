@@ -75,6 +75,7 @@ type NewContactStub = {
 const stubNewContactsResolution = (contacts: NewContactStub[]) => {
   mockResolveOrCreateContactLinks.mockResolvedValueOnce({
     importedContacts: contacts.length,
+    updatedContacts: 0,
     contactInboxIds: new Map(
       contacts.map((c) => [
         c.sourceId,
@@ -116,6 +117,7 @@ describe("bulkImportChannelContacts", () => {
     expect(result).toEqual({
       importedContacts: 0,
       skippedContacts: 0,
+      updatedContacts: 0,
       contactInboxIds: new Map(),
       newContactInboxIds: new Map(),
     })
@@ -207,9 +209,51 @@ describe("bulkImportChannelContacts", () => {
     })
   })
 
+  it("keeps the import insert-only unless refresh is requested", async () => {
+    stubNewContactsResolution([
+      {
+        sourceId: "src-1",
+        contactId: "id-1",
+        contactInboxId: "ci-1",
+        conversationId: "conv-1",
+      },
+    ])
+
+    await bulkImportChannelContacts({
+      inbox,
+      workspaceId,
+      contacts: [contact("src-1")],
+    })
+
+    const [call] = mockResolveOrCreateContactLinks.mock.calls[0]
+    expect(call).not.toHaveProperty("refreshExisting")
+  })
+
+  it("forwards the opt-in refresh and reports how many contacts it updated", async () => {
+    mockResolveOrCreateContactLinks.mockResolvedValueOnce({
+      importedContacts: 0,
+      updatedContacts: 3,
+      contactInboxIds: new Map(),
+      newContactCreatedEvents: [],
+    })
+
+    const refreshExisting = { firstName: true, avatar: true }
+    const result = await bulkImportChannelContacts({
+      inbox,
+      workspaceId,
+      contacts: [contact("src-1")],
+      refreshExisting,
+    })
+
+    const [call] = mockResolveOrCreateContactLinks.mock.calls[0]
+    expect(call.refreshExisting).toEqual(refreshExisting)
+    expect(result.updatedContacts).toBe(3)
+  })
+
   it("newContactInboxIds narrows contactInboxIds to only the newly-created sourceIds", async () => {
     mockResolveOrCreateContactLinks.mockResolvedValueOnce({
       importedContacts: 1,
+      updatedContacts: 0,
       contactInboxIds: new Map([
         [
           "src-new",

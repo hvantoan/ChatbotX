@@ -63,6 +63,7 @@ const callBulkImport = (callIndex: number) => {
     inbox: typeof inbox
     workspaceId: string
     contacts: Array<{ sourceId: string; firstName: string; avatar?: string }>
+    refreshExisting?: { firstName?: boolean; avatar?: boolean }
   }
 }
 
@@ -74,6 +75,7 @@ describe("integrationZaloPersonalService.importGroups", () => {
     mocks.bulkImportChannelContacts.mockResolvedValue({
       importedContacts: 2,
       skippedContacts: 0,
+      updatedContacts: 0,
       contactInboxIds: new Map(),
       newContactInboxIds: new Map(),
     })
@@ -89,10 +91,15 @@ describe("integrationZaloPersonalService.importGroups", () => {
       ],
     })
 
-    expect(result).toEqual({ total: 2, imported: 2 })
+    expect(result).toEqual({ total: 2, imported: 2, updated: 0 })
+    expect(callBulkImport(0).refreshExisting).toEqual({
+      firstName: true,
+      avatar: true,
+    })
     expect(callBulkImport(0)).toEqual({
       inbox,
       workspaceId: "ws-1",
+      refreshExisting: { firstName: true, avatar: true },
       contacts: [
         { sourceId: "group:g-1", firstName: "Team", avatar: "http://a" },
         { sourceId: "group:g-2", firstName: "Group g-2" },
@@ -119,6 +126,24 @@ describe("integrationZaloPersonalService.importGroups", () => {
     expect(mocks.bulkImportChannelContacts).toHaveBeenCalledTimes(2)
     expect(callBulkImport(0).contacts).toHaveLength(500)
     expect(callBulkImport(1).contacts).toHaveLength(1)
+  })
+
+  test("sums the refresh count reported by every batch", async () => {
+    mocks.bulkImportChannelContacts.mockResolvedValue({
+      importedContacts: 0,
+      skippedContacts: 0,
+      updatedContacts: 2,
+      contactInboxIds: new Map(),
+      newContactInboxIds: new Map(),
+    })
+
+    const result = await integrationZaloPersonalService.importGroups({
+      id: "int-1",
+      workspaceId: "ws-1",
+      groups: [{ sourceId: "group:g-1", name: "Team" }],
+    })
+
+    expect(result).toEqual({ total: 1, imported: 0, updated: 2 })
   })
 
   test("keeps the sourceIds stable across repeated syncs", async () => {
@@ -172,6 +197,7 @@ describe("integrationZaloPersonalService.importFriends", () => {
     mocks.bulkImportChannelContacts.mockResolvedValue({
       importedContacts: 1,
       skippedContacts: 0,
+      updatedContacts: 0,
       contactInboxIds: new Map(),
       newContactInboxIds: new Map(),
     })
@@ -199,5 +225,9 @@ describe("integrationZaloPersonalService.importFriends", () => {
         phoneNumber: "84900000001",
       },
     ])
+    expect(callBulkImport(0).refreshExisting).toEqual({
+      firstName: true,
+      avatar: true,
+    })
   })
 })

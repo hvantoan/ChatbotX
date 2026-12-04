@@ -3103,7 +3103,7 @@
       "saveSettings": "Save Settings",
       "status": "Gateway Status",
       "sync": "Đồng bộ liên hệ và hội thoại",
-      "syncSuccess": "Đã thêm {imported} liên hệ mới từ {total} bạn bè Zalo. Đã bắt đầu đồng bộ hội thoại",
+      "syncSuccess": "Đã thêm {imported} liên hệ mới, cập nhật {updated} liên hệ hiện có từ {total} bạn bè Zalo. Đã bắt đầu đồng bộ hội thoại",
       "zaloUid": "Zalo UID"
     }
   },

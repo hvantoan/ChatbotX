@@ -1446,7 +1446,7 @@
       "saveSettings": "Save Settings",
       "status": "Gateway Status",
       "sync": "Sync contacts and conversations",
-      "syncSuccess": "Added {imported} new contacts from {total} Zalo friends. Conversation sync started",
+      "syncSuccess": "Added {imported} new contacts and refreshed {updated} existing contacts from {total} Zalo friends. Conversation sync started",
       "zaloUid": "Zalo UID"
     },
     "telegram": {

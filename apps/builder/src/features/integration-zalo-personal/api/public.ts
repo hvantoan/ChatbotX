@@ -150,7 +150,7 @@ export const zaloPersonalChannelsPublicRouter = {
       path: "/v1/zalo-personal-channels/{id}/sync",
       summary: "Sync Zalo Personal contacts and conversations",
       description:
-        "Adds every friend of a connected personal Zalo account as a contact and every group as a contact + conversation (including friends and groups with no messages yet; existing contacts are kept), then starts a background group message history sync. Returns how many friends and groups were found and how many new contacts were created for each.",
+        "Adds every friend of a connected personal Zalo account as a contact and every group as a contact + conversation (including friends and groups with no messages yet), then starts a background group message history sync. Existing contacts have their name and avatar refreshed from Zalo, so a repeat Sync repairs stale group names. Returns how many friends and groups were found and how many contacts were created and refreshed for each.",
       tags: ["Channels"],
     })
     .input(zaloPersonalChannelIdRequest)
@@ -160,10 +160,12 @@ export const zaloPersonalChannelsPublicRouter = {
         friends: z.object({
           total: z.number().int().nonnegative(),
           imported: z.number().int().nonnegative(),
+          updated: z.number().int().nonnegative(),
         }),
         groups: z.object({
           total: z.number().int().nonnegative(),
           imported: z.number().int().nonnegative(),
+          updated: z.number().int().nonnegative(),
         }),
       }),
     )

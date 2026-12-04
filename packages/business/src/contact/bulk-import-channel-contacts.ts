@@ -2,6 +2,7 @@ import type { InboxModel } from "@inboxos.io/database/types"
 import { emit } from "@inboxos.io/event-bus"
 import { emitContactCreated } from "@inboxos.io/events"
 import type { IncomingContact } from "@inboxos.io/sdk"
+import type { ContactRefreshFields } from "../coexist-import/service"
 import { coexistImportService } from "../coexist-import/service"
 import { logger } from "../logger"
 import { workspaceUsageService } from "../workspace-usage/service"
@@ -15,6 +16,11 @@ export type ChannelContactImportLink = {
 export type BulkImportChannelContactsResult = {
   importedContacts: number
   skippedContacts: number
+  /**
+   * Existing contacts whose firstName/avatar were refreshed by this call.
+   * Always 0 unless the caller passed `refreshExisting`.
+   */
+  updatedContacts: number
   /** sourceId → resolved link (existing or newly inserted). */
   contactInboxIds: Map<string, ChannelContactImportLink>
   /**
@@ -55,15 +61,27 @@ export type BulkImportChannelContactsResult = {
 export const bulkImportChannelContacts = async (props: {
   /** Durable opt-in used only by Instagram coexist and contact-scan imports. */
   captureProfileSnapshot?: boolean
+  /**
+   * Opt-in refresh of already-resolved contacts (Zalo Personal Sync). Omitted
+   * by every other caller, whose imports stay insert-only.
+   */
+  refreshExisting?: ContactRefreshFields
   inbox: InboxModel
   workspaceId: string
   contacts: IncomingContact[]
 }): Promise<BulkImportChannelContactsResult> => {
-  const { inbox, workspaceId, contacts, captureProfileSnapshot = false } = props
+  const {
+    inbox,
+    workspaceId,
+    contacts,
+    captureProfileSnapshot = false,
+    refreshExisting,
+  } = props
 
   const empty: BulkImportChannelContactsResult = {
     importedContacts: 0,
     skippedContacts: 0,
+    updatedContacts: 0,
     contactInboxIds: new Map(),
     newContactInboxIds: new Map(),
   }
@@ -113,16 +131,21 @@ export const bulkImportChannelContacts = async (props: {
     entry.sourceUserId ? [entry.sourceUserId] : [],
   )
 
-  const { importedContacts, contactInboxIds, newContactCreatedEvents } =
-    await coexistImportService.resolveOrCreateContactLinks({
-      workspaceId,
-      inboxId: inbox.id,
-      inboxChannel: inbox.channel,
-      dedup,
-      sourceIds,
-      sourceUserIds,
-      captureProfileSnapshot,
-    })
+  const {
+    importedContacts,
+    updatedContacts,
+    contactInboxIds,
+    newContactCreatedEvents,
+  } = await coexistImportService.resolveOrCreateContactLinks({
+    workspaceId,
+    inboxId: inbox.id,
+    inboxChannel: inbox.channel,
+    dedup,
+    sourceIds,
+    sourceUserIds,
+    captureProfileSnapshot,
+    ...(refreshExisting ? { refreshExisting } : {}),
+  })
 
   // Narrow `contactInboxIds` to only the sourceIds that were newly created —
   // derived from `newContactCreatedEvents` rather than re-queried, so this
@@ -192,6 +215,7 @@ export const bulkImportChannelContacts = async (props: {
   return {
     importedContacts,
     skippedContacts,
+    updatedContacts,
     contactInboxIds,
     newContactInboxIds,
     failureReason,

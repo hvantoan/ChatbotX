@@ -8,6 +8,7 @@ import { type EncryptedData, encryptUtils } from "@inboxos.io/encryption"
 import type { IncomingContact } from "@inboxos.io/sdk"
 import { createId } from "@inboxos.io/utils"
 import { z } from "zod"
+import type { ContactRefreshFields } from "../coexist-import/service"
 import { bulkImportChannelContacts } from "../contact/bulk-import-channel-contacts"
 import { channelDuplicatedException } from "../errors"
 import { inboxService } from "../inbox"
@@ -230,19 +231,22 @@ export const integrationZaloPersonalService = {
 
   /**
    * Adds every friend of the account as a contact on its inbox, including
-   * friends the account never chatted with. Idempotent: friends that are
-   * already contacts are left as they are. The sourceId is the friend's
-   * Zalo user id — the same one an incoming 1-1 message resolves to — so a
-   * later message lands on the imported contact.
+   * friends the account never chatted with. Contacts already imported for this
+   * inbox are refreshed with the friend's current Zalo display name and avatar
+   * — a Sync is the user asking for the latest data, so the Zalo name wins over
+   * a hand-edited one. The sourceId is the friend's Zalo user id — the same one
+   * an incoming 1-1 message resolves to — so a later message lands on the
+   * imported contact.
    */
   importFriends: async (input: {
     id: string
     workspaceId: string
     friends: ZaloPersonalFriend[]
-  }): Promise<{ total: number; imported: number } | null> =>
+  }): Promise<{ total: number; imported: number; updated: number } | null> =>
     importInboxContacts({
       id: input.id,
       workspaceId: input.workspaceId,
+      refreshExisting: { firstName: true, avatar: true },
       contacts: input.friends.map((friend) => ({
         sourceId: friend.userId,
         firstName: friend.displayName,
@@ -254,18 +258,21 @@ export const integrationZaloPersonalService = {
   /**
    * Adds every group of the account as a contact + conversation on its inbox,
    * including groups Zalo returns no message history for — those would
-   * otherwise stay invisible until someone writes. Idempotent for the same
-   * reason as `importFriends`: the sourceId is the group thread id an inbound
-   * message resolves to, and bulk import keeps existing rows untouched.
+   * otherwise stay invisible until someone writes. Groups already imported are
+   * refreshed with the current name and avatar from Zalo (never cleared when
+   * Zalo reports none), so the legacy fallback of showing the thread id as the
+   * name is repaired by the next Sync. The sourceId is the group thread id an
+   * inbound message resolves to.
    */
   importGroups: async (input: {
     id: string
     workspaceId: string
     groups: ZaloPersonalGroupContact[]
-  }): Promise<{ total: number; imported: number } | null> =>
+  }): Promise<{ total: number; imported: number; updated: number } | null> =>
     importInboxContacts({
       id: input.id,
       workspaceId: input.workspaceId,
+      refreshExisting: { firstName: true, avatar: true },
       contacts: input.groups.map((group) => ({
         sourceId: group.sourceId,
         firstName: group.name,
@@ -356,7 +363,8 @@ async function importInboxContacts(input: {
   id: string
   workspaceId: string
   contacts: IncomingContact[]
-}): Promise<{ total: number; imported: number } | null> {
+  refreshExisting?: ContactRefreshFields
+}): Promise<{ total: number; imported: number; updated: number } | null> {
   const row = await db.query.integrationZaloPersonalModel.findFirst({
     where: { id: input.id, workspaceId: input.workspaceId },
     columns: { inboxId: true },
@@ -372,14 +380,19 @@ async function importInboxContacts(input: {
   }
 
   let imported = 0
+  let updated = 0
   for (let i = 0; i < input.contacts.length; i += CONTACT_IMPORT_BATCH_SIZE) {
     const batch = input.contacts.slice(i, i + CONTACT_IMPORT_BATCH_SIZE)
     const result = await bulkImportChannelContacts({
       inbox,
       workspaceId: input.workspaceId,
       contacts: batch,
+      ...(input.refreshExisting
+        ? { refreshExisting: input.refreshExisting }
+        : {}),
     })
     imported += result.importedContacts
+    updated += result.updatedContacts
     if (result.failureReason) {
       // A workspace contact cap stops the import part-way; the caller still
       // gets the counts, so record why they are short of `total`.
@@ -395,5 +408,5 @@ async function importInboxContacts(input: {
       break
     }
   }
-  return { total: input.contacts.length, imported }
+  return { total: input.contacts.length, imported, updated }
 }
