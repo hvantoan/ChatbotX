@@ -72,6 +72,12 @@ export type ZaloGroup = {
   avatar?: string
 }
 
+export type ZaloGroupMember = {
+  uid: string
+  displayName: string
+  zaloName: string
+}
+
 export type SendMessageInput = {
   zaloUid: string
   threadId: string
@@ -92,7 +98,8 @@ const LOCK_RENEW_INTERVAL_MS = 10_000
 // both the imported history and the request burst.
 const GROUP_HISTORY_MAX_MESSAGES = 200
 const GROUP_HISTORY_PAGE_DELAY_MS = 400
-// `getGroupInfo` accepts a batch of group ids; Zalo rejects oversized ones.
+// `getGroupInfo` takes a batch of group ids and `getGroupMembersInfo` a batch
+// of member ids; Zalo rejects oversized ones.
 const GROUP_INFO_CHUNK_SIZE = 20
 
 /**
@@ -104,6 +111,18 @@ export class SessionNotConnectedError extends Error {
   constructor(zaloUid: string) {
     super(`Zalo personal session for ${zaloUid} is not connected`)
     this.name = "SessionNotConnectedError"
+  }
+}
+
+/**
+ * The account is connected but Zalo returned no such group (or this account is
+ * not a member of it). The server maps it to 404 so callers can tell a missing
+ * group from a real failure.
+ */
+export class GroupNotFoundError extends Error {
+  constructor(zaloUid: string, groupId: string) {
+    super(`Zalo group ${groupId} was not found for ${zaloUid}`)
+    this.name = "GroupNotFoundError"
   }
 }
 
@@ -613,6 +632,86 @@ export class ZaloSessionManager {
       }
     }
     return metadata
+  }
+
+  /**
+   * Every member of one group with the names Zalo holds for them, so a caller
+   * can match names coming from an external source (a Sheet, CB-6). The group
+   * info is the only listing that carries the member ids; a second, batched
+   * call resolves the profiles. A failed batch fails the whole request rather
+   * than returning a quietly truncated list, because a partial list reads as
+   * "these members do not exist" to whoever matches names against it.
+   *
+   * Zalo may truncate `memberIds` for very large groups and
+   * `getGroupMembersInfo` takes no cursor, so there is no way to page past it.
+   * Every id the group info carries is unioned in (`memberIds`, the versioned
+   * `memVerList` entries and the inline profiles), which can widen a truncated
+   * one but cannot recover a missing tail either.
+   */
+  async listGroupMembers(
+    zaloUid: string,
+    groupId: string,
+  ): Promise<ZaloGroupMember[]> {
+    const session = this.sessions.get(zaloUid)
+    if (!session?.api || session.stopped || session.state !== "connected") {
+      throw new SessionNotConnectedError(zaloUid)
+    }
+    const api = session.api
+    const info = await api.getGroupInfo([groupId])
+    const group = info.gridInfoMap?.[groupId]
+    if (!group) {
+      throw new GroupNotFoundError(zaloUid, groupId)
+    }
+
+    // Union every id source the group info carries. `memVerList` entries are
+    // `<uid>_<version>` (the same versioned shape zca-js sends), and inline
+    // profiles cost nothing; each source can only widen a truncated roster.
+    const memberIds = [
+      ...(group.memberIds ?? []),
+      ...(group.memVerList ?? []).map((entry) => entry.split("_")[0] ?? entry),
+      ...(group.currentMems ?? []).map((m) => m.id),
+    ]
+    const uniqueIds = Array.from(new Set(memberIds.filter(Boolean)))
+    const inlineProfiles = new Map(
+      (group.currentMems ?? []).map((m) => [m.id, m]),
+    )
+
+    const members: ZaloGroupMember[] = []
+    for (let i = 0; i < uniqueIds.length; i += GROUP_INFO_CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + GROUP_INFO_CHUNK_SIZE)
+      const res = await api.getGroupMembersInfo(chunk)
+      // zca-js sends each id as `<uid>_0`, so Zalo may key the profile map by
+      // that versioned id. Normalize both shapes; a wrong guess here would
+      // silently turn every name into a bare uid.
+      const profilesByUid = new Map(
+        Object.entries(res.profiles ?? {}).map(([key, profile]) => [
+          key.endsWith("_0") ? key.slice(0, -2) : key,
+          profile,
+        ]),
+      )
+      for (const uid of chunk) {
+        const profile = profilesByUid.get(uid)
+        // Zalo sometimes omits a profile even though the group info already
+        // carried the member's names, so prefer those over dropping to the uid
+        // (which would read as a different person to whoever matches names).
+        const inline = inlineProfiles.get(uid)
+        const displayName =
+          profile?.displayName?.trim() ||
+          profile?.zaloName?.trim() ||
+          inline?.dName?.trim() ||
+          inline?.zaloName?.trim() ||
+          uid
+        members.push({
+          uid,
+          displayName,
+          zaloName:
+            profile?.zaloName?.trim() ||
+            inline?.zaloName?.trim() ||
+            displayName,
+        })
+      }
+    }
+    return members
   }
 
   private requestOldMessages(zaloUid: string): void {

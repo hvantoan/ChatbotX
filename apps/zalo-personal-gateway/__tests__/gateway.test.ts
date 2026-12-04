@@ -4,6 +4,7 @@ import { RedisListenerLock } from "../src/lock"
 import { createGatewayServer } from "../src/server"
 import {
   calculateBackoffMs,
+  GroupNotFoundError,
   normalizeIncomingMessage,
   normalizeMessage,
   signWebhookPayload,
@@ -213,6 +214,11 @@ describe("createGatewayServer", () => {
           { groupId: "g-1", name: "Team", avatar: "http://a" },
           { groupId: "g-2", name: "Group g-2" },
         ]),
+        listGroupMembers: vi
+          .fn()
+          .mockResolvedValue([
+            { uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" },
+          ]),
         verifyCredentials: vi.fn().mockResolvedValue({
           zaloUid: "uid-1",
           displayName: "Zalo User",
@@ -239,6 +245,11 @@ describe("createGatewayServer", () => {
       body: "{}",
     })
     expect(unauthRes.status).toBe(401)
+
+    const unauthMembersRes = await fetch(
+      `${baseUrl}/accounts/uid-1/groups/g-1/members`,
+    )
+    expect(unauthMembersRes.status).toBe(401)
 
     const qrRes = await fetch(`${baseUrl}/qr/start`, {
       method: "POST",
@@ -296,6 +307,15 @@ describe("createGatewayServer", () => {
         { groupId: "g-1", name: "Team", avatar: "http://a" },
         { groupId: "g-2", name: "Group g-2" },
       ],
+    })
+
+    const membersRes = await fetch(
+      `${baseUrl}/accounts/uid-1/groups/g-1/members`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    expect(membersRes.status).toBe(200)
+    expect(await membersRes.json()).toEqual({
+      members: [{ uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" }],
     })
   })
 
@@ -362,6 +382,51 @@ describe("createGatewayServer", () => {
       headers,
     })
     expect(groupsRes.status).toBe(409)
+
+    const membersRes = await fetch(
+      `${baseUrl}/accounts/uid-9/groups/g-1/members`,
+      { headers },
+    )
+    expect(membersRes.status).toBe(409)
+    expect(await membersRes.json()).toMatchObject({
+      code: "session_not_connected",
+    })
+  })
+
+  test("answers 404 group_not_found when Zalo has no such group", async () => {
+    const token = "c".repeat(32)
+    server = createGatewayServer({
+      token,
+      qrManager: { startSession: vi.fn(), getStatus: vi.fn() },
+      sessionManager: {
+        getActiveCount: vi.fn().mockReturnValue(1),
+        getStatus: vi.fn(),
+        startAccount: vi.fn(),
+        stopAccount: vi.fn(),
+        syncHistory: vi.fn(),
+        listFriends: vi.fn(),
+        listGroups: vi.fn(),
+        listGroupMembers: vi
+          .fn()
+          .mockRejectedValue(new GroupNotFoundError("uid-1", "g-404")),
+        verifyCredentials: vi.fn(),
+        sendMessage: vi.fn(),
+      },
+    })
+    await new Promise<void>((resolve) =>
+      server?.listen(0, "127.0.0.1", resolve),
+    )
+    const addr = server.address()
+    if (!addr || typeof addr === "string") {
+      throw new Error("Expected TCP address")
+    }
+    const baseUrl = `http://127.0.0.1:${addr.port}`
+
+    const res = await fetch(`${baseUrl}/accounts/uid-1/groups/g-404/members`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toMatchObject({ code: "group_not_found" })
   })
 })
 

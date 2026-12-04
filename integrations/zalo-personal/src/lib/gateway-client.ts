@@ -26,6 +26,14 @@ export function buildZaloPersonalWebhookUrl(
 
 const SESSION_NOT_CONNECTED_CODE = "session_not_connected"
 
+const zaloGroupMemberSchema = z.object({
+  uid: z.string(),
+  displayName: z.string(),
+  zaloName: z.string(),
+})
+
+export type ZaloGroupMember = z.infer<typeof zaloGroupMemberSchema>
+
 // Messages here reach an end user (a server action or API response), so they
 // stay free of the gateway's internal URL and of dev-only hints; the details go
 // to the server log instead.
@@ -146,6 +154,18 @@ export const gatewayClient = {
       `/accounts/${encodeURIComponent(zaloUid)}/sync`,
       { method: "POST" },
       z.object({ ok: z.boolean() }),
+    ),
+
+  /**
+   * Every member of one Zalo group, with the display name and the real Zalo
+   * name Zalo holds for each. Used to match names coming from an external
+   * source (a Sheet) against the group's actual members.
+   */
+  getGroupMembers: (zaloUid: string, groupId: string) =>
+    gatewayFetch(
+      `/accounts/${encodeURIComponent(zaloUid)}/groups/${encodeURIComponent(groupId)}/members`,
+      { method: "GET" },
+      z.object({ members: z.array(zaloGroupMemberSchema) }),
     ),
 }
 
