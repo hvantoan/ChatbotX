@@ -15,5 +15,8 @@ export const integrationContextEnv = () =>
       REDIS_URL: z.url(),
     },
     runtimeEnv: process.env,
+    // Docker Compose renders `${VAR:-}` as "" (not unset), which would fail
+    // `z.url().optional()`. Treat blank as absent, like apps/builder/src/env.ts.
+    emptyStringAsUndefined: true,
     skipValidation: process.env.SKIP_ENV_CHECK === "true",
   })

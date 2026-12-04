@@ -43,6 +43,74 @@ The stack bundles `filesystem` (RustFS) for object storage, mirroring the root `
 > docker compose --env-file ../.env -f infas/docker-compose.prod.yml up -d --build
 > ```
 
+#### Public storage URL (`NEXT_PUBLIC_STORAGE_URL`)
+
+Uploads and reads use two different URLs, which is why a misconfigured public
+URL looks like a failed upload:
+
+- **Upload** — the browser asks `/api/presigned-upload` for a URL signed against
+  `S3_ENDPOINT`/`S3_BUCKET`, then `PUT`s the bytes straight to the bucket. That
+  request never reaches the builder, so it keeps returning `200` even when reads
+  are broken.
+- **Read** — every stored object URL (avatars, logos, media, attachments) is
+  built from `Tenant.storageUrl`, which comes from `NEXT_PUBLIC_STORAGE_URL` and
+  otherwise falls back to `<APP_URL>/storage/`. `apps/builder/next.config.ts`
+  only rewrites `/storage/:path*` when `NODE_ENV === "development"`, so on
+  production that fallback has no route and returns `404`.
+
+The symptom of a missing value is therefore: the upload succeeds, the `File` row
+is written, and the object is present in the bucket, but the image never renders
+and `GET <APP_URL>/storage/...` answers `404 Not Found`.
+
+Pick the topology that matches your proxy:
+
+- **Separate S3/RustFS domain** (e.g. `https://rustfs.example.com` behind a
+  Coolify/Traefik host rule): set
+  `NEXT_PUBLIC_STORAGE_URL=https://rustfs.example.com/chatbotx` — the endpoint
+  plus the bucket, because the endpoint is path-style (`https://host/bucket/key`).
+- **Same domain as the builder**: leave the variable empty and make the reverse
+  proxy route `<APP_URL>/storage/*` to the bucket.
+
+```bash
+# Separate domain: public S3/RustFS host plus the bucket, because the
+# endpoint is path-style (https://host/bucket/key)
+NEXT_PUBLIC_STORAGE_URL=https://rustfs.example.com/chatbotx
+
+# Same domain: no value at all, and the reverse proxy must map
+# https://chatbot.example.com/storage/* to the bucket
+# NEXT_PUBLIC_STORAGE_URL=
+```
+
+This value is a **browser-facing** URL: it must be publicly reachable, so never
+point it at the internal `http://filesystem:9000`. Both `builder` and `worker`
+inherit it through `x-storage-environment`, so set it and recreate those two
+services:
+
+```bash
+docker compose --env-file ../.env -f infas/docker-compose.prod.yml up -d builder worker
+```
+
+> **Where to set it:** the anchor interpolates `${NEXT_PUBLIC_STORAGE_URL:-}`
+> from the shell or from the file passed to `--env-file` (see the env gotcha
+> above), and the resulting `environment:` entry **takes precedence over the
+> container's `env_file`**. A value that only exists in `../.env` — while compose
+> runs without `--env-file ../.env` — is therefore shadowed by the empty
+> interpolation and reaches the container as `""`: the same silent 404 as not
+> setting it at all. Put it in the file that `--env-file` points at (`../.env`
+> here, or `infas/.env` when you rely on the project-directory file).
+
+Verify against a real object key (copy one from the `File` table, or reuse the
+key of an avatar you just uploaded):
+
+```bash
+# Must be 200 with the object's content-type
+curl -I "https://rustfs.example.com/chatbotx/public/platform/<workspaceId>/avatar/<file>"
+
+# If this returns 200 as well, a proxy is serving the fallback and the variable
+# can stay empty; if it 404s, set NEXT_PUBLIC_STORAGE_URL as above.
+curl -I "https://chatbot.example.com/storage/public/platform/<workspaceId>/avatar/<file>"
+```
+
 #### RustFS bucket CORS (browser uploads)
 
 Browser uploads never pass through the builder: the client asks
