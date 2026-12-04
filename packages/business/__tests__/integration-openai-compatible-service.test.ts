@@ -458,6 +458,26 @@ describe("IntegrationOpenaiCompatibleService", () => {
     expect(result).toEqual({ id: "sat-1", integrationId: "int-1" })
   })
 
+  test("findEnabledEmbeddingIntegration filters enabled rows and takes the oldest", async () => {
+    mocks.findFirst.mockResolvedValue({ id: "compat-1" })
+
+    await expect(
+      integrationOpenaiCompatibleService.findEnabledEmbeddingIntegration(
+        "workspace-1",
+      ),
+    ).resolves.toEqual({ id: "compat-1" })
+
+    const args = mocks.findFirst.mock.calls[0]?.[0] as {
+      where: Record<string, unknown>
+      orderBy: (table: unknown, helpers: { asc: unknown }) => unknown
+    }
+    expect(args.where).toEqual({ enabled: true, workspaceId: "workspace-1" })
+    const asc = vi.fn((column: unknown) => ({ asc: column }))
+    expect(args.orderBy({ createdAt: "createdAt" }, { asc })).toEqual([
+      { asc: "createdAt" },
+    ])
+  })
+
   test("updateWithVerification skips endpoint probe when baseURL is unchanged and no new apiKey is sent, while still running SSRF validation", async () => {
     mocks.findFirst.mockResolvedValue({
       id: "openai-compatible-1",

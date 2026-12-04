@@ -26,7 +26,10 @@ OPENAI_COMPATIBLE_EMBEDDING_MODEL=text-embedding-3-small
 ```
 
 - Unset → defaults to `text-embedding-3-small`. The model id is never hardcoded to a gateway-specific value.
+- **Set it to a model your gateway actually serves.** The default may not exist on a given gateway (name, namespace, and routing differ), so set this variable to the model id that gateway exposes and that returns 1536 values. For example a gateway that namespaces upstream models might need `vendor/openai/text-embedding-3-small` instead of the bare default; check the gateway's `/models` list and confirm the exact id it accepts.
 - Set it in the root `.env` (the worker scripts load it via `dotenv -e ../../.env`) and in `apps/builder/.env` when the builder dev server needs it. `scripts/dev-up.sh` only ensures a handful of keys, so add this one manually.
+
+Connecting an OpenAI-compatible integration is enough for every AI-file gate: uploading a knowledge file, installing a template that carries knowledge files, and the test search all accept it, because the gate (`assertEmbeddingProviderConfigured`) and the resolver share one query for "an enabled integration exists". A disabled integration counts as not configured, so a workspace with only disabled OpenAI-compatible rows is still rejected with `noEmbeddingProvider`.
 
 Constraints:
 

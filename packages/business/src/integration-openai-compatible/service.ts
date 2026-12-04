@@ -118,6 +118,19 @@ class IntegrationOpenaiCompatibleService extends BaseService {
     })
   }
 
+  /**
+   * The row embeddings fall back to. `packages/ai`'s embedding resolver and the
+   * AI-file gate both read this, so "an embedding provider is configured" means
+   * the same thing in both places. Auth is left encrypted here: callers that
+   * need the key decrypt it themselves.
+   */
+  findEnabledEmbeddingIntegration(workspaceId: string) {
+    return db.query.integrationOpenaiCompatibleModel.findFirst({
+      where: { enabled: true, workspaceId },
+      orderBy: (table, { asc }) => [asc(table.createdAt)],
+    })
+  }
+
   async findByWorkspaceIdAndId(props: { workspaceId: string; id: string }) {
     const row = await db.query.integrationOpenaiCompatibleModel.findFirst({
       where: { workspaceId: props.workspaceId, id: props.id },

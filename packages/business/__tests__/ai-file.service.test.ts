@@ -12,6 +12,7 @@ const {
   mockDeleteObject,
   mockFindByWorkspaceIdGemini,
   mockFindByWorkspaceIdOpenAI,
+  mockFindEnabledEmbeddingIntegration,
   mockFindOrFail,
   mockGetPresignedDownload,
   mockInsert,
@@ -41,6 +42,7 @@ const {
     mockDeleteObject: vi.fn(async () => undefined),
     mockFindByWorkspaceIdGemini: vi.fn(),
     mockFindByWorkspaceIdOpenAI: vi.fn(),
+    mockFindEnabledEmbeddingIntegration: vi.fn(),
     mockFindOrFail: vi.fn(),
     mockGetPresignedDownload: vi.fn(
       async () => "https://cdn.example.com/signed",
@@ -191,6 +193,12 @@ vi.mock("../src/integration-gemini/service", () => ({
   integrationGeminiService: { findByWorkspaceId: mockFindByWorkspaceIdGemini },
 }))
 
+vi.mock("../src/integration-openai-compatible/service", () => ({
+  integrationOpenaiCompatibleService: {
+    findEnabledEmbeddingIntegration: mockFindEnabledEmbeddingIntegration,
+  },
+}))
+
 const { aiFileService, AI_FILE_MAX_UPLOAD_BYTES } = await import(
   "../src/ai-file/service"
 )
@@ -205,6 +213,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockFindByWorkspaceIdOpenAI.mockResolvedValue({ id: "openai-1" })
   mockFindByWorkspaceIdGemini.mockResolvedValue(undefined)
+  mockFindEnabledEmbeddingIntegration.mockResolvedValue(undefined)
   mockInsertReturning.mockResolvedValue([
     {
       id: "file-1",
@@ -394,7 +403,7 @@ describe("aiFileService.create", () => {
     expect((error as InboxOSException).message).not.toContain("10.0.4.12")
   })
 
-  test("rejects when neither OpenAI nor Gemini is configured", async () => {
+  test("rejects when no embedding provider is configured", async () => {
     mockFindByWorkspaceIdOpenAI.mockResolvedValue(undefined)
     mockFindByWorkspaceIdGemini.mockResolvedValue(undefined)
 
@@ -412,6 +421,48 @@ describe("aiFileService.create", () => {
     expect((error as InboxOSException).message).toContain(
       "No embedding provider configured",
     )
+    expect(mockInsert).not.toHaveBeenCalled()
+  })
+
+  test("accepts an enabled OpenAI-compatible integration as the embedding provider", async () => {
+    mockFindByWorkspaceIdOpenAI.mockResolvedValue(undefined)
+    mockFindByWorkspaceIdGemini.mockResolvedValue(undefined)
+    mockFindEnabledEmbeddingIntegration.mockResolvedValue({
+      id: "compat-1",
+      enabled: true,
+    })
+
+    await aiFileService.create(workspaceId, {
+      name: "manual.pdf",
+      path: "workspaces/workspace-1/ai-files/uploaded.pdf",
+      mimeType: "application/pdf",
+      size: 456,
+    })
+
+    expect(mockFindEnabledEmbeddingIntegration).toHaveBeenCalledWith(
+      workspaceId,
+    )
+    expect(mockInsert).toHaveBeenCalled()
+  })
+
+  test("rejects when the only OpenAI-compatible integration is disabled", async () => {
+    mockFindByWorkspaceIdOpenAI.mockResolvedValue(undefined)
+    mockFindByWorkspaceIdGemini.mockResolvedValue(undefined)
+    // The shared query filters `enabled: true`, so a disabled row is invisible
+    // here, exactly as it is to resolveEmbeddingModel().
+    mockFindEnabledEmbeddingIntegration.mockResolvedValue(undefined)
+
+    const error = await aiFileService
+      .create(workspaceId, {
+        name: "manual.pdf",
+        path: "workspaces/workspace-1/ai-files/uploaded.pdf",
+        mimeType: "application/pdf",
+        size: 456,
+      })
+      .catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(InboxOSException)
+    expect((error as InboxOSException).code).toBe("noEmbeddingProvider")
     expect(mockInsert).not.toHaveBeenCalled()
   })
 })
