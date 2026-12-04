@@ -65,7 +65,7 @@ const groups = [
   { groupId: "g-1", name: "Team", avatar: "http://a" },
   { groupId: "g-2", name: "Group g-2" },
 ]
-const importedGroups = { total: 2, imported: 2 }
+const importedGroups = { total: 2, imported: 2, updated: 0 }
 
 const RECONNECT_HINT = /disconnect and reconnect/i
 const MISSING_SECRET = /webhook secret/i
@@ -78,7 +78,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
     vi.clearAllMocks()
     findById.mockResolvedValue(row)
     syncAccount.mockResolvedValue({ ok: true })
-    importFriends.mockResolvedValue({ total: 1, imported: 1 })
+    importFriends.mockResolvedValue({ total: 1, imported: 1, updated: 0 })
     importGroups.mockResolvedValue(importedGroups)
     listGroups.mockResolvedValue({ groups })
     getDecryptedCredentials.mockResolvedValue({
@@ -97,7 +97,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
     ).resolves.toEqual({
       ok: true,
-      friends: { total: 1, imported: 1 },
+      friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
     })
 
@@ -119,7 +119,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
     ).resolves.toEqual({
       ok: true,
-      friends: { total: 1, imported: 1 },
+      friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
     })
 
@@ -237,7 +237,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
     ).resolves.toEqual({
       ok: true,
-      friends: { total: 1, imported: 1 },
+      friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
     })
 

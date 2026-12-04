@@ -101,16 +101,17 @@ export async function updateZaloPersonalChannel(input: {
 /**
  * Adds every Zalo friend as a contact (even friends with no messages yet), then
  * adds every group as a contact + conversation (including groups Zalo returns
- * no history for), then starts the background group history backfill on the
- * gateway.
+ * no history for), refreshing the name and avatar of contacts that already
+ * exist so a Sync repairs names captured before the group lookup existed. Then
+ * starts the background group history backfill on the gateway.
  */
 export async function syncZaloPersonalChannel(input: {
   workspaceId: string
   id: string
 }): Promise<{
   ok: boolean
-  friends: { total: number; imported: number }
-  groups: { total: number; imported: number }
+  friends: { total: number; imported: number; updated: number }
+  groups: { total: number; imported: number; updated: number }
 } | null> {
   const row = await integrationZaloPersonalService.findById({
     id: input.id,

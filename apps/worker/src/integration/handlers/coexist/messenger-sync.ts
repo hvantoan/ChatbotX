@@ -246,6 +246,8 @@ async function runContactsPhase(ctx: SyncContext): Promise<PhaseResult> {
         pageResult = {
           importedContacts: 0,
           skippedContacts: 0,
+          // Messenger never opts into refresh, so a failed page updates none.
+          updatedContacts: 0,
           contactInboxIds: new Map(),
           newContactInboxIds: new Map(),
         }

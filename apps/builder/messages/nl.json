@@ -2686,7 +2686,7 @@
       "status": "Gateway Status",
       "zaloUid": "Zalo UID",
       "sync": "Sync contacts and conversations",
-      "syncSuccess": "Added {imported} new contacts from {total} Zalo friends. Conversation sync started"
+      "syncSuccess": "Added {imported} new contacts and refreshed {updated} existing contacts from {total} Zalo friends. Conversation sync started"
     }
   },
   "condition": {

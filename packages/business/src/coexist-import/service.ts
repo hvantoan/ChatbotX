@@ -16,8 +16,10 @@ import {
   contactModel,
   conversationModel,
 } from "@inboxos.io/database/schema"
+import { invalidateCacheByTags } from "@inboxos.io/redis"
 import { createId } from "@inboxos.io/utils"
 import { BaseService } from "../base.service"
+import { logger } from "../logger"
 import { messageCleanupService } from "../message-cleanup/service"
 
 /**
@@ -121,16 +123,35 @@ export type CoexistDedupContact = {
   gender?: string
   sourceUserId?: string
   sourceUsername?: string
+  /**
+   * `false` when `firstName` is the channel's fallback identity (e.g. a Zalo
+   * thread id) rather than a real display name. New contacts still insert with
+   * it, but a refresh must never overwrite a better stored name with it.
+   */
+  refreshableName?: boolean
+}
+
+/**
+ * Opt-in refresh of contacts that already exist in the inbox. Only the listed
+ * fields are written, and only when the import carries a value for them — a
+ * group without an avatar never clears the one already stored. Default is
+ * insert-only, so every existing caller keeps its current behavior.
+ */
+export type ContactRefreshFields = {
+  firstName?: boolean
+  avatar?: boolean
 }
 
 export type ResolveOrCreateContactLinksInput = {
-  captureProfileSnapshot: boolean
+  /** Defaults to false; only Instagram coexist/contact-scan imports opt in. */
+  captureProfileSnapshot?: boolean
   workspaceId: string
   inboxId: string
   inboxChannel: string
   dedup: Map<string, CoexistDedupContact>
   sourceIds: string[]
   sourceUserIds: string[]
+  refreshExisting?: ContactRefreshFields
 }
 
 export type NewContactCreatedEvent = {
@@ -148,6 +169,8 @@ export type NewContactCreatedEvent = {
 
 export type ResolveOrCreateContactLinksResult = {
   importedContacts: number
+  /** Existing contacts whose name/avatar actually changed, when refresh is on. */
+  updatedContacts: number
   contactInboxIds: Map<string, ContactImportLink>
   newContactCreatedEvents: NewContactCreatedEvent[]
 }
@@ -173,11 +196,13 @@ class CoexistImportService extends BaseService {
       dedup,
       sourceIds,
       sourceUserIds,
-      captureProfileSnapshot,
+      captureProfileSnapshot = false,
+      refreshExisting,
     } = input
 
     const newContactCreatedEvents: NewContactCreatedEvent[] = []
     let importedContacts = 0
+    let updatedContactIds: string[] = []
     const contactInboxIds = new Map<string, ContactImportLink>()
 
     await db.transaction(async (tx) => {
@@ -274,6 +299,17 @@ class CoexistImportService extends BaseService {
             link.conversationId = cid
           }
         }
+      }
+
+      // Only rows in `resolved` at this point are pre-existing contacts: the
+      // insert path adds its own links further down.
+      if (refreshExisting) {
+        updatedContactIds = await refreshResolvedContacts({
+          tx,
+          dedup,
+          resolved,
+          refresh: refreshExisting,
+        })
       }
 
       const newEntries = [...dedup.entries()].filter(
@@ -492,7 +528,35 @@ class CoexistImportService extends BaseService {
       }
     })
 
-    return { importedContacts, contactInboxIds, newContactCreatedEvents }
+    if (updatedContactIds.length > 0) {
+      // Outside the transaction (a reader must never repopulate a cache entry
+      // from the pre-commit state) and best-effort: the DB writes and the
+      // contact-created events already committed, so a cache outage must not
+      // fail the import and drop the automations those events trigger.
+      try {
+        await invalidateCacheByTags([
+          "contacts",
+          `contacts:${workspaceId}`,
+          ...updatedContactIds.map((id) => `contacts:${id}`),
+        ])
+      } catch (err) {
+        logger.warn(
+          {
+            err,
+            workspaceId,
+            updatedContacts: updatedContactIds.length,
+          },
+          "Contact refresh cache invalidation failed after the import committed",
+        )
+      }
+    }
+
+    return {
+      importedContacts,
+      updatedContacts: updatedContactIds.length,
+      contactInboxIds,
+      newContactCreatedEvents,
+    }
   }
 
   /**
@@ -541,6 +605,88 @@ class CoexistImportService extends BaseService {
       conversationId: row.conversationId,
     }))
   }
+}
+
+/**
+ * Writes the import's first name / avatar onto the contacts that already exist
+ * in the inbox, returning the ids that actually changed. A contact can be
+ * resolved by more than one sourceId (the same person across threads), so
+ * patches are merged per contact before writing; values that match the stored
+ * row are skipped so a repeated Sync writes nothing. Fields absent from the
+ * import are left untouched, and a placeholder-first-name entry skips the name
+ * (the avatar it carries is still real data and is refreshed).
+ */
+async function refreshResolvedContacts(props: {
+  tx: DatabaseClient
+  dedup: Map<string, CoexistDedupContact>
+  resolved: Map<string, ContactImportLink>
+  refresh: ContactRefreshFields
+}): Promise<string[]> {
+  const { tx, dedup, resolved, refresh } = props
+  if (!(refresh.firstName || refresh.avatar)) {
+    return []
+  }
+
+  const patchByContactId = new Map<
+    string,
+    { firstName?: string; avatar?: string }
+  >()
+  for (const [sourceId, link] of resolved) {
+    const entry = dedup.get(sourceId)
+    if (!entry) {
+      continue
+    }
+    const patch = patchByContactId.get(link.contactId) ?? {}
+    if (
+      refresh.firstName &&
+      entry.firstName &&
+      entry.refreshableName !== false
+    ) {
+      patch.firstName = entry.firstName
+    }
+    if (refresh.avatar && entry.avatar) {
+      patch.avatar = entry.avatar
+    }
+    patchByContactId.set(link.contactId, patch)
+  }
+
+  const contactIds = [...patchByContactId.keys()]
+  if (contactIds.length === 0) {
+    return []
+  }
+
+  const current = await tx
+    .select({
+      id: contactModel.id,
+      firstName: contactModel.firstName,
+      avatar: contactModel.avatar,
+    })
+    .from(contactModel)
+    .where(inArray(contactModel.id, contactIds))
+
+  const updatedContactIds: string[] = []
+  for (const row of current) {
+    const patch = patchByContactId.get(row.id)
+    if (!patch) {
+      continue
+    }
+    const changed: { firstName?: string; avatar?: string } = {}
+    if (patch.firstName !== undefined && patch.firstName !== row.firstName) {
+      changed.firstName = patch.firstName
+    }
+    if (patch.avatar !== undefined && patch.avatar !== row.avatar) {
+      changed.avatar = patch.avatar
+    }
+    if (changed.firstName === undefined && changed.avatar === undefined) {
+      continue
+    }
+    await tx
+      .update(contactModel)
+      .set(changed)
+      .where(eq(contactModel.id, row.id))
+    updatedContactIds.push(row.id)
+  }
+  return updatedContactIds
 }
 
 export const coexistImportService = new CoexistImportService()

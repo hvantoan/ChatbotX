@@ -23,6 +23,7 @@ export function ZaloPersonalSyncButton({
         toast.success(
           t("fields.zalo_personal.syncSuccess", {
             imported: data?.friends.imported ?? 0,
+            updated: (data?.friends.updated ?? 0) + (data?.groups.updated ?? 0),
             total: data?.friends.total ?? 0,
           }),
         )
