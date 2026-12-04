@@ -19,6 +19,7 @@ import {
 import { invalidateCacheByTags } from "@inboxos.io/redis"
 import { createId } from "@inboxos.io/utils"
 import { BaseService } from "../base.service"
+import { logger } from "../logger"
 import { messageCleanupService } from "../message-cleanup/service"
 
 /**
@@ -122,6 +123,12 @@ export type CoexistDedupContact = {
   gender?: string
   sourceUserId?: string
   sourceUsername?: string
+  /**
+   * `false` when `firstName` is the channel's fallback identity (e.g. a Zalo
+   * thread id) rather than a real display name. New contacts still insert with
+   * it, but a refresh must never overwrite a better stored name with it.
+   */
+  refreshableName?: boolean
 }
 
 /**
@@ -522,13 +529,26 @@ class CoexistImportService extends BaseService {
     })
 
     if (updatedContactIds.length > 0) {
-      // Outside the transaction: a reader must never be able to repopulate a
-      // cache entry from the pre-commit state.
-      await invalidateCacheByTags([
-        "contacts",
-        `contacts:${workspaceId}`,
-        ...updatedContactIds.map((id) => `contacts:${id}`),
-      ])
+      // Outside the transaction (a reader must never repopulate a cache entry
+      // from the pre-commit state) and best-effort: the DB writes and the
+      // contact-created events already committed, so a cache outage must not
+      // fail the import and drop the automations those events trigger.
+      try {
+        await invalidateCacheByTags([
+          "contacts",
+          `contacts:${workspaceId}`,
+          ...updatedContactIds.map((id) => `contacts:${id}`),
+        ])
+      } catch (err) {
+        logger.warn(
+          {
+            err,
+            workspaceId,
+            updatedContacts: updatedContactIds.length,
+          },
+          "Contact refresh cache invalidation failed after the import committed",
+        )
+      }
     }
 
     return {
@@ -593,7 +613,8 @@ class CoexistImportService extends BaseService {
  * resolved by more than one sourceId (the same person across threads), so
  * patches are merged per contact before writing; values that match the stored
  * row are skipped so a repeated Sync writes nothing. Fields absent from the
- * import are left untouched.
+ * import are left untouched, and a placeholder-first-name entry skips the name
+ * (the avatar it carries is still real data and is refreshed).
  */
 async function refreshResolvedContacts(props: {
   tx: DatabaseClient
@@ -616,7 +637,11 @@ async function refreshResolvedContacts(props: {
       continue
     }
     const patch = patchByContactId.get(link.contactId) ?? {}
-    if (refresh.firstName && entry.firstName) {
+    if (
+      refresh.firstName &&
+      entry.firstName &&
+      entry.refreshableName !== false
+    ) {
       patch.firstName = entry.firstName
     }
     if (refresh.avatar && entry.avatar) {

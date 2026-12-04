@@ -13,6 +13,16 @@ export type ChannelContactImportLink = {
   conversationId: string
 }
 
+/**
+ * One contact handed to bulk import. `refreshableName: false` marks a
+ * `firstName` that is the channel's fallback identity (e.g. a Zalo thread id)
+ * rather than a real display name: it still inserts a new contact, but a
+ * refresh never overwrites a stored name with it.
+ */
+export type ChannelContactImportEntry = IncomingContact & {
+  refreshableName?: boolean
+}
+
 export type BulkImportChannelContactsResult = {
   importedContacts: number
   skippedContacts: number
@@ -68,7 +78,7 @@ export const bulkImportChannelContacts = async (props: {
   refreshExisting?: ContactRefreshFields
   inbox: InboxModel
   workspaceId: string
-  contacts: IncomingContact[]
+  contacts: ChannelContactImportEntry[]
 }): Promise<BulkImportChannelContactsResult> => {
   const {
     inbox,
@@ -89,8 +99,9 @@ export const bulkImportChannelContacts = async (props: {
     return empty
   }
 
-  // Dedup by sourceId — prefer first non-null field across duplicates.
-  const dedup = new Map<string, IncomingContact>()
+  // Dedup by sourceId — prefer first non-null field across duplicates. A
+  // placeholder name from any duplicate wins, so refresh never writes one.
+  const dedup = new Map<string, ChannelContactImportEntry>()
   for (const entry of contacts) {
     const key = entry.sourceId
     if (!key) {
@@ -112,6 +123,7 @@ export const bulkImportChannelContacts = async (props: {
       gender: existing.gender ?? entry.gender,
       sourceUserId: existing.sourceUserId ?? entry.sourceUserId,
       sourceUsername: existing.sourceUsername ?? entry.sourceUsername,
+      refreshableName: existing.refreshableName ?? entry.refreshableName,
     })
   }
 

@@ -62,7 +62,12 @@ const callBulkImport = (callIndex: number) => {
   return call[0] as {
     inbox: typeof inbox
     workspaceId: string
-    contacts: Array<{ sourceId: string; firstName: string; avatar?: string }>
+    contacts: Array<{
+      sourceId: string
+      firstName: string
+      avatar?: string
+      refreshableName?: boolean
+    }>
     refreshExisting?: { firstName?: boolean; avatar?: boolean }
   }
 }
@@ -102,7 +107,11 @@ describe("integrationZaloPersonalService.importGroups", () => {
       refreshExisting: { firstName: true, avatar: true },
       contacts: [
         { sourceId: "group:g-1", firstName: "Team", avatar: "http://a" },
-        { sourceId: "group:g-2", firstName: "Group g-2" },
+        {
+          sourceId: "group:g-2",
+          firstName: "Group g-2",
+          refreshableName: false,
+        },
       ],
     })
     expect(mocks.findFirstIntegration).toHaveBeenCalledWith({
@@ -126,6 +135,28 @@ describe("integrationZaloPersonalService.importGroups", () => {
     expect(mocks.bulkImportChannelContacts).toHaveBeenCalledTimes(2)
     expect(callBulkImport(0).contacts).toHaveLength(500)
     expect(callBulkImport(1).contacts).toHaveLength(1)
+  })
+
+  test("flags the gateway's group-name placeholder so refresh keeps the stored name", async () => {
+    await integrationZaloPersonalService.importGroups({
+      id: "int-1",
+      workspaceId: "ws-1",
+      groups: [
+        { sourceId: "group:g-1", name: "Team" },
+        { sourceId: "group:g-2", name: "Group g-2" },
+        { sourceId: "group:g-3", name: "Group g-3 — real name" },
+      ],
+    })
+
+    expect(callBulkImport(0).contacts).toEqual([
+      { sourceId: "group:g-1", firstName: "Team" },
+      {
+        sourceId: "group:g-2",
+        firstName: "Group g-2",
+        refreshableName: false,
+      },
+      { sourceId: "group:g-3", firstName: "Group g-3 — real name" },
+    ])
   })
 
   test("sums the refresh count reported by every batch", async () => {
@@ -201,6 +232,22 @@ describe("integrationZaloPersonalService.importFriends", () => {
       contactInboxIds: new Map(),
       newContactInboxIds: new Map(),
     })
+  })
+
+  test("flags a friend whose display name is just the user id", async () => {
+    await integrationZaloPersonalService.importFriends({
+      id: "int-1",
+      workspaceId: "ws-1",
+      friends: [
+        { userId: "friend-1", displayName: "Alice" },
+        { userId: "friend-2", displayName: "friend-2" },
+      ],
+    })
+
+    expect(callBulkImport(0).contacts).toEqual([
+      { sourceId: "friend-1", firstName: "Alice" },
+      { sourceId: "friend-2", firstName: "friend-2", refreshableName: false },
+    ])
   })
 
   test("still maps a friend's user id to its contact sourceId", async () => {

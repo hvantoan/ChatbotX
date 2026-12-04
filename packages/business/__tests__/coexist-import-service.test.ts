@@ -27,12 +27,17 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 // opens a database connection through the sharding client.
 // ---------------------------------------------------------------------------
 
-const { mockTransaction, mockCancelByInboxSource, mockInvalidateCacheByTags } =
-  vi.hoisted(() => ({
-    mockTransaction: vi.fn(),
-    mockCancelByInboxSource: vi.fn(),
-    mockInvalidateCacheByTags: vi.fn(),
-  }))
+const {
+  mockTransaction,
+  mockCancelByInboxSource,
+  mockInvalidateCacheByTags,
+  mockLoggerWarn,
+} = vi.hoisted(() => ({
+  mockTransaction: vi.fn(),
+  mockCancelByInboxSource: vi.fn(),
+  mockInvalidateCacheByTags: vi.fn(),
+  mockLoggerWarn: vi.fn(),
+}))
 
 vi.mock("@inboxos.io/database/client", () => ({
   and: vi.fn((...args: unknown[]) => ({ __and: args })),
@@ -72,6 +77,10 @@ vi.mock("@inboxos.io/redis", () => ({
 
 vi.mock("../src/message-cleanup/service", () => ({
   messageCleanupService: { cancelByInboxSource: mockCancelByInboxSource },
+}))
+
+vi.mock("../src/logger", () => ({
+  logger: { warn: mockLoggerWarn, info: vi.fn(), error: vi.fn() },
 }))
 
 let idSeq = 0
@@ -475,6 +484,180 @@ describe("coexistImportService.resolveOrCreateContactLinks", () => {
     expect(fixture.calls.contactUpdateValues).toEqual([])
     expect(result.updatedContacts).toBe(0)
     expect(mockInvalidateCacheByTags).not.toHaveBeenCalled()
+  })
+
+  test("keeps a real stored name when the import's name is a placeholder", async () => {
+    const fixture = buildTx([
+      [
+        {
+          id: "ci-1",
+          sourceId: "s1",
+          sourceUserId: null,
+          contactId: "contact-1",
+        },
+      ],
+      [{ id: "conv-1", contactId: "contact-1" }],
+      [{ id: "contact-1", firstName: "Team K3", avatar: "old-avatar" }],
+    ])
+
+    const result = await run(fixture, {
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      inboxChannel: "zalo_personal",
+      dedup: new Map([
+        [
+          "s1",
+          {
+            sourceId: "s1",
+            firstName: "Group 12345",
+            avatar: "new-avatar",
+            refreshableName: false,
+          },
+        ],
+      ]),
+      sourceIds: ["s1"],
+      sourceUserIds: [],
+      refreshExisting: { firstName: true, avatar: true },
+    })
+
+    // The placeholder name is ignored; the avatar it carries is real data.
+    expect(fixture.calls.contactUpdateValues).toEqual([
+      { avatar: "new-avatar" },
+    ])
+    expect(result.updatedContacts).toBe(1)
+  })
+
+  test("writes nothing when the only refreshable field is a placeholder name", async () => {
+    const fixture = buildTx([
+      [
+        {
+          id: "ci-1",
+          sourceId: "s1",
+          sourceUserId: null,
+          contactId: "contact-1",
+        },
+      ],
+      [{ id: "conv-1", contactId: "contact-1" }],
+      [{ id: "contact-1", firstName: "Team K3", avatar: null }],
+    ])
+
+    const result = await run(fixture, {
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      inboxChannel: "zalo_personal",
+      dedup: new Map([
+        [
+          "s1",
+          {
+            sourceId: "s1",
+            firstName: "12345",
+            refreshableName: false,
+          },
+        ],
+      ]),
+      sourceIds: ["s1"],
+      sourceUserIds: [],
+      refreshExisting: { firstName: true, avatar: true },
+    })
+
+    expect(fixture.calls.contactUpdateValues).toEqual([])
+    expect(result.updatedContacts).toBe(0)
+    expect(mockInvalidateCacheByTags).not.toHaveBeenCalled()
+  })
+
+  test("updates only the real-named contact when a batch mixes both kinds", async () => {
+    const fixture = buildTx([
+      [
+        {
+          id: "ci-real",
+          sourceId: "s-real",
+          sourceUserId: null,
+          contactId: "contact-real",
+        },
+        {
+          id: "ci-placeholder",
+          sourceId: "s-placeholder",
+          sourceUserId: null,
+          contactId: "contact-placeholder",
+        },
+      ],
+      [
+        { id: "conv-real", contactId: "contact-real" },
+        { id: "conv-placeholder", contactId: "contact-placeholder" },
+      ],
+      [
+        { id: "contact-real", firstName: "Old K3", avatar: null },
+        { id: "contact-placeholder", firstName: "K4", avatar: null },
+      ],
+    ])
+
+    const result = await run(fixture, {
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      inboxChannel: "zalo_personal",
+      dedup: new Map([
+        ["s-real", { sourceId: "s-real", firstName: "Team K3" }],
+        [
+          "s-placeholder",
+          {
+            sourceId: "s-placeholder",
+            firstName: "Group 999",
+            refreshableName: false,
+          },
+        ],
+      ]),
+      sourceIds: ["s-real", "s-placeholder"],
+      sourceUserIds: [],
+      refreshExisting: { firstName: true, avatar: true },
+    })
+
+    expect(fixture.calls.contactUpdateValues).toEqual([
+      { firstName: "Team K3" },
+    ])
+    expect(result.updatedContacts).toBe(1)
+  })
+
+  test("keeps the import result when cache invalidation fails after commit", async () => {
+    mockInvalidateCacheByTags.mockRejectedValueOnce(new Error("redis down"))
+    const fixture = buildTx([
+      [
+        {
+          id: "ci-existing",
+          sourceId: "s-existing",
+          sourceUserId: null,
+          contactId: "contact-existing",
+        },
+      ],
+      [{ id: "conv-existing", contactId: "contact-existing" }],
+      [{ id: "contact-existing", firstName: "Old", avatar: null }],
+      // conversations for the newly inserted contact
+      [{ id: "conv-new", contactId: "id-1" }],
+    ])
+    fixture.inboxReturning.rows = [
+      { id: "ci-new", sourceId: "s-new", contactId: "id-1" },
+    ]
+
+    const result = await run(fixture, {
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      inboxChannel: "zalo_personal",
+      dedup: new Map([
+        ["s-existing", { sourceId: "s-existing", firstName: "New" }],
+        ["s-new", { sourceId: "s-new", firstName: "Fresh" }],
+      ]),
+      sourceIds: ["s-existing", "s-new"],
+      sourceUserIds: [],
+      refreshExisting: { firstName: true, avatar: true },
+    })
+
+    expect(mockInvalidateCacheByTags).toHaveBeenCalledOnce()
+    expect(mockLoggerWarn).toHaveBeenCalledOnce()
+    // The committed writes and their events still reach the caller, so the
+    // contact-created automations are not lost to a cache outage.
+    expect(result.updatedContacts).toBe(1)
+    expect(result.importedContacts).toBe(1)
+    expect(result.newContactCreatedEvents).toHaveLength(1)
+    expect(result.newContactCreatedEvents[0]?.sourceId).toBe("s-new")
   })
 
   test("cancels pending message cleanup for every resolved inbox identity", async () => {

@@ -161,6 +161,39 @@ describe("bulkImportChannelContacts", () => {
     expect(merged.email).toBe("zoe@example.com")
   })
 
+  it("keeps a placeholder-name marker through dedup, whichever duplicate carries it", async () => {
+    const link = {
+      sourceId: "src-1",
+      contactId: "id-1",
+      contactInboxId: "ci-1",
+      conversationId: "conv-1",
+    }
+    stubNewContactsResolution([link])
+    await bulkImportChannelContacts({
+      inbox,
+      workspaceId,
+      contacts: [
+        contact("src-1", { refreshableName: false }),
+        contact("src-1"),
+      ],
+    })
+
+    stubNewContactsResolution([link])
+    await bulkImportChannelContacts({
+      inbox,
+      workspaceId,
+      contacts: [
+        contact("src-1"),
+        contact("src-1", { refreshableName: false }),
+      ],
+    })
+
+    const [first] = mockResolveOrCreateContactLinks.mock.calls[0]
+    const [second] = mockResolveOrCreateContactLinks.mock.calls[1]
+    expect(first.dedup.get("src-1").refreshableName).toBe(false)
+    expect(second.dedup.get("src-1").refreshableName).toBe(false)
+  })
+
   it("passes only entries carrying a sourceUserId into sourceUserIds", async () => {
     stubNewContactsResolution([
       {

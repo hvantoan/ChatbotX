@@ -5,10 +5,10 @@ import {
   type ZaloPersonalGroupReplyConfig,
 } from "@inboxos.io/database/schema"
 import { type EncryptedData, encryptUtils } from "@inboxos.io/encryption"
-import type { IncomingContact } from "@inboxos.io/sdk"
 import { createId } from "@inboxos.io/utils"
 import { z } from "zod"
 import type { ContactRefreshFields } from "../coexist-import/service"
+import type { ChannelContactImportEntry } from "../contact/bulk-import-channel-contacts"
 import { bulkImportChannelContacts } from "../contact/bulk-import-channel-contacts"
 import { channelDuplicatedException } from "../errors"
 import { inboxService } from "../inbox"
@@ -234,9 +234,11 @@ export const integrationZaloPersonalService = {
    * friends the account never chatted with. Contacts already imported for this
    * inbox are refreshed with the friend's current Zalo display name and avatar
    * — a Sync is the user asking for the latest data, so the Zalo name wins over
-   * a hand-edited one. The sourceId is the friend's Zalo user id — the same one
-   * an incoming 1-1 message resolves to — so a later message lands on the
-   * imported contact.
+   * a hand-edited one. When Zalo has no name for a friend the gateway falls
+   * back to the user id; that placeholder is kept out of the refresh so it
+   * never replaces a real stored name. The sourceId is the friend's Zalo user
+   * id — the same one an incoming 1-1 message resolves to — so a later message
+   * lands on the imported contact.
    */
   importFriends: async (input: {
     id: string
@@ -252,6 +254,9 @@ export const integrationZaloPersonalService = {
         firstName: friend.displayName,
         ...(friend.avatar ? { avatar: friend.avatar } : {}),
         ...(friend.phoneNumber ? { phoneNumber: friend.phoneNumber } : {}),
+        ...(friend.displayName === friend.userId
+          ? { refreshableName: false }
+          : {}),
       })),
     }),
 
@@ -261,8 +266,10 @@ export const integrationZaloPersonalService = {
    * otherwise stay invisible until someone writes. Groups already imported are
    * refreshed with the current name and avatar from Zalo (never cleared when
    * Zalo reports none), so the legacy fallback of showing the thread id as the
-   * name is repaired by the next Sync. The sourceId is the group thread id an
-   * inbound message resolves to.
+   * name is repaired by the next Sync. A group Zalo still has no name for
+   * carries the gateway's `Group <groupId>` placeholder, which is kept out of
+   * the refresh. The sourceId is the group thread id an inbound message
+   * resolves to.
    */
   importGroups: async (input: {
     id: string
@@ -277,6 +284,7 @@ export const integrationZaloPersonalService = {
         sourceId: group.sourceId,
         firstName: group.name,
         ...(group.avatar ? { avatar: group.avatar } : {}),
+        ...(isPlaceholderGroupName(group) ? { refreshableName: false } : {}),
       })),
     }),
 
@@ -355,6 +363,20 @@ export const integrationZaloPersonalService = {
 }
 
 /**
+ * The gateway falls back to `Group <groupId>` when Zalo has no name for a group
+ * (`listGroups` in `apps/zalo-personal-gateway/src/session-manager.ts`). That
+ * string is a placeholder, not a display name, so a refresh must keep the
+ * contact's stored name. Derived from the `group:` sourceId the group resolves
+ * to, so no extra field has to cross the gateway boundary.
+ */
+const GROUP_CONTACT_SOURCE_PREFIX = "group:"
+
+const isPlaceholderGroupName = (group: ZaloPersonalGroupContact): boolean =>
+  group.sourceId.startsWith(GROUP_CONTACT_SOURCE_PREFIX) &&
+  group.name ===
+    `Group ${group.sourceId.slice(GROUP_CONTACT_SOURCE_PREFIX.length)}`
+
+/**
  * Resolves the integration's inbox and bulk-imports the contacts in bounded
  * batches. Friend and group import differ only in how a contact's sourceId
  * and display name are derived, so both go through here.
@@ -362,7 +384,7 @@ export const integrationZaloPersonalService = {
 async function importInboxContacts(input: {
   id: string
   workspaceId: string
-  contacts: IncomingContact[]
+  contacts: ChannelContactImportEntry[]
   refreshExisting?: ContactRefreshFields
 }): Promise<{ total: number; imported: number; updated: number } | null> {
   const row = await db.query.integrationZaloPersonalModel.findFirst({
