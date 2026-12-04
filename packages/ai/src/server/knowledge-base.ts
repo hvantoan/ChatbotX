@@ -6,6 +6,12 @@ import {
   type EmbeddingProvider,
   resolveEmbeddingModel,
 } from "./embedding-model"
+import { resolveEmbeddingSimilarityThreshold } from "./embedding-similarity"
+
+export {
+  embeddingSimilarityThresholds,
+  resolveEmbeddingSimilarityThreshold,
+} from "./embedding-similarity"
 
 const REGEX_NUMERIC_ID = /^\d+$/
 
@@ -39,13 +45,6 @@ export type FileSearchConfig = {
   similarityThreshold?: number
   maxResults: number
 }
-
-export const embeddingSimilarityThresholds = {
-  openai: 0.7,
-  gemini: 0.55,
-  // OpenAI-compatible embeddings default to text-embedding-3-small.
-  openaiCompatible: 0.7,
-} as const satisfies Record<EmbeddingProvider, number>
 
 async function createQueryEmbedding(query: string, workspaceId: string) {
   const resolvedEmbeddingModel = await resolveEmbeddingModel(workspaceId)
@@ -85,9 +84,11 @@ export async function searchKnowledgeChunks(
   const numericIds = config.selectedFileIds.filter((id) =>
     REGEX_NUMERIC_ID.test(id),
   )
+  // An explicit threshold (a trial search or a tool option) still wins over
+  // the provider default and its env override.
   const similarityThreshold =
     config.similarityThreshold ??
-    embeddingSimilarityThresholds[queryEmbedding.provider]
+    resolveEmbeddingSimilarityThreshold(queryEmbedding.provider)
   const appliedConfig = {
     provider: queryEmbedding.provider,
     modelId: queryEmbedding.modelId,

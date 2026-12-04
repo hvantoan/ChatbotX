@@ -7,10 +7,8 @@ import type { AIEmbeddingStatus } from "@inboxos.io/database/partials"
 import type { AIFileModel } from "@inboxos.io/database/types"
 import { toolPrefixes } from "../constants"
 import { logger } from "../logger"
-import {
-  embeddingSimilarityThresholds,
-  searchKnowledgeChunks,
-} from "./knowledge-base"
+import { resolveEmbeddingSimilarityThreshold } from "./embedding-similarity"
+import { searchKnowledgeChunks } from "./knowledge-base"
 import { DEFAULT_FILE_SEARCH_MAX_RESULTS } from "./retrieval/constants"
 import { parseToolIds } from "./toolset"
 
@@ -185,10 +183,12 @@ export async function searchAIFiles(
     }
   })
   const fileNameById = new Map(files.map((file) => [file.id, file.name]))
-  // The agent always runs on the provider default and the tool's top-k, so a
-  // trial threshold never changes `usedByAgent`.
-  const defaultThreshold =
-    embeddingSimilarityThresholds[searched.appliedConfig.provider]
+  // The agent always runs on the provider's effective default (including the
+  // OpenAI-compatible env override) and the tool's top-k, so a trial threshold
+  // never changes `usedByAgent`.
+  const defaultThreshold = resolveEmbeddingSimilarityThreshold(
+    searched.appliedConfig.provider,
+  )
   const results = searched.matches.map((match) => {
     // What the agent's own tool would return from these files: the provider
     // default threshold and top 5, never the trial threshold.

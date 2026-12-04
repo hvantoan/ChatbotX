@@ -31,6 +31,21 @@ OPENAI_COMPATIBLE_EMBEDDING_MODEL=text-embedding-3-small
 
 Connecting an OpenAI-compatible integration is enough for every AI-file gate: uploading a knowledge file, installing a template that carries knowledge files, and the test search all accept it, because the gate (`assertEmbeddingProviderConfigured`) and the resolver share one query for "an enabled integration exists". A disabled integration counts as not configured, so a workspace with only disabled OpenAI-compatible rows is still rejected with `noEmbeddingProvider`.
 
+### Similarity threshold
+
+A chunk is handed to the AI agent only when its cosine similarity is **strictly greater** than the provider's threshold. `openai` and `openaiCompatible` default to **0.4**; `gemini` keeps **0.55**. Vietnamese questions against Vietnamese chunks score lower than English pairs — a correct answer often lands around 0.45–0.6 — so the previous 0.7 default hid real knowledge and made the agent answer "I don't know" from a file that did contain the answer. Top-k (`maxResults`) is unchanged.
+
+Override the threshold for a self-hosted OpenAI-compatible gateway with:
+
+```env
+OPENAI_COMPATIBLE_EMBEDDING_SIMILARITY_THRESHOLD=0.45
+```
+
+- Read on every search, not at boot: changing it needs a process restart to refresh the environment but no rebuild or re-embedding.
+- Only a finite number strictly inside **(0, 1)** is accepted. Unset, empty, non-numeric (`abc`), `0`, `1`, or out of range (`1.5`, `-0.2`) silently falls back to `0.4` — the search never fails because of this variable.
+- It applies to the `openaiCompatible` provider only. Workspaces embedding through `openai` keep 0.4 and through `gemini` keep 0.55 regardless of this variable.
+- A trial threshold passed explicitly to the test-query search (or a tool option) still wins; the env value defines the **agent default** shown as `appliedConfig.agentDefaultThreshold` and used for `agentVisible` / `usedByAgent`.
+
 Constraints:
 
 - **1536 dimensions.** `AIEmbedding.embedding` (`packages/database/src/schema/ai-embedding.ts`) and `AIConversationEmbedding.embedding` (`packages/database/src/schema/ai-conversation-embedding.ts`) are fixed `vector(1536)`. The gateway model must return 1536 values (`text-embedding-3-small`, `text-embedding-ada-002`); any other width fails on insert and leaves the file unindexed.
