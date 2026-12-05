@@ -144,6 +144,15 @@ const scrubValue = (value: unknown, depth = 0): MasterAgentTraceJson => {
   return String(value)
 }
 
+/**
+ * The trace's own credential scrubber, exposed for callers that hand a tool
+ * result to a model: once a payload is serialized, a token is plain text and
+ * key-based redaction can no longer see it. Redacting first (and only through
+ * this function) keeps one scrubbing rule for storage and for the prompt.
+ */
+export const scrubMasterAgentPayload = (value: unknown): MasterAgentTraceJson =>
+  scrubValue(value)
+
 const stringify = (value: MasterAgentTraceJson): string => {
   try {
     return JSON.stringify(value) ?? String(value)

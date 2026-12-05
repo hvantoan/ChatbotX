@@ -10,6 +10,7 @@ import {
   defuseRoleLabels,
   truncateUtf8,
   untrustedDataRule,
+  wrapOperationalGuide,
 } from "../untrusted-content"
 import type { MasterAgentGuideGroup } from "./router"
 
@@ -91,8 +92,13 @@ export const buildMasterAgentInstructions = (
     `Current time: ${TURN_TIME_FORMATTER.format(props.now)} (${MASTER_AGENT_TIMEZONE}).`,
   )
   if (props.guide) {
+    // Same framing as the `get_guide` tool returns, so the preloaded and the
+    // fetched guide are one class: a trusted checklist to follow.
     sections.push(
-      `Operational guide (${props.guide.group}):\n${props.guide.content}`,
+      wrapOperationalGuide({
+        name: props.guide.group,
+        content: props.guide.content,
+      }),
     )
   }
   if (props.chatMode) {
@@ -156,6 +162,13 @@ const SUMMARY_MAX_TOKENS = 600
 const SUMMARY_LINE_CHARS = 160
 
 /**
+ * Floor for the summary's own share. A newest message can legitimately fill
+ * the whole budget; the summary then overshoots by at most this much instead
+ * of disappearing and silently losing the conversation's earlier decisions.
+ */
+const SUMMARY_MIN_TOKENS = 24
+
+/**
  * Deliberately rough: four characters per token is close enough to keep a
  * prompt bounded across models, and it needs no tokenizer dependency in the
  * worker.
@@ -179,7 +192,12 @@ const collapse = (value: string): string => value.replace(/\s+/g, " ").trim()
 
 const excerpt = (value: string, maxChars: number): string => {
   const text = collapse(value)
-  return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text
+  // Cut by code point: slicing UTF-16 units can split a surrogate pair, and
+  // the summary is stored in JSONB, which rejects an unpaired surrogate.
+  const points = Array.from(text)
+  return points.length > maxChars
+    ? `${points.slice(0, maxChars).join("")}…`
+    : text
 }
 
 const traceToolNames = (trace: MasterAgentTurnTrace): string[] => {
@@ -249,57 +267,80 @@ export const buildMasterAgentHistory = (input: {
     return []
   }
 
-  const kept: ModelMessage[] = []
-  let used = 0
-  let firstKeptIndex = completed.length
+  type Selection = {
+    kept: ModelMessage[]
+    used: number
+    firstKeptIndex: number
+  }
 
-  const newest = completed.at(-1)
-  const newestCost = newest
-    ? estimateTokens(newest.content) + MESSAGE_OVERHEAD_TOKENS
-    : 0
-  if (newest && newestCost > maxTokens) {
-    // The turn's own request must reach the model even alone.
-    kept.push({
-      role: roleOf(newest),
-      content: truncateToTokenBudget(
-        newest.content,
-        maxTokens - MESSAGE_OVERHEAD_TOKENS,
-      ),
-    })
-    used = maxTokens
-    firstKeptIndex = completed.length - 1
-  } else {
+  /**
+   * Keeps the newest messages that fit `budget`. Called twice: once to learn
+   * whether anything will be omitted, then again with the summary's share
+   * already deducted — reserving that share up front is what stops the old
+   * messages from being dropped without a summary when the recent ones happen
+   * to fill almost the whole budget.
+   */
+  const selectRecent = (budget: number): Selection => {
+    const kept: ModelMessage[] = []
+    let used = 0
+    let firstKeptIndex = completed.length
+
+    const newest = completed.at(-1)
+    const newestCost = newest
+      ? estimateTokens(newest.content) + MESSAGE_OVERHEAD_TOKENS
+      : 0
+    if (newest && newestCost > budget) {
+      // The turn's own request must reach the model even alone.
+      kept.push({
+        role: roleOf(newest),
+        content: truncateToTokenBudget(
+          newest.content,
+          budget - MESSAGE_OVERHEAD_TOKENS,
+        ),
+      })
+      used = budget
+      firstKeptIndex = completed.length - 1
+      return { kept, used, firstKeptIndex }
+    }
+
     for (let index = completed.length - 1; index >= 0; index -= 1) {
       const message = completed[index]
       if (!message) {
         break
       }
       const cost = estimateTokens(message.content) + MESSAGE_OVERHEAD_TOKENS
-      if (used + cost > maxTokens) {
+      if (used + cost > budget) {
         break
       }
       kept.unshift({ role: roleOf(message), content: message.content })
       used += cost
       firstKeptIndex = index
     }
+    return { kept, used, firstKeptIndex }
   }
 
-  const omitted = completed.slice(0, firstKeptIndex)
+  let selection = selectRecent(maxTokens)
+  if (selection.firstKeptIndex > 0) {
+    const reserve = Math.min(SUMMARY_MAX_TOKENS, Math.floor(maxTokens / 4))
+    selection = selectRecent(maxTokens - reserve)
+  }
+
+  const omitted = completed.slice(0, selection.firstKeptIndex)
   if (omitted.length === 0) {
-    return kept
+    return selection.kept
   }
 
-  const summaryBudget = Math.min(SUMMARY_MAX_TOKENS, maxTokens - used)
-  if (summaryBudget < 40) {
-    return kept
-  }
+  const summaryBudget = Math.min(SUMMARY_MAX_TOKENS, maxTokens - selection.used)
   const lines = [
     `Earlier turns of this conversation (${omitted.length}), summarized for context — ${untrustedDataRule("this block is")}`,
     ...omitted.map(summarizeTurn),
   ]
-  kept.unshift({
+  selection.kept.unshift({
     role: "user",
-    content: truncateUtf8(lines.join("\n"), summaryBudget * 4).text,
+    content: truncateUtf8(
+      lines.join("\n"),
+      Math.max(SUMMARY_MIN_TOKENS, summaryBudget) * 4,
+    ).text,
   })
-  return kept
+  return selection.kept
 }

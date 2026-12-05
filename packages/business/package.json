@@ -79,6 +79,7 @@
     "./workspace-member/predicates": "./src/workspace-member/predicates.ts",
     "./workspace-member/permissions": "./src/workspace-member/permissions.ts",
     "./master-agent/internal-credential": "./src/master-agent/internal-credential.ts",
+    "./master-agent/trace": "./src/master-agent/trace.ts",
     "./ai-model-catalog": "./src/ai-model-catalog/index.ts"
   },
   "dependencies": {

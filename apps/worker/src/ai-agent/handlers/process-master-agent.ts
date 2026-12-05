@@ -4,6 +4,7 @@ import {
   masterAgentService,
   workspaceService,
 } from "@inboxos.io/business"
+import { scrubMasterAgentPayload } from "@inboxos.io/business/master-agent/trace"
 import type {
   AIAgentProviderModels,
   MasterAgentTurnTraceError,
@@ -32,7 +33,10 @@ import {
   searchCatalogTools,
 } from "../../lib/master-agent/run"
 import { toTraceSteps } from "../../lib/master-agent/trace"
-import { markUntrustedToolResult } from "../../lib/untrusted-content"
+import {
+  markUntrustedToolResult,
+  wrapOperationalGuide,
+} from "../../lib/untrusted-content"
 
 /**
  * Discovery plus several mutations can chain inside one request — a Zoom
@@ -40,6 +44,16 @@ import { markUntrustedToolResult } from "../../lib/untrusted-content"
  * Twelve steps leaves slack for two mistakes before the ceiling truncates it.
  */
 const MASTER_AGENT_MAX_STEPS = 12
+
+/**
+ * Every tool result the model reads is redacted first, then fenced and capped.
+ * The redaction is the trace's own scrubber: an auto-approved create-channel
+ * response carries a live one-time token, and once the payload is a string the
+ * key-based scrubber can no longer spot it — so it never becomes a string
+ * unredacted. The trace write scrubs again (idempotent) for the stored copy.
+ */
+const guardedToolResult = (toolName: string, value: unknown): string =>
+  markUntrustedToolResult(scrubMasterAgentPayload(value), { toolName })
 
 /**
  * The meta-tools are the whole toolbox: the catalog behind them is the
@@ -55,9 +69,7 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       query: z.string().describe("The capability you are looking for"),
     }),
     execute: async ({ query }) =>
-      markUntrustedToolResult(await searchCatalogTools(query), {
-        toolName: "search_tools",
-      }),
+      guardedToolResult("search_tools", await searchCatalogTools(query)),
   }),
   inspect_tool: tool({
     description:
@@ -66,9 +78,7 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       name: z.string().describe("Exact tool name returned by search_tools"),
     }),
     execute: async ({ name }) =>
-      markUntrustedToolResult(await inspectCatalogTool(name), {
-        toolName: "inspect_tool",
-      }),
+      guardedToolResult("inspect_tool", await inspectCatalogTool(name)),
   }),
   call_tool: tool({
     description:
@@ -93,12 +103,9 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       if (outcome.kind === "error") {
         // API error bodies are workspace data too (and may be huge): the whole
         // message is marked and capped like any other tool result.
-        return markUntrustedToolResult(
-          { error: outcome.message },
-          { toolName: "call_tool" },
-        )
+        return guardedToolResult("call_tool", { error: outcome.message })
       }
-      return markUntrustedToolResult(outcome.body, { toolName: "call_tool" })
+      return guardedToolResult("call_tool", outcome.body)
     },
   }),
   get_guide: tool({
@@ -107,8 +114,15 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
     inputSchema: z.object({
       name: z.string().describe("Guide name"),
     }),
-    execute: async ({ name }) =>
-      markUntrustedToolResult(readGuide(name), { toolName: "get_guide" }),
+    execute: ({ name }) => {
+      const guide = readGuide(name)
+      // A real guide is the product's own checklist, the same class as the one
+      // the router preloads: trusted operational reference. An unknown-name
+      // error echoes caller input, so it stays untrusted and capped.
+      return "content" in guide
+        ? wrapOperationalGuide({ name, content: guide.content })
+        : guardedToolResult("get_guide", guide)
+    },
   }),
 })
 

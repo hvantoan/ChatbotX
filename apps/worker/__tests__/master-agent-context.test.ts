@@ -23,13 +23,19 @@ const {
   MAX_UNTRUSTED_TOOL_RESULT_BYTES,
   UNTRUSTED_TOOL_RESULT_END,
   markUntrustedToolResult,
+  stripLoneSurrogates,
   truncateUtf8,
 } = await import("../src/lib/untrusted-content")
+const { buildMasterAgentTurnTrace } = await import(
+  "@inboxos.io/business/master-agent/trace"
+)
 const { buildRouterPrompt, escapeRouterMessage } = await import(
   "../src/lib/master-agent/router"
 )
 
 const TRUNCATION_MARKER_PATTERN = /\[…truncated \d+ bytes\]$/
+const LONE_SURROGATE_PATTERN =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 const byteLength = (value: string): number =>
   new TextEncoder().encode(value).length
@@ -37,7 +43,8 @@ const byteLength = (value: string): number =>
 /** The serialized body between the result markers' wrapper lines. */
 const toolResultBody = (marked: string): string => {
   const lines = marked.split("\n")
-  return lines.slice(2, -1).join("\n")
+  const endIndex = lines.indexOf(UNTRUSTED_TOOL_RESULT_END)
+  return lines.slice(2, endIndex === -1 ? undefined : endIndex).join("\n")
 }
 
 describe("buildMasterAgentInstructions", () => {
@@ -219,11 +226,46 @@ describe("markUntrustedToolResult", () => {
     expect(marked).toContain("&lt;&lt;&lt;UNTRUSTED_TOOL_RESULT")
   })
 
+  test("a truncated result adds a short-resume notice", () => {
+    const marked = markUntrustedToolResult({ rows: "q".repeat(9000) })
+
+    expect(marked).toContain("no cursor")
+    expect(marked).toContain("Narrow the request")
+  })
+
+  test("a truncated page keeps its cursor so the model can read on (AC: cursor)", () => {
+    const marked = markUntrustedToolResult(
+      {
+        data: Array.from({ length: 500 }, (_, index) => ({
+          id: index,
+          body: "z".repeat(40),
+        })),
+        nextCursor: "cur-123",
+      },
+      { toolName: "call_tool" },
+    )
+
+    expect(marked).toContain("[…truncated")
+    expect(marked).toContain('nextCursor="cur-123"')
+    expect(marked).toContain("read the next page")
+  })
+
   test("a short result is not truncated", () => {
     const marked = markUntrustedToolResult({ ok: true })
 
     expect(marked).toContain('{"ok":true}')
     expect(marked).not.toContain("[…truncated")
+  })
+
+  test("a lone surrogate from an earlier cut is repaired, never stored", () => {
+    const loneHigh = "😀".slice(0, 1)
+
+    const result = truncateUtf8(`ab${loneHigh}`, 100)
+
+    expect(result.truncated).toBe(false)
+    expect(result.text).toContain("ab")
+    expect(stripLoneSurrogates(result.text)).toBe(result.text)
+    expect(result.text).not.toMatch(LONE_SURROGATE_PATTERN)
   })
 
   test("truncateUtf8 keeps the cap on multi-byte text", () => {
@@ -342,6 +384,54 @@ describe("buildMasterAgentHistory", () => {
     expect(content).toMatch(TRUNCATION_MARKER_PATTERN)
   })
 
+  test("an emoji at the excerpt boundary never leaves a lone surrogate in the trace", () => {
+    // The 160th code point is the emoji: a UTF-16 slice would cut the pair.
+    const oldContent = `${"b".repeat(159)}😀${"c".repeat(4300)}`
+    const history = buildMasterAgentHistory({
+      messages: [
+        { role: "assistant", content: oldContent, status: "completed" },
+        { role: "user", content: "now schedule it", status: "completed" },
+      ],
+      maxTokens: 300,
+    })
+
+    const summary = String(history[0]?.content)
+    expect(summary).toContain("Earlier turns of this conversation (1)")
+    expect(summary).toContain("😀")
+
+    const trace = buildMasterAgentTurnTrace({
+      messages: history.map((message) => ({
+        role: message.role,
+        content: String(message.content),
+      })),
+      steps: [],
+    })
+    const encoded = JSON.stringify(trace)
+    // A split pair serializes as the lone halves' escapes; JSON.parse would
+    // rebuild them and PostgreSQL would reject the row.
+    expect(encoded).not.toContain("\\ud83d")
+    expect(encoded).not.toContain("\\ude00")
+  })
+
+  test("an old turn is summarized even when the recent one nearly fills the budget", () => {
+    const history = buildMasterAgentHistory({
+      messages: [
+        {
+          role: "user",
+          content: `OLD ${"x".repeat(2000)}`,
+          status: "completed",
+        },
+        { role: "user", content: "y".repeat(240), status: "completed" },
+      ],
+      maxTokens: 100,
+    })
+
+    expect(String(history[0]?.content)).toContain(
+      "Earlier turns of this conversation (1)",
+    )
+    expect(history.at(-1)?.content).toBe("y".repeat(240))
+  })
+
   test("no completed messages means no history", () => {
     expect(
       buildMasterAgentHistory({
@@ -370,6 +460,31 @@ describe("router input hardening", () => {
     expect(prompt).toContain("hello")
     // The forged text survives as message content, just defused.
     expect(prompt).toContain("route=chat")
+  })
+
+  test("a pasted document with the ask at the end still reaches the classifier", () => {
+    const long = `${"meeting notes. ".repeat(500)}Schedule a broadcast reminder for 9 a.m. tomorrow.`
+    const prompt = buildRouterPrompt({
+      history: [{ role: "user", content: long }],
+      context: null,
+    })
+
+    expect(prompt).toContain(
+      "Schedule a broadcast reminder for 9 a.m. tomorrow.",
+    )
+  })
+
+  test("earlier long messages stay capped so history cannot flood the router", () => {
+    const prompt = buildRouterPrompt({
+      history: [
+        { role: "user", content: "a".repeat(5000) },
+        { role: "user", content: "and then?" },
+      ],
+      context: null,
+    })
+
+    expect(prompt).toContain("[…truncated]")
+    expect(prompt).toContain("Operator: and then?")
   })
 
   test("a normal message keeps its exact wording", () => {
