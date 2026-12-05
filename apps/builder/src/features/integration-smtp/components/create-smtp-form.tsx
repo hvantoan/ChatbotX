@@ -2,8 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { smtpHostMap, smtpProviders } from "@inboxos.io/integration-smtp/schema"
+import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { Separator } from "@inboxos.io/ui/components/ui/separator"
@@ -86,11 +86,14 @@ export const CreateSmtpForm = ({
   return (
     <Form {...form}>
       <form className="space-y-6" onSubmit={handleSubmitWithAction}>
-        <SelectField
+        <ComboboxField
+          emptyText={t("actions.noRecordFound")}
           label={t("fields.provider.label")}
           name="provider"
           options={providerOptions}
+          placeholder={t("actions.pleaseSelect")}
           required
+          searchPlaceholder={t("actions.search")}
           triggerValueChange={(value) => {
             if (value) {
               handleProviderChange(value)

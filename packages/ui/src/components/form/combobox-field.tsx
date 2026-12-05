@@ -1,61 +1,10 @@
 "use client"
 
-import { FormFieldWrapper } from "@inboxos.io/ui/components/form/field-wrapper"
-import { Button } from "@inboxos.io/ui/components/ui/button"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@inboxos.io/ui/components/ui/command"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@inboxos.io/ui/components/ui/popover"
-import { cn } from "@inboxos.io/ui/lib/utils"
-import { Check, ChevronsUpDown } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import type { FieldPath, FieldValues } from "react-hook-form"
-import { CLEAR_VALUE } from "./constants"
+import { Autocomplete } from "./autocomplete"
+import { FormFieldWrapper } from "./field-wrapper"
 import type { SelectOption } from "./select-field"
-
-type OptionItemProps = {
-  option: SelectOption
-  selectedValue: string | undefined
-  onSelect: (value: string) => void
-  disabled?: boolean
-  groupLabel?: string
-}
-
-export const OptionItem = ({
-  option,
-  selectedValue,
-  onSelect,
-  disabled,
-  groupLabel,
-}: OptionItemProps) => {
-  const isSelected = option.value === selectedValue
-  return (
-    <CommandItem
-      disabled={disabled}
-      keywords={groupLabel ? [option.label, groupLabel] : [option.label]}
-      onSelect={() => onSelect(option.value)}
-      value={option.value}
-    >
-      {option.icon && <option.icon className="h-4 w-4" />}
-      {option.label}
-      <Check
-        className={cn(
-          "ms-auto h-4 w-4",
-          isSelected ? "opacity-100" : "opacity-0",
-        )}
-      />
-    </CommandItem>
-  )
-}
 
 export type ComboboxFieldProps<T extends FieldValues> = {
   name: FieldPath<T>
@@ -71,7 +20,7 @@ export type ComboboxFieldProps<T extends FieldValues> = {
   options: SelectOption[]
   className?: string
   popoverClassName?: string
-  side?: React.ComponentProps<typeof PopoverContent>["side"]
+  side?: React.ComponentProps<typeof Autocomplete>["side"]
   triggerValueChange?: (value: string) => void
   disableValues?: string[]
   portal?: boolean
@@ -81,6 +30,11 @@ export type ComboboxFieldProps<T extends FieldValues> = {
   disabled?: boolean
 }
 
+/**
+ * A react-hook-form field whose value is picked from a list with type-to-filter
+ * (an Autocomplete). Use this instead of `SelectField` for every value picker:
+ * a long provider/model/list stays reachable by typing, and keyboard only.
+ */
 export function ComboboxField<T extends FieldValues>({
   className,
   popoverClassName,
@@ -104,18 +58,16 @@ export function ComboboxField<T extends FieldValues>({
   emptyValue,
   disabled,
 }: ComboboxFieldProps<T>) {
-  const [open, setOpen] = useState(false)
-
-  const flattenedOptions = useMemo(
-    () => options.flatMap((option) => option.children ?? [option]),
-    [options],
-  )
-
-  const optionMap = useMemo(
-    () =>
-      new Map(flattenedOptions.map((option) => [option.value, option.label])),
-    [flattenedOptions],
-  )
+  // `disableValues` is the older form-field way to grey out options; fold it
+  // into the option list so `Autocomplete` only has to read `option.disabled`.
+  const optionsWithDisabled = useMemo(() => {
+    const disable = (option: SelectOption): SelectOption => ({
+      ...option,
+      disabled: option.disabled ?? disableValues?.includes(option.value),
+      children: option.children?.map(disable),
+    })
+    return options.map(disable)
+  }, [options, disableValues])
 
   return (
     <FormFieldWrapper<T>
@@ -127,104 +79,31 @@ export function ComboboxField<T extends FieldValues>({
       name={name}
       required={required}
     >
-      {(field) => {
-        // Resolve the label for the current value, including an empty-value
-        // "none" option so a cleared selection can still show its marker.
-        const selectedLabel = optionMap.get(field.value ?? "") ?? null
-
-        const handleSelect = (value: string) => {
-          if (value === CLEAR_VALUE) {
+      {(field) => (
+        <Autocomplete
+          allowClear={allowClear}
+          ariaLabel={label}
+          className={className}
+          clearLabel={clearLabel}
+          disabled={disabled}
+          emptyText={emptyText}
+          onClear={() => {
             field.onChange(emptyValue as T[FieldPath<T>])
             triggerValueChange?.("")
-            setOpen(false)
-            return
-          }
-          field.onChange(value as T[FieldPath<T>])
-          triggerValueChange?.(value)
-          setOpen(false)
-        }
-
-        return (
-          <Popover modal={true} onOpenChange={setOpen} open={open}>
-            <PopoverTrigger
-              render={
-                <Button
-                  aria-expanded={open}
-                  aria-label={label || "Select option"}
-                  className={cn(
-                    "w-full justify-between",
-                    className,
-                    !field.value && "text-muted-foreground",
-                  )}
-                  disabled={disabled}
-                  role="combobox"
-                  variant="outline"
-                >
-                  <span className="min-w-0 truncate">
-                    {selectedLabel || placeholder || "Please select..."}
-                  </span>
-                  <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
-                </Button>
-              }
-            />
-            <PopoverContent
-              align="start"
-              className={cn("w-50 p-0", popoverClassName)}
-              portal={portal}
-              side={side}
-            >
-              <Command>
-                <CommandInput
-                  className="h-9"
-                  placeholder={searchPlaceholder ?? "Search..."}
-                />
-                <CommandList>
-                  <CommandEmpty>{emptyText ?? "No record found."}</CommandEmpty>
-                  {allowClear && (
-                    <CommandItem
-                      className="text-muted-foreground"
-                      onSelect={() => handleSelect(CLEAR_VALUE)}
-                      value={clearLabel || "----"}
-                    >
-                      {clearLabel || "----"}
-                      <Check
-                        className={cn(
-                          "ms-auto h-4 w-4",
-                          field.value ? "opacity-0" : "opacity-100",
-                        )}
-                      />
-                    </CommandItem>
-                  )}
-                  {options.map((option) =>
-                    option.children ? (
-                      <CommandGroup heading={option.label} key={option.value}>
-                        {option.children.map((child) => (
-                          <OptionItem
-                            disabled={disableValues?.includes(child.value)}
-                            groupLabel={option.label}
-                            key={child.value}
-                            onSelect={handleSelect}
-                            option={child}
-                            selectedValue={field.value}
-                          />
-                        ))}
-                      </CommandGroup>
-                    ) : (
-                      <OptionItem
-                        disabled={disableValues?.includes(option.value)}
-                        key={option.value}
-                        onSelect={handleSelect}
-                        option={option}
-                        selectedValue={field.value}
-                      />
-                    ),
-                  )}
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-        )
-      }}
+          }}
+          onValueChange={(value) => {
+            field.onChange(value as T[FieldPath<T>])
+            triggerValueChange?.(value)
+          }}
+          options={optionsWithDisabled}
+          placeholder={placeholder}
+          popoverClassName={popoverClassName}
+          portal={portal}
+          searchPlaceholder={searchPlaceholder}
+          side={side}
+          value={field.value}
+        />
+      )}
     </FormFieldWrapper>
   )
 }

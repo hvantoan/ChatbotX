@@ -28,10 +28,16 @@ const options = [
   { label: "Beta", value: "beta" },
 ]
 
-const ComboboxHarness = ({ portal }: { portal?: boolean }) => {
+const ComboboxHarness = ({
+  portal,
+  defaultValue = "",
+}: {
+  portal?: boolean
+  defaultValue?: string
+}) => {
   const form = useForm<ComboboxForm>({
     defaultValues: {
-      field: "",
+      field: defaultValue,
     },
   })
 
@@ -43,6 +49,7 @@ const ComboboxHarness = ({ portal }: { portal?: boolean }) => {
         options={options}
         portal={portal}
       />
+      <output data-testid="field-value">{form.watch("field")}</output>
     </FormProvider>
   )
 }
@@ -99,5 +106,31 @@ describe("ComboboxField", () => {
     })
 
     expect(container.textContent).toContain("Alpha")
+  })
+
+  test("pressing Enter without filtering keeps the saved option", () => {
+    act(() => {
+      root.render(<ComboboxHarness defaultValue="beta" />)
+    })
+
+    const trigger = container.querySelector("button[role='combobox']")
+    expect(trigger?.textContent).toContain("Beta")
+
+    act(() => {
+      trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+
+    const input = document.querySelector("[data-slot='command-input']")
+    expect(input).not.toBeNull()
+
+    act(() => {
+      input?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      )
+    })
+
+    expect(
+      container.querySelector("[data-testid='field-value']")?.textContent,
+    ).toBe("beta")
   })
 })

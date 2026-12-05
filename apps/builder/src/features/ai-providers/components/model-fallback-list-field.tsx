@@ -5,14 +5,8 @@ import type {
   AIAgentProvider,
   AIAgentProviderModels,
 } from "@inboxos.io/database/partials"
+import { Autocomplete } from "@inboxos.io/ui/components/form/autocomplete"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@inboxos.io/ui/components/ui/select"
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { getAiProviderLabelKey } from "@/features/ai-agents/lib/ai-provider-label"
@@ -173,10 +167,13 @@ export function ModelFallbackListField({
       <div className="flex flex-col gap-2">
         {rows.map((row, index) => (
           <div className="flex items-center gap-2" key={row.key}>
-            <Select
+            <Autocomplete
+              ariaLabel={tFields("fields.provider.label")}
+              className="w-48 shrink-0"
               disabled={disabled}
+              emptyText={tFields("actions.noRecordFound")}
               onValueChange={(next) => {
-                const [kind, value] = String(next).split(":", 2)
+                const [kind, value] = next.split(":", 2)
                 // SAFETY: the option values are built from `aiChatProviders`
                 // (typed `AIAgentProvider`) and this workspace's integrations,
                 // so the parsed segment is one of those two shapes.
@@ -189,37 +186,26 @@ export function ModelFallbackListField({
                   model: defaultModelFor(source),
                 })
               }}
+              options={[
+                ...aiChatProviders.map((provider) => ({
+                  label: tFields(
+                    getAiProviderLabelKey(provider.provider) as never,
+                  ),
+                  value: `provider:${provider.provider}`,
+                })),
+                ...integrations.map((integration) => ({
+                  label: getOpenaiCompatibleIntegrationLabel(integration),
+                  value: `openaiCompatible:${integration.id}`,
+                })),
+              ]}
+              placeholder={tFields("actions.pleaseSelect")}
+              searchPlaceholder={tFields("actions.search")}
               value={
                 row.source.integrationId
                   ? `openaiCompatible:${row.source.integrationId}`
                   : `provider:${row.source.provider}`
               }
-            >
-              <SelectTrigger
-                aria-label={tFields("fields.provider.label")}
-                className="w-48 shrink-0"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {aiChatProviders.map((provider) => (
-                  <SelectItem
-                    key={provider.provider}
-                    value={`provider:${provider.provider}`}
-                  >
-                    {tFields(getAiProviderLabelKey(provider.provider) as never)}
-                  </SelectItem>
-                ))}
-                {integrations.map((integration) => (
-                  <SelectItem
-                    key={integration.id}
-                    value={`openaiCompatible:${integration.id}`}
-                  >
-                    {getOpenaiCompatibleIntegrationLabel(integration)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
             <ModelPicker
               disabled={disabled}
               onChange={(model) => updateRow(row.key, { model })}
