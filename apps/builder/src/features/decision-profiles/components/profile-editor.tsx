@@ -7,9 +7,9 @@ import {
   type GlobalRouterDestination,
   globalRouterConfigSchema,
 } from "@inboxos.io/decision-config"
+import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
 import { InputNumberField } from "@inboxos.io/ui/components/form/input-number-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { TextareaField } from "@inboxos.io/ui/components/form/textarea-field"
 import { Alert, AlertDescription } from "@inboxos.io/ui/components/ui/alert"
 import {
@@ -457,7 +457,8 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
             name="description"
             rows={2}
           />
-          <SelectField
+          <ComboboxField
+            emptyText={t("actions.noRecordFound")}
             label={t("decision.connection")}
             name="connectionId"
             options={selectableConnections.map((connection) => ({
@@ -465,7 +466,9 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
               label: connection.name,
               value: connection.id,
             }))}
+            placeholder={t("actions.pleaseSelect")}
             required
+            searchPlaceholder={t("actions.search")}
           />
           {!connectionIsAvailable && selectedConnection && (
             <Alert variant="warning">
@@ -475,10 +478,11 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
               </AlertDescription>
             </Alert>
           )}
-          <SelectField
+          <ComboboxField
             disabled={
               selectedConnection?.modelCatalog.length === 1 && modelIsAvailable
             }
+            emptyText={t("actions.noRecordFound")}
             label={t("decision.model")}
             name="model"
             options={[
@@ -490,7 +494,9 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
                 value: model,
               })),
             ]}
+            placeholder={t("actions.pleaseSelect")}
             required
+            searchPlaceholder={t("actions.search")}
           />
           {!modelIsAvailable && selectedConnection && (
             <Alert variant="warning">
@@ -840,7 +846,8 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
           )}
           {thresholdConfig?.type === "score" && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <SelectField
+              <ComboboxField
+                emptyText={t("actions.noRecordFound")}
                 label={t("fields.operator.label")}
                 name="thresholdConfig.operator"
                 options={[
@@ -849,7 +856,9 @@ export function ProfileEditor({ connections, onClose, profile }: Props) {
                   { label: t("fields.operator.lt"), value: "lt" },
                   { label: t("fields.operator.lte"), value: "lte" },
                 ]}
+                placeholder={t("actions.pleaseSelect")}
                 required
+                searchPlaceholder={t("actions.search")}
               />
               <InputNumberField
                 decimalScale={1}
