@@ -1,6 +1,6 @@
 import type { MasterAgentPageContext } from "@inboxos.io/database/partials"
 import { z } from "zod"
-import { untrustedDataRule } from "../untrusted-content"
+import { defuseRoleLabels, untrustedDataRule } from "../untrusted-content"
 
 /**
  * The cheap first call of every Master Agent turn: decide whether this request
@@ -71,11 +71,7 @@ const MAX_ROUTER_MESSAGE_CHARS = 2000
  * zero-width space so the model cannot read it as structure either.
  */
 export const escapeRouterMessage = (content: string): string => {
-  const flattened = content
-    .replace(/\r\n?/g, "\n")
-    // Defuse role labels before the newlines are folded away: after flattening
-    // a line starts mid-string, where a word boundary would not match.
-    .replace(/\b(Assistant|Operator|System|Current page)\s*:/gi, "$1\u200b:")
+  const flattened = defuseRoleLabels(content.replace(/\r\n?/g, "\n"))
     // A literal `\n` keeps the message on one line without deleting its shape.
     .replace(/\n+/g, "\\n")
     .replace(/\s+/g, " ")
@@ -110,7 +106,11 @@ export function buildRouterPrompt(input: {
     const resource = input.context.resource
       ? ` ${input.context.resource}${input.context.id ? `#${input.context.id}` : ""}`
       : ""
-    lines.push(`Current page: ${input.context.page}${resource}`)
+    // The page hint comes from the UI query string, so it is volatile text
+    // like any other: flatten and defuse it before it becomes a line.
+    lines.push(
+      `Current page: ${escapeRouterMessage(`${input.context.page}${resource}`)}`,
+    )
   }
   return lines.join("\n")
 }

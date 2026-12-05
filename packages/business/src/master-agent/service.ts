@@ -432,10 +432,11 @@ class MasterAgentService {
     viewerIsSuperAdmin?: boolean
     asSystem?: boolean
     /**
-     * Load each assistant turn's trace. Off by default: the worker reads the
-     * same session on every turn to build the prompt and discards traces, so
-     * an always-on join would load (and parse) every turn's jsonb for nothing.
-     * The public and private session reads turn it on; nothing else needs it.
+     * Load each assistant turn's trace. The public and private session reads
+     * turn it on for the trace panel, and the worker turns it on for the turn
+     * it processes so an over-budget history can be summarized from traces.
+     * Off by default: a reader that only needs the conversation text should
+     * not pay for the traces' jsonb.
      */
     withTrace?: boolean
   }): Promise<MasterAgentSessionView> {
@@ -490,8 +491,9 @@ class MasterAgentService {
       trace: null,
     }))
     // Traces are fetched for the messages of this window only: a long session
-    // must not load every turn's (capped but still sizeable) trace, and the
-    // worker's own history read (`withTrace` off) must not pay for any.
+    // must not load every turn's (capped but still sizeable) trace, and a read
+    // that leaves `withTrace` off (any caller that only needs the text) must
+    // not pay for any.
     const tracedMessageIds = input.withTrace
       ? messages
           .filter(

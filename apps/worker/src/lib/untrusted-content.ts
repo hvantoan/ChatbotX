@@ -32,6 +32,25 @@ export const UNTRUSTED_TOOL_RESULT_END = "<<<END_UNTRUSTED_TOOL_RESULT>>>"
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
+/**
+ * Every fence token starts with `<<<`. Untrusted text containing one could
+ * close the enclosing block early — the rest of the payload would then read as
+ * harness structure — so payloads pass through this before they are fenced.
+ * Escaping is textual, not structural: the model still sees the original
+ * characters, just neutralised.
+ */
+export const defuseFenceMarkers = (value: string): string =>
+  value.replace(/<<</g, "&lt;&lt;&lt;")
+
+/**
+ * Defuses a role label written inside untrusted text (`Assistant:`, `Operator:`,
+ * `System:`, `Current page:`) so a reader cannot take it for the harness' own
+ * line. A zero-width space keeps the words readable while breaking the exact
+ * label the model would otherwise match.
+ */
+export const defuseRoleLabels = (value: string): string =>
+  value.replace(/\b(Assistant|Operator|System|Current page)\s*:/gi, "$1\u200b:")
+
 export type TruncatedUtf8 = {
   text: string
   truncated: boolean
@@ -99,7 +118,7 @@ export const markUntrustedToolResult = (
     ? `${UNTRUSTED_TOOL_RESULT_START} tool="${options.toolName}">>>`
     : `${UNTRUSTED_TOOL_RESULT_START}>>>`
   const body = truncateUtf8(
-    serialize(value),
+    defuseFenceMarkers(serialize(value)),
     MAX_UNTRUSTED_TOOL_RESULT_BYTES,
   ).text
   return [
