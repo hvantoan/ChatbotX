@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   assertEmbeddingProviderConfigured: vi.fn(),
@@ -24,7 +24,6 @@ vi.mock("../src/logger", () => ({
   logger: { info: mocks.loggerInfo, warn: vi.fn(), error: vi.fn() },
 }))
 vi.mock("../src/server/knowledge-base", () => ({
-  embeddingSimilarityThresholds: { openai: 0.7, gemini: 0.55 },
   searchKnowledgeChunks: mocks.searchKnowledgeChunks,
 }))
 vi.mock("../src/server/toolset", () => ({
@@ -33,8 +32,12 @@ vi.mock("../src/server/toolset", () => ({
 
 const { searchAIFiles } = await import("../src/server/knowledge-search")
 
+const SIMILARITY_ENV = "OPENAI_COMPATIBLE_EMBEDDING_SIMILARITY_THRESHOLD"
+const originalSimilarityEnv = process.env[SIMILARITY_ENV]
+
 beforeEach(() => {
   vi.clearAllMocks()
+  delete process.env[SIMILARITY_ENV]
   // Mirrors the service: only ids that exist in the workspace come back.
   mocks.findManyByIds.mockImplementation(async ({ ids }: { ids: string[] }) =>
     [{ id: "1", name: "guide.pdf" }].filter((file) => ids.includes(file.id)),
@@ -57,11 +60,19 @@ beforeEach(() => {
     appliedConfig: {
       provider: "openai",
       modelId: "text-embedding-ada-002",
-      similarityThreshold: 0.7,
+      similarityThreshold: 0.4,
       limit: 10,
     },
     timingsMs: { embed: 1, search: 2 },
   })
+})
+
+afterEach(() => {
+  if (originalSimilarityEnv === undefined) {
+    delete process.env[SIMILARITY_ENV]
+    return
+  }
+  process.env[SIMILARITY_ENV] = originalSimilarityEnv
 })
 
 describe("searchAIFiles", () => {
@@ -128,7 +139,7 @@ describe("searchAIFiles", () => {
     id: string,
     similarity: number,
     rank: number,
-    passedThreshold = similarity > 0.7,
+    passedThreshold = similarity > 0.4,
   ) => ({
     id,
     aiFileId: "1",
@@ -145,7 +156,7 @@ describe("searchAIFiles", () => {
       appliedConfig: {
         provider: "openai",
         modelId: "text-embedding-ada-002",
-        similarityThreshold: 0.7,
+        similarityThreshold: 0.4,
         limit: 10,
       },
       timingsMs: { embed: 1, search: 2 },
@@ -258,7 +269,7 @@ describe("searchAIFiles", () => {
 
   test("agentVisible ignores the trial threshold and mirrors usedByAgent in agent mode", async () => {
     mocks.findByIdForWorkspace.mockResolvedValue({ tools: ["1"] })
-    withMatches([match("high", 0.9, 1, true), match("low", 0.6, 2, true)])
+    withMatches([match("high", 0.9, 1, true), match("low", 0.3, 2, true)])
 
     const agent = await searchAIFiles({
       workspaceId: "w",
@@ -273,11 +284,110 @@ describe("searchAIFiles", () => {
       similarityThreshold: 0,
     })
 
-    // The trial threshold lets "low" pass, but the agent's own 0.7 still hides it.
+    // The trial threshold lets "low" pass, but the agent's own 0.4 still hides it.
     expect(agent.results.map((row) => row.agentVisible)).toEqual([true, false])
     expect(agent.results.map((row) => row.usedByAgent)).toEqual([true, false])
     expect(files.results.map((row) => row.agentVisible)).toEqual([true, false])
     expect(files.results.map((row) => row.usedByAgent)).toEqual([null, null])
+  })
+
+  test.each([
+    ["openai", 0.4],
+    ["gemini", 0.55],
+    ["openaiCompatible", 0.4],
+  ] as const)("reports the %s agent default threshold of %s", async (provider, threshold) => {
+    // The trial threshold is what searchKnowledgeChunks echoes back; the
+    // agent default must come from the provider, not from that echo.
+    mocks.searchKnowledgeChunks.mockResolvedValue({
+      matches: [match("high", 0.9, 1, true)],
+      appliedConfig: {
+        provider,
+        modelId: "model",
+        similarityThreshold: 0.1,
+        limit: 10,
+      },
+      timingsMs: { embed: 1, search: 2 },
+    })
+
+    const result = await searchAIFiles({
+      workspaceId: "w",
+      query: "q",
+      fileIds: ["1"],
+      similarityThreshold: 0.1,
+    })
+
+    expect(result.appliedConfig).toEqual(
+      expect.objectContaining({
+        similarityThreshold: 0.1,
+        agentDefaultThreshold: threshold,
+      }),
+    )
+    expect(result.results[0]).toEqual(
+      expect.objectContaining({ passedThreshold: true, agentVisible: true }),
+    )
+  })
+
+  test("applies the OpenAI-compatible env override to agentDefaultThreshold", async () => {
+    mocks.searchKnowledgeChunks.mockResolvedValue({
+      matches: [match("low", 0.5, 1, true)],
+      appliedConfig: {
+        provider: "openaiCompatible",
+        modelId: "text-embedding-3-small",
+        similarityThreshold: 0.1,
+        limit: 10,
+      },
+      timingsMs: { embed: 1, search: 2 },
+    })
+    process.env[SIMILARITY_ENV] = "0.7"
+
+    const result = await searchAIFiles({
+      workspaceId: "w",
+      query: "q",
+      fileIds: ["1"],
+      similarityThreshold: 0.1,
+    })
+
+    // The trial threshold (0.1) is what the search echoes and what lets the
+    // chunk pass; the agent default is the env value, not that trial number.
+    expect(result.appliedConfig).toEqual(
+      expect.objectContaining({
+        similarityThreshold: 0.1,
+        agentDefaultThreshold: 0.7,
+      }),
+    )
+    // The trial threshold passes it; the agent's env-tuned default does not.
+    expect(result.results[0]).toEqual(
+      expect.objectContaining({ passedThreshold: true, agentVisible: false }),
+    )
+  })
+
+  test("falls back to 0.4 when the env override is not a usable threshold", async () => {
+    mocks.searchKnowledgeChunks.mockResolvedValue({
+      matches: [match("above", 0.5, 1, true)],
+      appliedConfig: {
+        provider: "openaiCompatible",
+        modelId: "text-embedding-3-small",
+        similarityThreshold: 0.1,
+        limit: 10,
+      },
+      timingsMs: { embed: 1, search: 2 },
+    })
+    process.env[SIMILARITY_ENV] = "1.5"
+
+    const result = await searchAIFiles({
+      workspaceId: "w",
+      query: "q",
+      fileIds: ["1"],
+      similarityThreshold: 0.1,
+    })
+
+    expect(result.appliedConfig).toEqual(
+      expect.objectContaining({
+        similarityThreshold: 0.1,
+        agentDefaultThreshold: 0.4,
+      }),
+    )
+    expect(result.results[0]?.agentVisible).toBe(true)
   })
 
   test("returns the chunk position of every result", async () => {
@@ -323,7 +433,7 @@ describe("searchAIFiles", () => {
     })
 
     test("foundButLowRank when the chunk is below the default threshold, even if a trial threshold passes it", async () => {
-      withMatches([match("r1", 0.9, 1), match("low", 0.6, 2, true)])
+      withMatches([match("r1", 0.9, 1), match("low", 0.3, 2, true)])
       mocks.findChunksContaining.mockResolvedValue([found("low", 7)])
 
       const result = await searchAIFiles({

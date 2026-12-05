@@ -95,8 +95,8 @@ const searchResponse = {
   appliedConfig: {
     provider: "openai",
     modelId: "text-embedding-ada-002",
-    similarityThreshold: 0.7,
-    agentDefaultThreshold: 0.7,
+    similarityThreshold: 0.4,
+    agentDefaultThreshold: 0.4,
     agentMaxResults: 5,
     limit: 10,
   },
