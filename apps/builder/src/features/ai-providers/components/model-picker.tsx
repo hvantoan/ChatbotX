@@ -1,15 +1,9 @@
 "use client"
 
 import type { AIAgentProvider } from "@inboxos.io/database/partials"
+import { Autocomplete } from "@inboxos.io/ui/components/form/autocomplete"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Input } from "@inboxos.io/ui/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@inboxos.io/ui/components/ui/select"
 import { useQuery } from "@tanstack/react-query"
 import { Loader2Icon, RefreshCwIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
@@ -25,7 +19,8 @@ export type ModelPickerSource =
  * One model id input backed by the provider's live model list.
  *
  * "Check" asks the server to call the provider's `/models` endpoint; the
- * answer fills a dropdown that writes into the input. It never blocks typing:
+ * answer fills a type-to-filter picker that writes into the input. It never
+ * blocks typing:
  * a provider that lists nothing, rejects the key or cannot be reached shows a
  * message and leaves the input usable, which is the documented fallback for
  * providers without a listing endpoint.
@@ -75,22 +70,20 @@ export function ModelPicker({
           value={value}
         />
         {models.length > 0 ? (
-          <Select
+          <Autocomplete
+            ariaLabel={t("models.pick")}
+            className="w-44"
             disabled={disabled}
-            onValueChange={(next) => onChange(next as string)}
+            emptyText={tFields("actions.noRecordFound")}
+            onValueChange={onChange}
+            options={models.map((model) => ({
+              label: model.label ?? model.id,
+              value: model.id,
+            }))}
+            placeholder={t("models.pick")}
+            searchPlaceholder={tFields("actions.search")}
             value={hasCurrentInList ? value : undefined}
-          >
-            <SelectTrigger aria-label={t("models.pick")} className="w-44">
-              <SelectValue placeholder={t("models.pick")} />
-            </SelectTrigger>
-            <SelectContent>
-              {models.map((model) => (
-                <SelectItem key={model.id} value={model.id}>
-                  {model.label ?? model.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
         ) : null}
         <Button
           aria-label={t("models.check")}
