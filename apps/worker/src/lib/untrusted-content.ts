@@ -36,8 +36,8 @@ const decoder = new TextDecoder()
  * Every fence token starts with `<<<`. Untrusted text containing one could
  * close the enclosing block early — the rest of the payload would then read as
  * harness structure — so payloads pass through this before they are fenced.
- * Escaping is textual, not structural: the model still sees the original
- * characters, just neutralised.
+ * The model sees `&lt;&lt;&lt;` in place of the payload's own `<<<`: the words
+ * stay readable, the fence cannot be forged.
  */
 export const defuseFenceMarkers = (value: string): string =>
   value.replace(/<<</g, "&lt;&lt;&lt;")
