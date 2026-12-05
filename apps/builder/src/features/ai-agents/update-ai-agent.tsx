@@ -8,8 +8,8 @@ import {
   aiMessageRoles,
 } from "@inboxos.io/database/partials"
 import type { AIAgentModel } from "@inboxos.io/database/types"
+import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { SliderField } from "@inboxos.io/ui/components/form/slider-field"
 import { SwitchField } from "@inboxos.io/ui/components/form/switch-field"
 import { Button } from "@inboxos.io/ui/components/ui/button"
@@ -300,12 +300,15 @@ export function UpdateAIAgentDialog({
                                   )
                                 }
                                 return (
-                                  <SelectField
+                                  <ComboboxField
+                                    emptyText={t("actions.noRecordFound")}
                                     key={field.id}
                                     label={label}
                                     name={`models.${index}.model`}
                                     options={presetConfig?.modelOptions ?? []}
+                                    placeholder={t("actions.pleaseSelect")}
                                     required
+                                    searchPlaceholder={t("actions.search")}
                                   />
                                 )
                               }
@@ -317,12 +320,15 @@ export function UpdateAIAgentDialog({
                                 return null
                               }
                               return (
-                                <SelectField
+                                <ComboboxField
+                                  emptyText={t("actions.noRecordFound")}
                                   key={field.id}
                                   label={`${t(getAiProviderLabelKey(provider.provider))} ${t("fields.model.label")}`}
                                   name={`models.${index}.model`}
                                   options={provider.modelOptions}
+                                  placeholder={t("actions.pleaseSelect")}
                                   required
+                                  searchPlaceholder={t("actions.search")}
                                 />
                               )
                             })}
@@ -365,7 +371,7 @@ export function UpdateAIAgentDialog({
                           key={item.id}
                         >
                           <div className="absolute start-3 top-3">
-                            <SelectField
+                            <ComboboxField
                               name={`messages.${index}.role`}
                               options={messageRoleOptions}
                             />

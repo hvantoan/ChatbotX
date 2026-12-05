@@ -2,8 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import type { DecisionConnectionSafe } from "@inboxos.io/business"
+import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { TextareaField } from "@inboxos.io/ui/components/form/textarea-field"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import {
@@ -171,11 +171,14 @@ export function DecisionConnectionDialog({
         <Form {...form}>
           <form className="space-y-4" onSubmit={form.handleSubmit(submit)}>
             <InputField label={t("fields.name.label")} name="name" required />
-            <SelectField
+            <ComboboxField
+              emptyText={t("actions.noRecordFound")}
               label={t("decision.provider")}
               name="providerKind"
               options={providerOptions}
+              placeholder={t("actions.pleaseSelect")}
               required
+              searchPlaceholder={t("actions.search")}
             />
             {providerKind === "systemOneCompatible" && (
               <InputField

@@ -3,7 +3,6 @@
 import { openaiCompatiblePresetConfigs } from "@inboxos.io/ai"
 import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { useTranslations } from "next-intl"
 import { useMemo } from "react"
 import { useFormContext, useWatch } from "react-hook-form"
@@ -62,13 +61,16 @@ export function OpenaiCompatibleModelFields({
 
   return (
     <div className="space-y-4">
-      <SelectField
+      <ComboboxField
         allowClear
         clearLabel={t("messages.none")}
+        emptyText={t("actions.noRecordFound")}
         label={t("flows.openaiCompatible.integration")}
         name={integrationName}
         options={integrationOptions}
+        placeholder={t("actions.pleaseSelect")}
         required
+        searchPlaceholder={t("actions.search")}
         triggerValueChange={() => setValue(modelName, "")}
       />
 
@@ -81,10 +83,13 @@ export function OpenaiCompatibleModelFields({
         />
       ) : (
         <ComboboxField
+          emptyText={t("actions.noRecordFound")}
           label={t("fields.model.label")}
           name={modelName}
           options={modelOptions}
+          placeholder={t("actions.pleaseSelect")}
           required
+          searchPlaceholder={t("actions.search")}
         />
       )}
     </div>
