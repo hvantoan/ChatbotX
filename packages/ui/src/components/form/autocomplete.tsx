@@ -118,6 +118,17 @@ export function Autocomplete({
 
   const selectedLabel = optionMap.get(value ?? "") ?? null
 
+  // Start the command on the saved option so reopening a populated picker and
+  // pressing Enter keeps it, instead of activating the first row (which may be
+  // the clear row) the way cmdk does by default.
+  const initialActiveValue = useMemo(() => {
+    if (!value) {
+      return
+    }
+    const current = flattenedOptions.find((option) => option.value === value)
+    return current && !current.disabled ? current.value : undefined
+  }, [flattenedOptions, value])
+
   const handleSelect = (next: string) => {
     if (next === CLEAR_VALUE) {
       onClear?.()
@@ -154,16 +165,17 @@ export function Autocomplete({
       />
       <PopoverContent
         align="start"
-        className={cn("w-50 p-0", popoverClassName)}
+        className={cn("w-50 overflow-hidden p-0", popoverClassName)}
         portal={portal}
         side={side}
+        style={{ maxHeight: "var(--available-height)" }}
       >
-        <Command>
+        <Command defaultValue={initialActiveValue}>
           <CommandInput
-            className="h-9"
+            className="h-9 shrink-0"
             placeholder={searchPlaceholder ?? "Search..."}
           />
-          <CommandList>
+          <CommandList className="max-h-[calc(var(--available-height)-3.5rem)]">
             <CommandEmpty>{emptyText ?? "No record found."}</CommandEmpty>
             {allowClear && (
               <CommandItem
