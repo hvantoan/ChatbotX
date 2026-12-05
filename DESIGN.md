@@ -298,6 +298,7 @@ Luôn import từ `@inboxos.io/ui/components/ui/*`. Chỉ tạo component mới 
 - Validate khi blur, không khi gõ. Lỗi submit → focus field lỗi đầu tiên.
 - Nhóm field liên quan bằng section có tiêu đề; form dài > 8 field → chia bước hoặc tab, có autosave hoặc cảnh báo khi rời trang chưa lưu.
 - Dùng đúng `type` (`email`, `tel`, `url`, `number`) và `autocomplete`.
+- Ô chọn một giá trị từ danh sách dùng `ComboboxField` (Autocomplete: gõ để lọc, chọn bằng bàn phím) — không dùng `Select`/`SelectField`; xem `.agents/rules/autocomplete-over-select.md`.
 - Biến động (`{{contact.first_name}}`) hiển thị dạng chip mono, chèn qua nút "Chèn biến", không bắt người dùng gõ tay.
 
 ### 8.3 Dialog vs Sheet vs trang
