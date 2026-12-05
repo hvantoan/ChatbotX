@@ -1,8 +1,6 @@
 import { aiTimeouts } from "@inboxos.io/ai"
 import {
   aiDefaultsService,
-  MASTER_AGENT_DEFAULT_PROMPT,
-  MASTER_AGENT_TIMEZONE,
   masterAgentService,
   workspaceService,
 } from "@inboxos.io/business"
@@ -11,15 +9,18 @@ import type {
   MasterAgentTurnTraceError,
 } from "@inboxos.io/database/partials"
 import type { AIJobProcessMasterAgent } from "@inboxos.io/worker-config"
-import { generateText, isStepCount, type ModelMessage, Output, tool } from "ai"
+import { generateText, isStepCount, Output, tool } from "ai"
 import { normalizeError } from "universal-error-normalizer"
 import { z } from "zod"
 import { createReplyModel, getProviderName } from "../../lib/ai/reply-model"
 import { logger } from "../../lib/logger"
 import {
+  buildMasterAgentHistory,
+  buildMasterAgentInstructions,
+} from "../../lib/master-agent/context"
+import {
   decideMasterAgentRoute,
   type MasterAgentClassifyFn,
-  type MasterAgentGuideGroup,
   masterAgentRouteSchema,
   offTopicReply,
 } from "../../lib/master-agent/router"
@@ -31,6 +32,7 @@ import {
   searchCatalogTools,
 } from "../../lib/master-agent/run"
 import { toTraceSteps } from "../../lib/master-agent/trace"
+import { markUntrustedToolResult } from "../../lib/untrusted-content"
 
 /**
  * Discovery plus several mutations can chain inside one request — a Zoom
@@ -38,63 +40,6 @@ import { toTraceSteps } from "../../lib/master-agent/trace"
  * Twelve steps leaves slack for two mistakes before the ceiling truncates it.
  */
 const MASTER_AGENT_MAX_STEPS = 12
-
-const TURN_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
-  timeZone: MASTER_AGENT_TIMEZONE,
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-})
-
-/**
- * The turn's system prompt: the shared behavior contract, the wall-clock time
- * the workspace's operators read everything in, and whatever extra behavior
- * the workspace configured.
- */
-const buildInstructions = (props: {
-  configPrompt: string | null
-  now: Date
-  /** The router sent this turn down the conversational path: no tools. */
-  chatMode: boolean
-  /** The page the operator is on, as a short positional hint. */
-  pageContext: AIJobProcessMasterAgent["data"]["context"]
-  /** The group guide the router already chose, preloaded into the prompt. */
-  guideGroup: MasterAgentGuideGroup | null
-}): string => {
-  const parts = [
-    `Current time: ${TURN_TIME_FORMATTER.format(props.now)} (${MASTER_AGENT_TIMEZONE}).`,
-    MASTER_AGENT_DEFAULT_PROMPT,
-  ]
-  if (props.pageContext) {
-    parts.push(
-      `Current page: ${props.pageContext.page}${
-        props.pageContext.resource
-          ? ` ${props.pageContext.resource}${
-              props.pageContext.id ? `#${props.pageContext.id}` : ""
-            }`
-          : ""
-      }. Resolve "this" against it, but read the resource itself with the API.`,
-    )
-  }
-  if (props.chatMode) {
-    parts.push(
-      "This turn needs no workspace data and no change. Answer conversationally from the conversation so far; do not claim you looked anything up.",
-    )
-  }
-  if (props.guideGroup) {
-    const guide = readGuide(props.guideGroup)
-    if ("content" in guide) {
-      parts.push(`Operational guide (${props.guideGroup}):\n${guide.content}`)
-    }
-  }
-  if (props.configPrompt?.trim()) {
-    parts.push(props.configPrompt)
-  }
-  return parts.join("\n\n")
-}
 
 /**
  * The meta-tools are the whole toolbox: the catalog behind them is the
@@ -109,7 +54,10 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
     inputSchema: z.object({
       query: z.string().describe("The capability you are looking for"),
     }),
-    execute: async ({ query }) => await searchCatalogTools(query),
+    execute: async ({ query }) =>
+      markUntrustedToolResult(await searchCatalogTools(query), {
+        toolName: "search_tools",
+      }),
   }),
   inspect_tool: tool({
     description:
@@ -117,7 +65,10 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
     inputSchema: z.object({
       name: z.string().describe("Exact tool name returned by search_tools"),
     }),
-    execute: async ({ name }) => await inspectCatalogTool(name),
+    execute: async ({ name }) =>
+      markUntrustedToolResult(await inspectCatalogTool(name), {
+        toolName: "inspect_tool",
+      }),
   }),
   call_tool: tool({
     description:
@@ -131,6 +82,8 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
     execute: async ({ name, arguments: args }) => {
       const outcome = await runCatalogTool(context, name, args ?? {})
       if (outcome.kind === "pending") {
+        // Harness status, not workspace data: the model must obey it, so it is
+        // deliberately not wrapped as untrusted content.
         return {
           status: "pending_approval",
           actionId: outcome.actionId,
@@ -138,9 +91,14 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
         }
       }
       if (outcome.kind === "error") {
-        return { error: outcome.message }
+        // API error bodies are workspace data too (and may be huge): the whole
+        // message is marked and capped like any other tool result.
+        return markUntrustedToolResult(
+          { error: outcome.message },
+          { toolName: "call_tool" },
+        )
       }
-      return outcome.body
+      return markUntrustedToolResult(outcome.body, { toolName: "call_tool" })
     },
   }),
   get_guide: tool({
@@ -149,7 +107,8 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
     inputSchema: z.object({
       name: z.string().describe("Guide name"),
     }),
-    execute: async ({ name }) => readGuide(name),
+    execute: async ({ name }) =>
+      markUntrustedToolResult(readGuide(name), { toolName: "get_guide" }),
   }),
 })
 
@@ -237,6 +196,9 @@ export async function processMasterAgent(
       sessionId,
       // The job carries no viewer: it runs the turn it was handed.
       asSystem: true,
+      // Each assistant turn's trace is what an over-budget history is
+      // summarized from (CB-40), so the turn read loads it.
+      withTrace: true,
     })
 
     // History stops at this turn's own row: a follow-up sent while this job was
@@ -247,12 +209,9 @@ export async function processMasterAgent(
     )
     const history =
       turnIndex === -1 ? session.messages : session.messages.slice(0, turnIndex)
-    const messages: ModelMessage[] = history
-      .filter((message) => message.status === "completed")
-      .map((message) => ({
-        role: message.role,
-        content: message.content,
-      }))
+    // Layered budget: the newest messages are kept whole, older turns collapse
+    // into one trace-built summary instead of being cut mid-message.
+    const messages = buildMasterAgentHistory({ messages: history })
     traceMessages = messages.map((message) => ({
       role: message.role,
       content:
@@ -352,12 +311,17 @@ export async function processMasterAgent(
     }
 
     const chatMode = decision.route === "chat"
-    const instructions = buildInstructions({
+    const guide =
+      decision.guideGroup === null ? null : readGuide(decision.guideGroup)
+    const instructions = buildMasterAgentInstructions({
       configPrompt: config.prompt,
       now: new Date(),
       chatMode,
       pageContext: data.context ?? null,
-      guideGroup: decision.guideGroup,
+      guide:
+        decision.guideGroup && guide && "content" in guide
+          ? { group: decision.guideGroup, content: guide.content }
+          : null,
     })
     const tools = chatMode ? undefined : buildMetaTools(turnContext)
 

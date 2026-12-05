@@ -10,7 +10,7 @@ import type {
  * the per-turn framing in the worker). Bump it whenever the prompt text
  * changes so a stored trace says which harness version produced it.
  */
-export const MASTER_AGENT_PROMPT_VERSION = "2026-11-27"
+export const MASTER_AGENT_PROMPT_VERSION = "2026-12-06"
 
 /** Largest single tool result a trace keeps, in bytes. */
 export const MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES = 8 * 1024
