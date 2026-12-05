@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { openaiCompatiblePresetConfigs } from "@inboxos.io/ai"
 import { ComboboxField } from "@inboxos.io/ui/components/form/combobox-field"
 import { InputField } from "@inboxos.io/ui/components/form/input-field"
-import { SelectField } from "@inboxos.io/ui/components/form/select-field"
 import { SwitchField } from "@inboxos.io/ui/components/form/switch-field"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import {
@@ -115,11 +114,14 @@ export function OpenaiCompatibleEditDialog({
         </DialogHeader>
         <Form {...form}>
           <form className="space-y-4" onSubmit={handleSubmitWithAction}>
-            <SelectField
+            <ComboboxField
+              emptyText={t("actions.noRecordFound")}
               label={t("fields.provider.label")}
               name="preset"
               options={presetOptions}
+              placeholder={t("actions.pleaseSelect")}
               required
+              searchPlaceholder={t("actions.search")}
             />
             <InputField label={t("fields.name.label")} name="name" required />
             <InputField
