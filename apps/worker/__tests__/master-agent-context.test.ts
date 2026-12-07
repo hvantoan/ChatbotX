@@ -550,6 +550,30 @@ describe("buildMasterAgentHistory", () => {
     expect(summary).toContain("ộ".repeat(160))
   })
 
+  test("a capped summary keeps the turns nearest the window, not the oldest", () => {
+    // A chronological summary truncated to the byte cap loses its tail — which
+    // is exactly the turns just before the kept window. Newest-first reverses
+    // the loss: the oldest lines go and the header says how many.
+    const oldTurn = (index: number) => ({
+      role: "user",
+      content: `TURN-${index} ${"a".repeat(400)}`,
+      status: "completed",
+    })
+    const messages = [
+      ...Array.from({ length: 20 }, (_, index) => oldTurn(index)),
+      { role: "user", content: "r".repeat(2000), status: "completed" },
+    ]
+
+    const history = buildMasterAgentHistory({ messages, maxTokens: 1000 })
+    const summary = String(history[0]?.content)
+
+    // The turn nearest the kept window survives; the oldest is folded out.
+    expect(summary).toContain("TURN-17")
+    expect(summary).not.toContain("TURN-0 ")
+    expect(summary).toContain("folded out to fit")
+    expect(summary).toContain("newest first")
+  })
+
   test("an old turn is summarized even when the recent one nearly fills the budget", () => {
     const history = buildMasterAgentHistory({
       messages: [

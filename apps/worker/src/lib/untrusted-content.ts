@@ -100,10 +100,21 @@ export const truncateUtf8 = (
   while (budget > 0 && encoder.encode(kept).length > budget) {
     kept = Array.from(kept).slice(0, -1).join("")
   }
+  // The marker must say what was actually dropped: the kept prefix is
+  // shorter than the budget (a split character is discarded, not replaced),
+  // so `maxBytes - encoded.length` understates it. Widen the marker and trim
+  // again if the wider count pushes the result past the cap.
+  let dropped = encoded.length - encoder.encode(kept).length
+  let text = `${kept}${truncationMarker(dropped)}`
+  while (encoder.encode(text).length > maxBytes && kept.length > 0) {
+    kept = Array.from(kept).slice(0, -1).join("")
+    dropped = encoded.length - encoder.encode(kept).length
+    text = `${kept}${truncationMarker(dropped)}`
+  }
   return {
-    text: stripLoneSurrogates(`${kept}${marker}`),
+    text: stripLoneSurrogates(text),
     truncated: true,
-    truncatedBytes,
+    truncatedBytes: dropped,
   }
 }
 
