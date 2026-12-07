@@ -2,6 +2,7 @@ import {
   and,
   count,
   countDistinct,
+  type DatabaseClient,
   db,
   eq,
   inArray,
@@ -257,6 +258,11 @@ class UserQuotaService extends BaseService {
   async ensureBootstrapPlan(input: {
     tenantId?: string | null
     userId: string
+    /**
+     * Caller-owned transaction. The user row may only exist inside it, so the
+     * quota row has to be written on the same client (FK visibility).
+     */
+    tx?: DatabaseClient
   }): Promise<void> {
     if (!isCloud()) {
       return
@@ -279,7 +285,8 @@ class UserQuotaService extends BaseService {
       ? new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000)
       : null
 
-    const inserted = await db
+    const client = input.tx ?? db
+    const inserted = await client
       .insert(userQuotaModel)
       .values({
         userId,

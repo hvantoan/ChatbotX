@@ -1,3 +1,4 @@
+import type { DatabaseClient } from "@inboxos.io/database/client"
 import { ROOT_TENANT_ID } from "@inboxos.io/database/partials"
 import { userRepository } from "@inboxos.io/database/repositories"
 import {
@@ -35,11 +36,12 @@ export type FindOrProvisionRootUserOptions = {
 export async function findOrProvisionRootUser(
   email: string,
   options: FindOrProvisionRootUserOptions = {},
+  tx?: DatabaseClient,
 ): Promise<{ userId: string; created: boolean }> {
-  const existing = await userRepository.findIdByEmail({
-    email,
-    tenantId: ROOT_TENANT_ID,
-  })
+  const userLookup = { email, tenantId: ROOT_TENANT_ID }
+  const existing = tx
+    ? await userRepository.findIdByEmail(userLookup, tx)
+    : await userRepository.findIdByEmail(userLookup)
   if (existing) {
     return { userId: existing.id, created: false }
   }
@@ -85,15 +87,19 @@ export async function findOrProvisionRootUser(
     throw accountCredentialsEmailFailedException(email)
   }
 
-  const provisioned = await userRepository.insertWithCredential({
+  const credential = {
     email,
     name,
     hashedPassword,
     tenantId: ROOT_TENANT_ID,
-  })
+  }
+  const provisioned = tx
+    ? await userRepository.insertWithCredential(credential, tx)
+    : await userRepository.insertWithCredential(credential)
   await userQuotaService.ensureBootstrapPlan({
     userId: provisioned.userId,
     tenantId: ROOT_TENANT_ID,
+    ...(tx ? { tx } : {}),
   })
 
   return provisioned

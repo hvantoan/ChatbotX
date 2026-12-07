@@ -4,6 +4,7 @@ import {
   db,
   eq,
   relationsFilterToSQL,
+  sql,
 } from "@inboxos.io/database/client"
 import {
   ROOT_TENANT_ID,
@@ -84,6 +85,19 @@ export const workspaceMemberDeleteCacheTags = (
   ...(userId ? [workspaceMemberCacheTag(userId)] : []),
 ]
 
+/**
+ * Transaction-scoped advisory-lock key for one owner's `teamMembers` seats.
+ *
+ * Every admission that provisions a person and inserts their membership takes
+ * this lock first, so the live quota count and the insert it guards are one
+ * serialized step per owner: two overlapping requests can no longer both pass
+ * the limit check, nor both insert the same user into the same workspace (the
+ * table has no unique index on `(workspaceId, userId)`). Held until the
+ * surrounding transaction commits, then released with it.
+ */
+const teamMembersAdmissionLockKey = (ownerId: string) =>
+  `team-members:${ownerId}`
+
 export class WorkspaceMemberService extends BaseService {
   async create(props: {
     tx?: DatabaseClient
@@ -136,10 +150,12 @@ export class WorkspaceMemberService extends BaseService {
    * rule the invite-link action uses, so a caller cannot store an inconsistent
    * set (both contacts flags, or a non-full set in community edition).
    *
-   * Ordering is deliberate. A reseller workspace, an existing membership and a
-   * reached team-member quota are all rejected BEFORE anything is provisioned
-   * or mailed, and `findOrProvisionRootUser` mails before it inserts, so a
-   * failed SMTP send leaves no `User` row behind either.
+   * Ordering is deliberate. A reseller workspace is rejected before anything
+   * else; the existing membership and the owner's team-member quota are then
+   * re-checked INSIDE the advisory lock that also covers the insert (see
+   * `teamMembersAdmissionLockKey`), so overlapping requests cannot create a
+   * duplicate membership or overshoot the seat limit. `findOrProvisionRootUser`
+   * mails before it inserts, so a failed SMTP send leaves no `User` row behind.
    */
   async createAccountAndAdd(props: {
     workspaceId: string
@@ -180,58 +196,79 @@ export class WorkspaceMemberService extends BaseService {
       throw resellerWorkspaceNotSupportedException()
     }
 
-    const existing = await userRepository.findIdByEmail({
-      email,
-      tenantId: ROOT_TENANT_ID,
-    })
-    if (
-      existing &&
-      (await this.isMember({ workspaceId: workspace.id, userId: existing.id }))
-    ) {
-      throw alreadyMemberException(email)
-    }
+    // Admission is one serialized step per owner: the lock makes the
+    // membership re-check, the quota re-check and the insert below atomic with
+    // respect to any other admission for the same owner. Everything inside the
+    // transaction — provisioning and its credentials mail included — rolls
+    // back together, so a failed mail still leaves no `User` row.
+    const admitted = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${teamMembersAdmissionLockKey(workspace.ownerId)}, 0))`,
+      )
 
-    // Read-only gate, mirroring the invite-link action: the live `teamMembers`
-    // usage is reconcile-counted from the membership tables, so no counter is
-    // consumed here — only the display-only workspace usage, inside `create`.
-    if (
-      await quotaEnforcementService.hasReachedLimit({
-        userId: workspace.ownerId,
-        metric: "teamMembers",
+      const existing = await userRepository.findIdByEmail(
+        { email, tenantId: ROOT_TENANT_ID },
+        tx,
+      )
+      if (
+        existing &&
+        (await this.isMember({
+          workspaceId: workspace.id,
+          userId: existing.id,
+          tx,
+        }))
+      ) {
+        throw alreadyMemberException(email)
+      }
+
+      // Read-only gate, mirroring the invite-link action: the live `teamMembers`
+      // usage is reconcile-counted from the membership tables, so no counter is
+      // consumed here — only the display-only workspace usage, inside `create`.
+      if (
+        await quotaEnforcementService.hasReachedLimit({
+          userId: workspace.ownerId,
+          metric: "teamMembers",
+        })
+      ) {
+        throw teamMembersLimitReachedException()
+      }
+
+      const account = existing
+        ? // An existing account keeps its own password: no account is created
+          // and no credentials mail is sent, the person is only added here.
+          { userId: existing.id, created: false }
+        : // `findOrProvisionRootUser` raises its own typed error when the mail
+          // cannot be sent, so an insert/DB failure is never mislabelled as one.
+          await findOrProvisionRootUser(email, { name: props.name }, tx)
+
+      const member = await this.create({
+        tx,
+        data: {
+          workspaceId: workspace.id,
+          userId: account.userId,
+          role: workspaceMemberRoles.enum.agent,
+          permissions: resolveMemberPermissions(props.permissions, {
+            communityEdition: props.communityEdition,
+          }),
+        },
       })
-    ) {
-      throw teamMembersLimitReachedException()
-    }
 
-    let account: { userId: string; created: boolean }
-    if (existing) {
-      // An existing account keeps its own password: no account is created and
-      // no credentials mail is sent, the person is only added here.
-      account = { userId: existing.id, created: false }
-    } else {
-      // `findOrProvisionRootUser` raises its own typed error when the mail
-      // cannot be sent, so an insert/DB failure is never mislabelled as one.
-      account = await findOrProvisionRootUser(email, { name: props.name })
-    }
-
-    const member = await this.create({
-      data: {
-        workspaceId: workspace.id,
+      return {
+        memberId: member.id,
         userId: account.userId,
-        role: workspaceMemberRoles.enum.agent,
-        permissions: resolveMemberPermissions(props.permissions, {
-          communityEdition: props.communityEdition,
-        }),
-      },
+        created: account.created,
+      }
     })
 
+    // Post-commit only: invalidating earlier would race the commit, and the
+    // audit row must describe work that actually landed.
     await this.invalidateCacheTags([
-      workspaceMemberCacheTag(account.userId),
+      workspaceMemberCacheTag(admitted.userId),
       workspaceRosterCacheTag(workspace.id),
     ])
     await dispatchAuditRecord({
       action: "create",
-      detail: account.created
+      detail: admitted.created
         ? `created account + added member ${email}`
         : `added existing user ${email}`,
       userId: props.actorUserId,
@@ -239,10 +276,10 @@ export class WorkspaceMemberService extends BaseService {
     })
 
     return {
-      memberId: member.id,
-      userId: account.userId,
+      memberId: admitted.memberId,
+      userId: admitted.userId,
       email,
-      created: account.created,
+      created: admitted.created,
     }
   }
 

@@ -1,40 +1,99 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({
-  audit: vi.fn(),
-  findIdByEmail: vi.fn(),
-  findOrProvisionRootUser: vi.fn(),
-  hasReachedLimit: vi.fn(),
-  insertReturning: vi.fn(),
-  insertValues: vi.fn(),
-  insert: vi.fn(),
-  invalidateCacheByTags: vi.fn(),
-  memberRows: [] as unknown[],
-  removeMembersForUsers: vi.fn(),
-  revokeRealtime: vi.fn().mockResolvedValue(true),
-  usageDecrement: vi.fn(),
-  usageIncrement: vi.fn(),
-  workspaceFindFirst: vi.fn(),
-}))
+/**
+ * `createAccountAndAdd` runs admission inside one transaction that takes a
+ * per-owner advisory lock, so these mocks model a real (single) transaction
+ * client: `execute` is the lock, `select`/`insert` are the re-checks and the
+ * membership write. `order` records the sequence so the tests can prove the
+ * lock comes first and the write last.
+ */
+const mocks = vi.hoisted(() => {
+  const order: string[] = []
+  const state = {
+    atLimit: false,
+    existingUser: undefined as { id: string } | undefined,
+    insertedValues: undefined as
+      | {
+          workspaceId: string
+          userId: string
+          role: string
+          permissions: Record<string, boolean>
+        }
+      | undefined,
+    lockStatement: undefined as unknown,
+    memberRows: [] as unknown[],
+  }
+
+  const execute = vi.fn((statement: unknown) => {
+    state.lockStatement = statement
+    order.push("lock")
+  })
+
+  const select = () => ({
+    from: () => ({
+      where: () => ({ limit: async () => state.memberRows }),
+    }),
+  })
+
+  const insertValues = vi.fn((values: never) => {
+    state.insertedValues = values
+    order.push("insert")
+    return { returning: vi.fn(async () => [{ id: "member-1" }]) }
+  })
+
+  const client = {
+    execute,
+    insert: vi.fn(() => ({ values: insertValues })),
+    select,
+  }
+
+  const transaction = vi.fn(
+    async (fn: (tx: typeof client) => Promise<unknown>) => {
+      order.push("begin")
+      try {
+        const result = await fn(client)
+        order.push("commit")
+        return result
+      } catch (error) {
+        order.push("rollback")
+        throw error
+      }
+    },
+  )
+
+  return {
+    client,
+    findIdByEmail: vi.fn(() => {
+      order.push("user-lookup")
+      return state.existingUser
+    }),
+    findOrProvisionRootUser: vi.fn(),
+    hasReachedLimit: vi.fn(() => {
+      order.push("quota")
+      return state.atLimit
+    }),
+    insertValues,
+    invalidateCacheByTags: vi.fn(async () => undefined),
+    order,
+    state,
+    sqlTag: vi.fn((...args: unknown[]) => ({ sql: args })),
+    transaction,
+    workspaceFindFirst: vi.fn(),
+  }
+})
 
 vi.mock("@inboxos.io/database/client", () => ({
   and: (...args: unknown[]) => ({ and: args }),
   db: {
-    insert: mocks.insert,
+    ...mocks.client,
     query: {
       workspaceModel: { findFirst: mocks.workspaceFindFirst },
     },
-    // `isMember` runs `select(...).from(...).where(...).limit(1)`.
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => mocks.memberRows,
-        }),
-      }),
-    }),
+    transaction: mocks.transaction,
   },
   eq: (...args: unknown[]) => ({ eq: args }),
   relationsFilterToSQL: vi.fn(),
+  sql: mocks.sqlTag,
 }))
 
 vi.mock("@inboxos.io/database/partials", () => ({
@@ -71,11 +130,11 @@ vi.mock("@inboxos.io/utils/placeholder-email", () => ({
 }))
 
 vi.mock("../src/audit/dispatcher", () => ({
-  dispatchAuditRecord: mocks.audit,
+  dispatchAuditRecord: vi.fn(),
 }))
 
 vi.mock("../src/platform/realtime-broadcast", () => ({
-  tryRevokeWorkspaceMemberRealtimeConnections: mocks.revokeRealtime,
+  tryRevokeWorkspaceMemberRealtimeConnections: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock("../src/quota-enforcement/service", () => ({
@@ -92,19 +151,22 @@ vi.mock("../src/working-hours/cache-tag", () => ({
 }))
 
 vi.mock("../src/working-hours/service", () => ({
-  workingHoursService: { removeMembersForUsers: mocks.removeMembersForUsers },
+  workingHoursService: { removeMembersForUsers: vi.fn() },
 }))
 
 vi.mock("../src/workspace-usage/service", () => ({
   workspaceUsageService: {
-    decrement: mocks.usageDecrement,
-    increment: mocks.usageIncrement,
+    decrement: vi.fn(),
+    increment: vi.fn(() => {
+      mocks.order.push("usage")
+    }),
   },
 }))
 
 const { workspaceMemberService } = await import(
   "../src/workspace-member/service"
 )
+const { dispatchAuditRecord } = await import("../src/audit/dispatcher")
 const { FULL_WORKSPACE_MEMBER_PERMISSIONS } = await import(
   "../src/workspace-member/permissions"
 )
@@ -147,33 +209,19 @@ function mockWorkspace(tenantId = "root-tenant") {
   })
 }
 
-type InsertedMemberValues = {
-  workspaceId: string
-  userId: string
-  role: string
-  permissions: Record<string, boolean>
-}
-
-function insertedMemberValues(): InsertedMemberValues | undefined {
-  return mocks.insertValues.mock.calls[0]?.[0] as
-    | InsertedMemberValues
-    | undefined
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.order.length = 0
+  mocks.state.atLimit = false
+  mocks.state.existingUser = undefined
+  mocks.state.insertedValues = undefined
+  mocks.state.lockStatement = undefined
+  mocks.state.memberRows = []
   mockWorkspace()
-  mocks.findIdByEmail.mockResolvedValue(undefined)
-  mocks.memberRows = []
   mocks.findOrProvisionRootUser.mockResolvedValue({
     userId: "user-new",
     created: true,
   })
-  mocks.hasReachedLimit.mockResolvedValue(false)
-  mocks.insert.mockReturnValue({ values: mocks.insertValues })
-  mocks.insertValues.mockReturnValue({ returning: mocks.insertReturning })
-  mocks.insertReturning.mockResolvedValue([{ id: "member-1" }])
-  mocks.usageIncrement.mockResolvedValue(undefined)
   mocks.invalidateCacheByTags.mockResolvedValue(undefined)
 })
 
@@ -184,8 +232,9 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
     expect(mocks.findOrProvisionRootUser).toHaveBeenCalledWith(
       "new.person@example.com",
       { name: "New Person" },
+      mocks.client,
     )
-    expect(insertedMemberValues()).toEqual({
+    expect(mocks.state.insertedValues).toEqual({
       workspaceId: WORKSPACE_ID,
       userId: "user-new",
       role: "agent",
@@ -199,8 +248,68 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
     })
   })
 
+  test("serializes admission: the owner lock runs before the re-checks and the write, inside one transaction", async () => {
+    await workspaceMemberService.createAccountAndAdd(baseInput)
+
+    expect(mocks.transaction).toHaveBeenCalledTimes(1)
+    expect(mocks.order).toEqual([
+      "begin",
+      "lock",
+      "user-lookup",
+      "quota",
+      "insert",
+      "usage",
+      "commit",
+    ])
+
+    const [strings, lockKey] = mocks.sqlTag.mock.calls[0] as [string[], string]
+    expect(strings.join("")).toContain(
+      "select pg_advisory_xact_lock(hashtextextended(",
+    )
+    expect(lockKey).toBe("team-members:owner-1")
+  })
+
+  test("re-checks membership under the lock, so a second admission sees the first one's committed row", async () => {
+    await workspaceMemberService.createAccountAndAdd(baseInput)
+
+    // What the second, serialized request sees: the user now exists and the
+    // membership row it wrote is already committed.
+    mocks.state.existingUser = { id: "user-new" }
+    mocks.state.memberRows = [{ userId: "user-new" }]
+    mocks.order.length = 0
+
+    await expect(
+      workspaceMemberService.createAccountAndAdd(baseInput),
+    ).rejects.toMatchObject({ code: "alreadyMember", httpStatusCode: 409 })
+
+    expect(mocks.order).toEqual(["begin", "lock", "user-lookup", "rollback"])
+    expect(mocks.findOrProvisionRootUser).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(dispatchAuditRecord)).toHaveBeenCalledTimes(1)
+  })
+
+  test("re-checks the quota under the lock, after the lock is held", async () => {
+    await workspaceMemberService.createAccountAndAdd(baseInput)
+    mocks.state.atLimit = true
+    mocks.order.length = 0
+
+    await expect(
+      workspaceMemberService.createAccountAndAdd(baseInput),
+    ).rejects.toMatchObject({ code: "teamMembersLimit", httpStatusCode: 400 })
+
+    // The lock is the first thing inside the transaction, so the quota read is
+    // serialized against every other admission for this owner.
+    expect(mocks.order).toEqual([
+      "begin",
+      "lock",
+      "user-lookup",
+      "quota",
+      "rollback",
+    ])
+    expect(mocks.insertValues).toHaveBeenCalledTimes(1)
+  })
+
   test("reuses an existing account without creating or mailing one", async () => {
-    mocks.findIdByEmail.mockResolvedValue({ id: "user-existing" })
+    mocks.state.existingUser = { id: "user-existing" }
     mocks.findOrProvisionRootUser.mockResolvedValue({
       userId: "user-existing",
       created: false,
@@ -209,16 +318,13 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
     const result = await workspaceMemberService.createAccountAndAdd(baseInput)
 
     expect(mocks.findOrProvisionRootUser).not.toHaveBeenCalled()
-    expect(insertedMemberValues()?.userId).toBe("user-existing")
-    expect(result).toMatchObject({
-      userId: "user-existing",
-      created: false,
-    })
+    expect(mocks.state.insertedValues?.userId).toBe("user-existing")
+    expect(result).toMatchObject({ userId: "user-existing", created: false })
   })
 
   test("audits which branch ran, attributed to the acting user", async () => {
     await workspaceMemberService.createAccountAndAdd(baseInput)
-    expect(mocks.audit).toHaveBeenCalledWith(
+    expect(vi.mocked(dispatchAuditRecord)).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "create",
         detail: "created account + added member new.person@example.com",
@@ -227,24 +333,20 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
       }),
     )
 
-    vi.clearAllMocks()
-    mockWorkspace()
-    mocks.findIdByEmail.mockResolvedValue({ id: "user-existing" })
-    mocks.insert.mockReturnValue({ values: mocks.insertValues })
-    mocks.insertValues.mockReturnValue({ returning: mocks.insertReturning })
-    mocks.insertReturning.mockResolvedValue([{ id: "member-2" }])
-    mocks.usageIncrement.mockResolvedValue(undefined)
+    mocks.state.existingUser = { id: "user-existing" }
+    mocks.findOrProvisionRootUser.mockClear()
+    mocks.order.length = 0
 
     await workspaceMemberService.createAccountAndAdd(baseInput)
 
-    expect(mocks.audit).toHaveBeenCalledWith(
+    expect(vi.mocked(dispatchAuditRecord)).toHaveBeenLastCalledWith(
       expect.objectContaining({
         detail: "added existing user new.person@example.com",
       }),
     )
   })
 
-  test("rejects a reseller workspace before provisioning or mailing", async () => {
+  test("rejects a reseller workspace before opening the transaction", async () => {
     mockWorkspace("reseller-tenant")
 
     await expect(
@@ -254,27 +356,13 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
       httpStatusCode: 400,
     })
 
+    expect(mocks.transaction).not.toHaveBeenCalled()
     expect(mocks.findOrProvisionRootUser).not.toHaveBeenCalled()
-    expect(mocks.insert).not.toHaveBeenCalled()
-  })
-
-  test("rejects an email that is already a member, changing nothing", async () => {
-    mocks.findIdByEmail.mockResolvedValue({ id: "user-existing" })
-    mocks.memberRows = [{ userId: "user-existing" }]
-
-    await expect(
-      workspaceMemberService.createAccountAndAdd(baseInput),
-    ).rejects.toMatchObject({
-      code: "alreadyMember",
-      httpStatusCode: 409,
-    })
-
-    expect(mocks.findOrProvisionRootUser).not.toHaveBeenCalled()
-    expect(mocks.insert).not.toHaveBeenCalled()
+    expect(mocks.insertValues).not.toHaveBeenCalled()
   })
 
   test("rejects at the team-member limit before provisioning or mailing", async () => {
-    mocks.hasReachedLimit.mockResolvedValue(true)
+    mocks.state.atLimit = true
 
     await expect(
       workspaceMemberService.createAccountAndAdd(baseInput),
@@ -288,7 +376,7 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
       metric: "teamMembers",
     })
     expect(mocks.findOrProvisionRootUser).not.toHaveBeenCalled()
-    expect(mocks.insert).not.toHaveBeenCalled()
+    expect(mocks.insertValues).not.toHaveBeenCalled()
   })
 
   test("a failed credentials mail propagates and inserts no member", async () => {
@@ -303,7 +391,10 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
       workspaceMemberService.createAccountAndAdd(baseInput),
     ).rejects.toMatchObject({ code: "credentialsEmailFailed" })
 
-    expect(mocks.insert).not.toHaveBeenCalled()
+    // The mail runs inside the transaction, so the whole admission rolls back:
+    // no user row (provisioning) and no membership.
+    expect(mocks.insertValues).not.toHaveBeenCalled()
+    expect(mocks.invalidateCacheByTags).not.toHaveBeenCalled()
   })
 
   test("community edition stores the full permission set unnormalized", async () => {
@@ -312,7 +403,7 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
       communityEdition: true,
     })
 
-    expect(insertedMemberValues()?.permissions).toEqual(
+    expect(mocks.state.insertedValues?.permissions).toEqual(
       FULL_WORKSPACE_MEMBER_PERMISSIONS,
     )
   })
