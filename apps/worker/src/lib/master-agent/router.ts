@@ -1,7 +1,10 @@
 import type { MasterAgentPageContext } from "@inboxos.io/database/partials"
 import { z } from "zod"
-import { defuseRoleLabels, untrustedDataRule } from "../untrusted-content"
-
+import {
+  defuseRoleLabels,
+  stripLoneSurrogates,
+  untrustedDataRule,
+} from "../untrusted-content"
 /**
  * The cheap first call of every Master Agent turn: decide whether this request
  * needs the API catalog at all, and whether it is unrelated to operating the
@@ -87,9 +90,13 @@ export const escapeRouterMessage = (
     .replace(/\n+/g, "\\n")
     .replace(/\s+/g, " ")
     .trim()
-  return flattened.length > maxChars
-    ? `${flattened.slice(0, maxChars)}[…truncated]`
-    : flattened
+  const trimmed = stripLoneSurrogates(flattened)
+  if (trimmed.length <= maxChars) {
+    return trimmed
+  }
+  // Cut by code point: slicing UTF-16 units at the cap can split an emoji and
+  // leave a lone surrogate in the prompt (and in a saved trace).
+  return `${Array.from(trimmed).slice(0, maxChars).join("")}[…truncated]`
 }
 
 /**

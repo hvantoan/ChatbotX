@@ -46,14 +46,25 @@ import {
 const MASTER_AGENT_MAX_STEPS = 12
 
 /**
- * Every tool result the model reads is redacted first, then fenced and capped.
- * The redaction is the trace's own scrubber: an auto-approved create-channel
- * response carries a live one-time token, and once the payload is a string the
- * key-based scrubber can no longer spot it — so it never becomes a string
- * unredacted. The trace write scrubs again (idempotent) for the stored copy.
+ * Runtime workspace data (call_tool responses, API errors) is redacted first,
+ * then fenced and capped. The redaction is the trace's own scrubber: an
+ * auto-approved create-channel response carries a live one-time token, and
+ * once the payload is a string the key-based scrubber can no longer spot it —
+ * so it never becomes a string unredacted. The trace write scrubs again
+ * (idempotent) for the stored copy.
  */
-const guardedToolResult = (toolName: string, value: unknown): string =>
+const redactedToolResult = (toolName: string, value: unknown): string =>
   markUntrustedToolResult(scrubMasterAgentPayload(value), { toolName })
+
+/**
+ * Catalog metadata (search hits, an operation's inputSchema, a guide error) is
+ * fenced and capped but never redacted: it is the public API's own schema, and
+ * the trace scrubber would rewrite legitimate property names such as
+ * `password`, `apiKey`, `accessToken` or `clientSecret` to `[redacted]`, wiping
+ * the schema inspect_tool exists to return.
+ */
+const catalogToolResult = (toolName: string, value: unknown): string =>
+  markUntrustedToolResult(value, { toolName })
 
 /**
  * The meta-tools are the whole toolbox: the catalog behind them is the
@@ -69,7 +80,7 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       query: z.string().describe("The capability you are looking for"),
     }),
     execute: async ({ query }) =>
-      guardedToolResult("search_tools", await searchCatalogTools(query)),
+      catalogToolResult("search_tools", await searchCatalogTools(query)),
   }),
   inspect_tool: tool({
     description:
@@ -78,7 +89,7 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       name: z.string().describe("Exact tool name returned by search_tools"),
     }),
     execute: async ({ name }) =>
-      guardedToolResult("inspect_tool", await inspectCatalogTool(name)),
+      catalogToolResult("inspect_tool", await inspectCatalogTool(name)),
   }),
   call_tool: tool({
     description:
@@ -102,10 +113,10 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       }
       if (outcome.kind === "error") {
         // API error bodies are workspace data too (and may be huge): the whole
-        // message is marked and capped like any other tool result.
-        return guardedToolResult("call_tool", { error: outcome.message })
+        // message is redacted, marked and capped like any other tool result.
+        return redactedToolResult("call_tool", { error: outcome.message })
       }
-      return guardedToolResult("call_tool", outcome.body)
+      return redactedToolResult("call_tool", outcome.body)
     },
   }),
   get_guide: tool({
@@ -121,7 +132,7 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
       // error echoes caller input, so it stays untrusted and capped.
       return "content" in guide
         ? wrapOperationalGuide({ name, content: guide.content })
-        : guardedToolResult("get_guide", guide)
+        : catalogToolResult("get_guide", guide)
     },
   }),
 })

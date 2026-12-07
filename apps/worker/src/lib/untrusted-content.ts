@@ -123,9 +123,25 @@ const serialize = (value: unknown): string => {
 const CURSOR_KEYS = ["nextCursor", "next_cursor", "cursor"] as const
 
 /**
+ * Largest recovery cursor the truncation notice may carry. A cursor is a
+ * reference, not payload: anything longer is unusable in a notice (and would
+ * break the 8 KB result cap the notice sits outside of), so the notice falls
+ * back to advice instead of echoing it.
+ */
+export const MAX_RECOVERY_CURSOR_BYTES = 256
+
+/** Hard bound for the whole notice line, cursor included. */
+const MAX_RECOVERY_NOTICE_BYTES = 512
+
+/**
  * The cursor of a paged response, read from the untruncated payload. A cut
  * body loses the cursor field, so the notice has to carry it or the model
  * cannot reach the rest of the pages.
+ *
+ * String cursors and small plain-object cursors (e.g. `{ id, sortAt }`) are
+ * both supported. The value is serialized, sanitized, and then dropped when it
+ * still exceeds `MAX_RECOVERY_CURSOR_BYTES`: a truncated cursor cannot be used
+ * to continue, so the notice must not pretend otherwise.
  */
 const cursorOf = (value: unknown): { key: string; cursor: string } | null => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -134,11 +150,53 @@ const cursorOf = (value: unknown): { key: string; cursor: string } | null => {
   const record = value as Record<string, unknown>
   for (const key of CURSOR_KEYS) {
     const candidate = record[key]
-    if (typeof candidate === "string" && candidate.length > 0) {
-      return { key, cursor: candidate }
+    // Strings and small plain objects are both valid cursors in this API
+    // (`nextCursor` is a string; some list endpoints return `{ id, sortAt }`).
+    // JSON projects either into one line and quotes a string cursor, so the
+    // notice reads unambiguously.
+    const usable =
+      (typeof candidate === "string" && candidate.length > 0) ||
+      (candidate !== null &&
+        typeof candidate === "object" &&
+        !Array.isArray(candidate) &&
+        Object.keys(candidate).length > 0)
+    if (!usable) {
+      continue
+    }
+    const serialized = JSON.stringify(candidate)
+    if (serialized && serialized !== "{}") {
+      return boundedCursor(key, serialized)
     }
   }
   return null
+}
+
+/**
+ * Sanitizes a cursor for the notice and drops it when it is too big to be
+ * usable. `JSON.stringify` already escapes newlines; the fence and role-label
+ * defusing keeps the notice line from forging structure, and lone surrogates
+ * would break the trace row.
+ */
+const boundedCursor = (
+  key: string,
+  raw: string,
+): { key: string; cursor: string } | null => {
+  const sanitized = defuseRoleLabels(
+    defuseFenceMarkers(stripLoneSurrogates(raw)),
+  )
+  if (encoder.encode(sanitized).length > MAX_RECOVERY_CURSOR_BYTES) {
+    return null
+  }
+  return { key, cursor: sanitized }
+}
+
+/** The recovery notice, byte-bounded so it can never outgrow the result cap. */
+const recoveryNotice = (value: unknown): string => {
+  const cursor = cursorOf(value)
+  const notice = cursor
+    ? `The result above was cut at ${MAX_UNTRUSTED_TOOL_RESULT_BYTES} bytes and the response continues. Call the same operation again with ${cursor.key}=${cursor.cursor} to read the next page.`
+    : `The result above was cut at ${MAX_UNTRUSTED_TOOL_RESULT_BYTES} bytes and no usable cursor came with it. Narrow the request (filters or a smaller page size) to read the rest.`
+  return truncateUtf8(notice, MAX_RECOVERY_NOTICE_BYTES).text
 }
 
 /**
@@ -169,12 +227,7 @@ export const markUntrustedToolResult = (
     UNTRUSTED_TOOL_RESULT_END,
   ]
   if (capped.truncated) {
-    const cursor = cursorOf(value)
-    lines.push(
-      cursor
-        ? `The result above was cut at ${MAX_UNTRUSTED_TOOL_RESULT_BYTES} bytes and the response continues. Call the same operation again with ${cursor.key}=${defuseFenceMarkers(JSON.stringify(cursor.cursor))} to read the next page.`
-        : `The result above was cut at ${MAX_UNTRUSTED_TOOL_RESULT_BYTES} bytes and the response has no cursor. Narrow the request (filters or a smaller page size) to read the rest.`,
-    )
+    lines.push(recoveryNotice(value))
   }
   return lines.join("\n")
 }
