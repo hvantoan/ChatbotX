@@ -214,6 +214,43 @@ export const possibleErrorsOnCreatingResource = {
   ...possibleIdempotencyErrors,
 } satisfies ErrorMap
 
+/**
+ * "Create account" (`POST /v1/members`): the account provisioning plus the
+ * membership insert can refuse for reasons the caller can act on, and a mail
+ * transport failure is a 502 that left no account behind.
+ */
+export const possibleErrorsOnCreatingWorkspaceMemberAccount = {
+  ...possibleErrorsOnCreatingResource,
+  notFound,
+  alreadyMember: {
+    message: "That email is already a member of this workspace",
+    status: 409,
+  },
+  resellerWorkspaceNotSupported: {
+    message:
+      "Creating an account is not available in a reseller workspace; use an invite link instead",
+    status: 400,
+  },
+  teamMembersLimit: {
+    message: "Team member limit reached for this plan",
+    status: 400,
+  },
+  invalidEmail: {
+    message: "Email address is reserved and cannot be provisioned",
+    status: 400,
+  },
+  credentialsEmailFailed: {
+    message:
+      "The credentials email could not be sent, so no account was created. Retry the request.",
+    status: 502,
+  },
+  superAdminRequired: {
+    message:
+      "You need to be a super admin to create a workspace member account",
+    status: 403,
+  },
+} satisfies ErrorMap
+
 export const possibleErrorsOnCreatingBroadcast = {
   // A `templateParams` template that is not in the workspace.
   notFound,

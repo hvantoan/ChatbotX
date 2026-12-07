@@ -5,8 +5,13 @@ import {
   eq,
   relationsFilterToSQL,
 } from "@inboxos.io/database/client"
-import { workspaceMemberRoles } from "@inboxos.io/database/partials"
 import {
+  ROOT_TENANT_ID,
+  type WorkspaceMemberPermissions,
+  workspaceMemberRoles,
+} from "@inboxos.io/database/partials"
+import {
+  userRepository,
   type WorkspaceMemberPermissionsRow,
   workspaceMemberRepository,
 } from "@inboxos.io/database/repositories"
@@ -21,13 +26,24 @@ import {
   likeContains,
 } from "@inboxos.io/database/utils"
 import { withCache } from "@inboxos.io/redis"
+import { isPlaceholderEmail } from "@inboxos.io/utils/placeholder-email"
+import { dispatchAuditRecord } from "../audit/dispatcher"
 import { BaseService } from "../base.service"
-import { notFoundException } from "../errors"
+import {
+  alreadyMemberException,
+  InboxOSException,
+  notFoundException,
+  resellerWorkspaceNotSupportedException,
+  teamMembersLimitReachedException,
+} from "../errors"
 import { logger } from "../logger"
 import { tryRevokeWorkspaceMemberRealtimeConnections } from "../platform/realtime-broadcast"
+import { quotaEnforcementService } from "../quota-enforcement/service"
+import { findOrProvisionRootUser } from "../user/provision-root-user"
 import { workingHoursCacheTag } from "../working-hours/cache-tag"
 import { workingHoursService } from "../working-hours/service"
 import { workspaceUsageService } from "../workspace-usage/service"
+import { resolveMemberPermissions } from "./permissions"
 
 type ListWorkspaceMembersInput = {
   workspaceId: string
@@ -109,6 +125,125 @@ export class WorkspaceMemberService extends BaseService {
     }
 
     return workspaceMember
+  }
+
+  /**
+   * The invite dialog's "Create account" path: provisions a root-tenant user
+   * with a mailed temporary password (or reuses an existing account) and adds
+   * them to the workspace in one step, with no invitation link.
+   *
+   * `permissions` is resolved here through `resolveMemberPermissions`, the same
+   * rule the invite-link action uses, so a caller cannot store an inconsistent
+   * set (both contacts flags, or a non-full set in community edition).
+   *
+   * Ordering is deliberate. A reseller workspace, an existing membership and a
+   * reached team-member quota are all rejected BEFORE anything is provisioned
+   * or mailed, and `findOrProvisionRootUser` mails before it inserts, so a
+   * failed SMTP send leaves no `User` row behind either.
+   */
+  async createAccountAndAdd(props: {
+    workspaceId: string
+    /**
+     * Explicit audit attribution: the acting member for a session call, or the
+     * user the workspace token is attributed to. Omitted only by a caller that
+     * has already established the ambient audit context.
+     */
+    actorUserId?: string
+    email: string
+    name?: string
+    permissions: WorkspaceMemberPermissions
+    /** Supplied by the app layer (`isCommunity()`); never read here. */
+    communityEdition: boolean
+  }): Promise<{
+    memberId: string
+    userId: string
+    email: string
+    created: boolean
+  }> {
+    const email = props.email.trim().toLowerCase()
+    if (isPlaceholderEmail(email)) {
+      throw new InboxOSException(
+        "Email address is reserved and cannot be provisioned",
+        "invalidEmail",
+        400,
+      )
+    }
+
+    const workspace = await db.query.workspaceModel.findFirst({
+      where: { id: props.workspaceId },
+      columns: { id: true, ownerId: true, tenantId: true },
+    })
+    if (!workspace) {
+      throw notFoundException("Workspace not found")
+    }
+    if (workspace.tenantId !== ROOT_TENANT_ID) {
+      throw resellerWorkspaceNotSupportedException()
+    }
+
+    const existing = await userRepository.findIdByEmail({
+      email,
+      tenantId: ROOT_TENANT_ID,
+    })
+    if (
+      existing &&
+      (await this.isMember({ workspaceId: workspace.id, userId: existing.id }))
+    ) {
+      throw alreadyMemberException(email)
+    }
+
+    // Read-only gate, mirroring the invite-link action: the live `teamMembers`
+    // usage is reconcile-counted from the membership tables, so no counter is
+    // consumed here — only the display-only workspace usage, inside `create`.
+    if (
+      await quotaEnforcementService.hasReachedLimit({
+        userId: workspace.ownerId,
+        metric: "teamMembers",
+      })
+    ) {
+      throw teamMembersLimitReachedException()
+    }
+
+    let account: { userId: string; created: boolean }
+    if (existing) {
+      // An existing account keeps its own password: no account is created and
+      // no credentials mail is sent, the person is only added here.
+      account = { userId: existing.id, created: false }
+    } else {
+      // `findOrProvisionRootUser` raises its own typed error when the mail
+      // cannot be sent, so an insert/DB failure is never mislabelled as one.
+      account = await findOrProvisionRootUser(email, { name: props.name })
+    }
+
+    const member = await this.create({
+      data: {
+        workspaceId: workspace.id,
+        userId: account.userId,
+        role: workspaceMemberRoles.enum.agent,
+        permissions: resolveMemberPermissions(props.permissions, {
+          communityEdition: props.communityEdition,
+        }),
+      },
+    })
+
+    await this.invalidateCacheTags([
+      workspaceMemberCacheTag(account.userId),
+      workspaceRosterCacheTag(workspace.id),
+    ])
+    await dispatchAuditRecord({
+      action: "create",
+      detail: account.created
+        ? `created account + added member ${email}`
+        : `added existing user ${email}`,
+      userId: props.actorUserId,
+      workspaceId: workspace.id,
+    })
+
+    return {
+      memberId: member.id,
+      userId: account.userId,
+      email,
+      created: account.created,
+    }
   }
 
   async delete(props: {

@@ -4173,6 +4173,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/working-hours-holidays/{id}",
   },
   {
+    "method": "POST",
+    "operationId": "workspaceMembers.createAccount",
+    "path": "/v1/members",
+  },
+  {
     "method": "GET",
     "operationId": "workspaceMembers.get",
     "path": "/v1/members/{memberId}",

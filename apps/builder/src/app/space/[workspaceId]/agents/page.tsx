@@ -1,4 +1,5 @@
 import { quotaEnforcementService, workspaceService } from "@inboxos.io/business"
+import { ROOT_TENANT_ID } from "@inboxos.io/database/partials"
 import { getIdFromParams } from "@inboxos.io/utils"
 import { notFound } from "next/navigation"
 import type { SearchParams } from "nuqs/server"
@@ -39,6 +40,7 @@ export default async function AgentsPage(props: {
     <Suspense>
       <WorkspaceMembersTable
         promises={promises}
+        resellerWorkspace={workspace.tenantId !== ROOT_TENANT_ID}
         teamMembersAtLimit={teamMembersAtLimit}
       />
     </Suspense>

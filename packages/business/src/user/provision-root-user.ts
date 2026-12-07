@@ -5,7 +5,11 @@ import {
   sendAccountCredentials,
 } from "@inboxos.io/mail"
 import { isPlaceholderEmail } from "@inboxos.io/utils/placeholder-email"
-import { InboxOSException } from "../errors"
+import {
+  accountCredentialsEmailFailedException,
+  InboxOSException,
+} from "../errors"
+import { logger } from "../logger"
 import { resolvePlatformSettings } from "../platform/settings"
 import { resolvePlatformSmtpTransport } from "../platform/smtp"
 import { userQuotaService } from "../user-quota/service"
@@ -19,8 +23,18 @@ import { generateTemporaryPassword } from "./temporary-password"
  * against its own tenant instead (auto-provisioning there would create a
  * second, unrelated root-tenant account for the same address).
  */
+export type FindOrProvisionRootUserOptions = {
+  /**
+   * Optional display name for a freshly provisioned user, also used as the
+   * greeting name in the credentials mail. Ignored when the account already
+   * exists (an existing user's own name is never overwritten).
+   */
+  name?: string
+}
+
 export async function findOrProvisionRootUser(
   email: string,
+  options: FindOrProvisionRootUserOptions = {},
 ): Promise<{ userId: string; created: boolean }> {
   const existing = await userRepository.findIdByEmail({
     email,
@@ -38,29 +52,42 @@ export async function findOrProvisionRootUser(
     )
   }
 
+  const name = options.name?.trim() || undefined
   const { initialPassword, hashedPassword } = await generateTemporaryPassword()
   const settings = await resolvePlatformSettings()
   const signInUrl = new URL("/auth/sign-in", settings.appUrl).toString()
 
   const transport = await resolvePlatformSmtpTransport()
-  await sendAccountCredentials(
-    email,
-    {
-      brandName: settings.name,
-      brandLogoUrl: settings.logoDarkUrl,
-      brandUrl: settings.appUrl,
-      subject: DEFAULT_ACCOUNT_CREDENTIALS_SUBJECT,
-      customTemplate: settings.accountCredentialsEmailTemplate,
-      userName: email,
-      loginEmail: email,
-      initialPassword,
-      signInUrl,
-    },
-    transport,
-  )
+  // Ranked last, right before the insert: a transport failure must surface as
+  // the typed "no account was created" error instead of a raw SMTP error, and
+  // must leave no `User` row behind (the insert below never runs).
+  try {
+    await sendAccountCredentials(
+      email,
+      {
+        brandName: settings.name,
+        brandLogoUrl: settings.logoDarkUrl,
+        brandUrl: settings.appUrl,
+        subject: DEFAULT_ACCOUNT_CREDENTIALS_SUBJECT,
+        customTemplate: settings.accountCredentialsEmailTemplate,
+        userName: name ?? email,
+        loginEmail: email,
+        initialPassword,
+        signInUrl,
+      },
+      transport,
+    )
+  } catch (error) {
+    logger.error(
+      { err: error },
+      "root user provisioning: credentials email failed",
+    )
+    throw accountCredentialsEmailFailedException(email)
+  }
 
   const provisioned = await userRepository.insertWithCredential({
     email,
+    name,
     hashedPassword,
     tenantId: ROOT_TENANT_ID,
   })

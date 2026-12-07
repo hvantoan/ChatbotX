@@ -41,6 +41,8 @@ import type { ListWorkspaceMembersResponse } from "./schema/query"
 type WorkspaceMembersTableProps = {
   promises: Promise<[Awaited<ReturnType<typeof listWorkspaceMembers>>]>
   teamMembersAtLimit?: boolean
+  /** Non-root (reseller) tenant: "Create account" is unavailable there. */
+  resellerWorkspace?: boolean
 }
 
 function MemberNameCell({
@@ -117,6 +119,7 @@ const renderContactsCell = (
 export function WorkspaceMembersTable({
   promises,
   teamMembersAtLimit = false,
+  resellerWorkspace = false,
 }: WorkspaceMembersTableProps) {
   const [{ data, pageCount }] = use(promises)
   const t = useTranslations()
@@ -277,7 +280,10 @@ export function WorkspaceMembersTable({
     <>
       <DataTable table={table}>
         <DataTableToolbar table={table}>
-          <InviteWorkspaceMemberDialog atLimit={teamMembersAtLimit} />
+          <InviteWorkspaceMemberDialog
+            atLimit={teamMembersAtLimit}
+            resellerWorkspace={resellerWorkspace}
+          />
         </DataTableToolbar>
       </DataTable>
 

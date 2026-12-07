@@ -50,6 +50,20 @@ vi.mock("../src/platform/realtime-broadcast", () => ({
   tryRevokeWorkspaceMemberRealtimeConnections: mocks.revokeRealtime,
 }))
 
+// `createAccountAndAdd` reads the owner's team-member quota through this
+// service, which imports `@inboxos.io/analytics` (and therefore the whole
+// `channelTypes` list). `update` never touches it, so stub it instead of
+// widening this file's narrow `@inboxos.io/database/partials` mock.
+vi.mock("../src/quota-enforcement/service", () => ({
+  quotaEnforcementService: { hasReachedLimit: vi.fn() },
+}))
+
+// Same reason: the account-provisioning path pulls the user-quota/mail graph
+// in at module load, which needs a full `@inboxos.io/database/schema`.
+vi.mock("../src/user/provision-root-user", () => ({
+  findOrProvisionRootUser: vi.fn(),
+}))
+
 vi.mock("../src/workspace-usage/service", () => ({
   workspaceUsageService: { increment: vi.fn(), decrement: vi.fn() },
 }))
@@ -57,6 +71,20 @@ vi.mock("../src/workspace-usage/service", () => ({
 const { workspaceMemberService, workspaceMemberCacheTag } = await import(
   "../src/workspace-member/service"
 )
+
+/** `update` takes the whole jsonb value, not a partial permission patch. */
+const updatedPermissions = {
+  superAdmin: true,
+  analytics: true,
+  flows: true,
+  contacts: true,
+  onlyAssignedContacts: true,
+  emailAndPhone: true,
+  broadcast: true,
+  ecommerce: true,
+  masterAgentUse: true,
+  masterAgentManage: true,
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -74,7 +102,7 @@ describe("workspaceMemberService.update", () => {
     const result = await workspaceMemberService.update({
       id: "member-1",
       workspaceId: "ws-1",
-      data: { permissions: { superAdmin: true } },
+      data: { permissions: updatedPermissions },
     })
 
     expect(result).toBeUndefined()
@@ -89,7 +117,7 @@ describe("workspaceMemberService.update", () => {
     const result = await workspaceMemberService.update({
       id: "member-1",
       workspaceId: "ws-1",
-      data: { permissions: { superAdmin: true } },
+      data: { permissions: updatedPermissions },
     })
 
     expect(result).toEqual({ id: "member-1", revokeWarning: false })
@@ -107,7 +135,7 @@ describe("workspaceMemberService.update", () => {
     const result = await workspaceMemberService.update({
       id: "member-1",
       workspaceId: "ws-1",
-      data: { permissions: { superAdmin: true } },
+      data: { permissions: updatedPermissions },
       revokeRealtime: true,
     })
 
@@ -129,7 +157,7 @@ describe("workspaceMemberService.update", () => {
     const result = await workspaceMemberService.update({
       id: "member-1",
       workspaceId: "ws-1",
-      data: { permissions: { superAdmin: true } },
+      data: { permissions: updatedPermissions },
       revokeRealtime: true,
     })
 
@@ -149,7 +177,7 @@ describe("workspaceMemberService.update", () => {
     await workspaceMemberService.update({
       id: "member-1",
       workspaceId: "ws-1",
-      data: { permissions: { superAdmin: true } },
+      data: { permissions: updatedPermissions },
     })
 
     expect(mocks.updateWhere).toHaveBeenCalledWith({

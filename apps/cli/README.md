@@ -84,6 +84,13 @@ inboxos config set --apiKey <key> --apiUrl <url>
 inboxos members list                                # List workspace members
                                                      # [--page --perPage --sort --keyword]
 inboxos members get <memberId>                      # Get workspace member
+inboxos members create --email <email>              # Add a member directly, without an invite link:
+                                                     # creates the account and emails a temporary password
+                                                     # when the email has none, otherwise reuses the existing
+                                                     # account (no password mail). [--name] [--permissions <json>]
+                                                     # Refused if the email is already a member, the plan's
+                                                     # team-member limit is reached, or the workspace belongs to
+                                                     # a reseller tenant.
 ```
 
 ---

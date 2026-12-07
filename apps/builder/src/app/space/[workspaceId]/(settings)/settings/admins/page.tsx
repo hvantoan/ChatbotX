@@ -1,4 +1,5 @@
 import { quotaEnforcementService, workspaceService } from "@inboxos.io/business"
+import { ROOT_TENANT_ID } from "@inboxos.io/database/partials"
 import { buttonVariants } from "@inboxos.io/ui/components/ui/button-variants"
 import {
   Card,
@@ -51,6 +52,7 @@ export default async function SettingsAdminPage({
       <CardContent>
         <WorkspaceMembersTable
           promises={promises}
+          resellerWorkspace={workspace.tenantId !== ROOT_TENANT_ID}
           teamMembersAtLimit={teamMembersAtLimit}
         />
         {!isCommunity() && (
