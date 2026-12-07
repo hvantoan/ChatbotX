@@ -33,28 +33,11 @@ const SECRET_KEY_PATTERN =
   /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|api[-_]?key|apikey|secret|client[-_]?secret|password|passwd|private[-_]?key|access[-_]?token|refresh[-_]?token|credential|credentials)$/i
 
 /**
- * Credential shapes redacted anywhere in a string — a header echoed back in an
- * error message, a minted master-agent credential inside a URL, a provider key
- * in a tool result.
- *
- * An auth scheme word is not by itself a credential: "Basic troubleshooting",
- * "Token expiration" and "Bearer authentication" are ordinary prose, and a
- * tool result full of documents must not lose its headings. So a header is
- * always redacted, while a bare scheme word is redacted only when its value
- * looks like a token (see `scrubString` and `looksLikeBasicCredentials`).
+ * Credential shapes redacted anywhere in a string, unchanged by profile: a
+ * minted master-agent credential inside a URL, a JWT echoed in an error, a
+ * provider key in a tool result. These are unambiguous, so no context needed.
  */
-const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  // An explicit auth header is a credential whatever follows it.
-  [
-    /\b((?:Proxy-)?Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s"',;]+/gi,
-    "$1[redacted]",
-  ],
-  // A bare `Bearer <value>` / `Token <value>`: only when the value carries a
-  // digit or token punctuation, never a pure-letter English word.
-  [
-    /\b(Bearer|Token)\s+(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{8,}/gi,
-    "$1 [redacted]",
-  ],
+const STRONG_VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // The turn credential: `ma_<header>.<payload>.<signature>`
   [
     /ma_[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/gi,
@@ -68,6 +51,24 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   // Provider API keys (`sk-…`, `pk-…`, `rk-…`)
   [/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/gi, "[redacted]"],
 ]
+
+/**
+ * Stored turn traces keep the original strict rule for every auth scheme: a
+ * trace is nobody's reading material, and `main` shipped exactly this. The
+ * narrower rules below exist only for what a model reads.
+ */
+const TRACE_SCHEME_PATTERN = /\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi
+
+/** An explicit auth header is a credential whatever follows it. */
+const AUTH_HEADER_PATTERN =
+  /\b((?:Proxy-)?Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s"',;]+/gi
+
+/** A bare `Bearer <value>` is always a credential: the scheme has no prose use. */
+const STRICT_BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi
+
+/** A bare `Token <value>`: only when it carries a digit or token punctuation. */
+const SMART_TOKEN_PATTERN =
+  /\bToken\s+(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{8,}/gi
 
 const REDACTED = "[redacted]"
 
@@ -126,11 +127,32 @@ const truncateToBytes = (
   return { value: `${kept}${marker}`, truncated: true }
 }
 
-const scrubString = (value: string): string => {
+/**
+ * Who will read the scrubbed text.
+ *
+ * `trace` — the stored turn record: strict for all three auth schemes, the
+ * behavior `main` shipped, because nothing human should ever read a trace and
+ * find a live credential in it.
+ *
+ * `payload` — what is handed to a model: a header and a bare `Bearer` are
+ * always credentials, while a bare `Basic`/`Token` is decided per value. A
+ * document chunk that says "Basic troubleshooting" must survive; a leaked
+ * alphabetic bearer token must not.
+ */
+type ScrubProfile = "trace" | "payload"
+
+const scrubString = (value: string, profile: ScrubProfile): string => {
   let scrubbed = value
-  for (const [pattern, replacement] of SECRET_VALUE_PATTERNS) {
+  for (const [pattern, replacement] of STRONG_VALUE_PATTERNS) {
     scrubbed = scrubbed.replace(pattern, replacement)
   }
+  if (profile === "trace") {
+    return scrubbed.replace(TRACE_SCHEME_PATTERN, "$1 [redacted]")
+  }
+  scrubbed = scrubbed
+    .replace(AUTH_HEADER_PATTERN, "$1[redacted]")
+    .replace(STRICT_BEARER_PATTERN, "Bearer [redacted]")
+    .replace(SMART_TOKEN_PATTERN, "Token [redacted]")
   // Basic is decided per match: digits/base64 symbols mean a credential, and
   // so does a base64 value that decodes to `user:pass`. "Basic troubleshooting"
   // stays as written.
@@ -159,9 +181,13 @@ export type MasterAgentTraceJson =
  * shapes scrubbed out of every string. Rebuilding (rather than mutating) the
  * value also breaks object cycles at `MAX_SCRUB_DEPTH`.
  */
-const scrubValue = (value: unknown, depth = 0): MasterAgentTraceJson => {
+const scrubValue = (
+  value: unknown,
+  profile: ScrubProfile,
+  depth = 0,
+): MasterAgentTraceJson => {
   if (typeof value === "string") {
-    return scrubString(value)
+    return scrubString(value, profile)
   }
   if (
     value === null ||
@@ -178,14 +204,14 @@ const scrubValue = (value: unknown, depth = 0): MasterAgentTraceJson => {
     return DEPTH_MARKER
   }
   if (Array.isArray(value)) {
-    return value.map((item) => scrubValue(item, depth + 1))
+    return value.map((item) => scrubValue(item, profile, depth + 1))
   }
   if (typeof value === "object") {
     const scrubbed: Record<string, MasterAgentTraceJson> = {}
     for (const [key, item] of Object.entries(value)) {
       scrubbed[key] = SECRET_KEY_PATTERN.test(key)
         ? REDACTED
-        : scrubValue(item, depth + 1)
+        : scrubValue(item, profile, depth + 1)
     }
     return scrubbed
   }
@@ -200,7 +226,7 @@ const scrubValue = (value: unknown, depth = 0): MasterAgentTraceJson => {
  * this function) keeps one scrubbing rule for storage and for the prompt.
  */
 export const scrubMasterAgentPayload = (value: unknown): MasterAgentTraceJson =>
-  scrubValue(value)
+  scrubValue(value, "payload")
 
 const stringify = (value: MasterAgentTraceJson): string => {
   try {
@@ -383,10 +409,10 @@ export const buildMasterAgentTurnTrace = (
 
   const steps: MasterAgentTurnTraceStep[] = input.steps.map((step, index) => ({
     stepNumber: step.stepNumber ?? index,
-    text: scrubString(step.text ?? ""),
-    finishReason: scrubString(step.finishReason ?? ""),
+    text: scrubString(step.text ?? "", "trace"),
+    finishReason: scrubString(step.finishReason ?? "", "trace"),
     toolCalls: step.toolCalls.map((call): MasterAgentTurnTraceToolCall => {
-      const cappedArgs = capTraceValue(scrubValue(call.args ?? {}))
+      const cappedArgs = capTraceValue(scrubValue(call.args ?? {}, "trace"))
       if (cappedArgs.truncated) {
         truncatedArguments += 1
       }
@@ -395,7 +421,7 @@ export const buildMasterAgentTurnTrace = (
       const capped =
         call.result === undefined
           ? { value: undefined, truncated: false }
-          : capTraceValue(scrubValue(call.result))
+          : capTraceValue(scrubValue(call.result, "trace"))
       if (capped.truncated) {
         truncatedToolResults += 1
       }
@@ -404,16 +430,18 @@ export const buildMasterAgentTurnTrace = (
         toolName: call.toolName,
         args: cappedArgs.value ?? {},
         ...(capped.value === undefined ? {} : { result: capped.value }),
-        ...(call.error ? { error: scrubString(call.error) } : {}),
+        ...(call.error ? { error: scrubString(call.error, "trace") } : {}),
       }
     }),
   }))
 
   const errors: MasterAgentTurnTraceError[] = (input.errors ?? []).map(
     (error) => ({
-      ...(error.provider ? { provider: scrubString(error.provider) } : {}),
-      ...(error.model ? { model: scrubString(error.model) } : {}),
-      message: scrubString(error.message),
+      ...(error.provider
+        ? { provider: scrubString(error.provider, "trace") }
+        : {}),
+      ...(error.model ? { model: scrubString(error.model, "trace") } : {}),
+      message: scrubString(error.message, "trace"),
     }),
   )
 
@@ -421,18 +449,18 @@ export const buildMasterAgentTurnTrace = (
     systemPromptVersion: MASTER_AGENT_PROMPT_VERSION,
     route: input.route
       ? {
-          name: scrubString(input.route.name),
-          decidedBy: scrubString(input.route.decidedBy),
+          name: scrubString(input.route.name, "trace"),
+          decidedBy: scrubString(input.route.decidedBy, "trace"),
         }
       : null,
     model: input.model ?? null,
     provider: input.provider ?? null,
     messages: input.messages.map((message) => ({
       role: message.role,
-      content: scrubString(message.content),
+      content: scrubString(message.content, "trace"),
     })),
     steps,
-    usage: input.usage === undefined ? null : scrubValue(input.usage),
+    usage: input.usage === undefined ? null : scrubValue(input.usage, "trace"),
     // Providers do not report a price; a later pricing table fills this in.
     costUsd: input.costUsd ?? null,
     stepCount: steps.length,

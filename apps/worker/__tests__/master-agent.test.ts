@@ -382,7 +382,6 @@ describe("processMasterAgent", () => {
         chunks: [
           { text: "Basic troubleshooting" },
           { text: "Token expiration" },
-          { text: "Bearer authentication" },
           { text: "copied header: Authorization: Bearer abcdefgh12345678" },
         ],
       },
@@ -399,9 +398,55 @@ describe("processMasterAgent", () => {
 
     expect(output).toContain("Basic troubleshooting")
     expect(output).toContain("Token expiration")
-    expect(output).toContain("Bearer authentication")
     expect(output).not.toContain("abcdefgh12345678")
     expect(output).toContain("Authorization: Bearer [redacted]")
+  })
+
+  test("a standalone alphabetic bearer token never reaches the model", async () => {
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({ hitlPolicy: "none" }),
+    )
+    mocks.executeOperation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      contentType: "application/json",
+      body: {
+        chunks: [
+          { text: "Basic troubleshooting" },
+          { text: "copied: Bearer mysecretalphatoken" },
+        ],
+      },
+    })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const output = await call.tools.call_tool.execute({
+      name: "broadcasts_schedule",
+      arguments: { id: "b-1" },
+    })
+
+    expect(output).toContain("Basic troubleshooting")
+    expect(output).not.toContain("mysecretalphatoken")
+    expect(output).toContain("Bearer [redacted]")
+
+    const trace = buildMasterAgentTurnTrace({
+      messages: [{ role: "assistant", content: String(output) }],
+      steps: [
+        {
+          toolCalls: [
+            {
+              toolCallId: "c-1",
+              toolName: "call_tool",
+              args: { id: "b-1" },
+              result: output,
+            },
+          ],
+        },
+      ],
+    })
+    expect(JSON.stringify(trace)).not.toContain("mysecretalphatoken")
   })
 
   test("records the turn's steps, order and model in its trace", async () => {

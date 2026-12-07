@@ -522,6 +522,34 @@ describe("buildMasterAgentHistory", () => {
     expect(estimateTokens(JSON.stringify(history))).toBeLessThanOrEqual(6000)
   })
 
+  test("a multilingual summary is reserved by UTF-8 bytes, not UTF-16 units", () => {
+    // Vietnamese is 2-3 UTF-8 bytes per character, so a summary can pass the
+    // character-count estimate and still exceed the byte budget `truncateUtf8`
+    // enforces. The reservation has to be decided on bytes or the tail of the
+    // summary is silently clipped.
+    const vietnamese = "ộ".repeat(700)
+    const recent = (index: number) => ({
+      role: "user",
+      content: `R${index} ${"r".repeat(7764)}`,
+      status: "completed",
+    })
+    const messages = [
+      { role: "user", content: vietnamese, status: "completed" },
+      { role: "assistant", content: vietnamese, status: "completed" },
+      recent(1),
+      recent(2),
+      recent(3),
+    ]
+
+    const history = buildMasterAgentHistory({ messages })
+    const summary = String(history[0]?.content)
+
+    // Reservation fires, so the summary is complete and untruncated.
+    expect(summary).toContain("Earlier turns of this conversation (3)")
+    expect(summary).not.toContain("[…truncated")
+    expect(summary).toContain("ộ".repeat(160))
+  })
+
   test("an old turn is summarized even when the recent one nearly fills the budget", () => {
     const history = buildMasterAgentHistory({
       messages: [

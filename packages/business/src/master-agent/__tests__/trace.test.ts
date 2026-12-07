@@ -5,6 +5,7 @@ import {
   MASTER_AGENT_TRACE_MAX_ROW_BYTES,
   MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES,
   type MasterAgentTurnTraceInput,
+  scrubMasterAgentPayload,
 } from "../trace"
 
 const byteLength = (value: unknown): number =>
@@ -167,35 +168,18 @@ describe("buildMasterAgentTurnTrace", () => {
     expect(trace.usage).toMatchObject({ totalTokens: 15 })
   })
 
-  test("keeps prose whose first word happens to be an auth scheme", () => {
-    const prose = [
-      "Basic troubleshooting",
-      "Basic TypeScript",
-      "Basic Overview",
-      "Basic configuration",
-      "Token expiration",
-      "Bearer authentication",
-    ]
-    const trace = buildMasterAgentTurnTrace(
-      baseInput({
-        messages: [{ role: "user", content: prose.join("; ") }],
-        steps: [],
-      }),
-    )
-
-    const serialized = JSON.stringify(trace)
-    for (const text of prose) {
-      expect(serialized).toContain(text)
-    }
-  })
-
-  test("still redacts real Basic and Bearer credentials", () => {
+  test("a stored trace stays strict for every auth scheme", () => {
+    // A trace is nobody's reading material: prose filtering is a
+    // model-facing concern only, so `main`'s strict rule stays here.
     const trace = buildMasterAgentTurnTrace(
       baseInput({
         messages: [
           {
             role: "user",
             content: [
+              "Basic troubleshooting",
+              "Token expiration",
+              "Bearer mysecretalphatoken",
               "Authorization: Basic secretword",
               "Basic dXNlcjpwYXNz",
               "Basic YWRtaW46cGFzcw==",
@@ -208,16 +192,62 @@ describe("buildMasterAgentTurnTrace", () => {
       }),
     )
 
-    const serialized = JSON.stringify(trace)
+    expect(trace.messages[0]?.content).not.toContain("mysecretalphatoken")
+    expect(trace.messages[0]?.content).not.toContain("secretword")
+    expect(trace.messages[0]?.content).not.toContain("dXNlcjpwYXNz")
+    expect(trace.messages[0]?.content).not.toContain("YWRtaW46cGFzcw==")
+    expect(trace.messages[0]?.content).not.toContain("abcdefgh12345678")
+    expect(trace.messages[0]?.content).not.toContain("ghp_12345678")
+    expect(trace.messages[0]?.content).toContain("[redacted]")
+  })
+
+  test("a model-facing payload redacts credentials but keeps prose", () => {
+    const prose = [
+      "Basic troubleshooting",
+      "Basic TypeScript",
+      "Basic Overview",
+      "Basic configuration",
+      "Token expiration",
+    ]
+    const payload = scrubMasterAgentPayload({
+      chunks: prose.map((text) => ({ text })),
+    })
+
+    const serialized = JSON.stringify(payload)
+    for (const text of prose) {
+      expect(serialized).toContain(text)
+    }
+    // `Bearer` is the one scheme with no prose use: a bare one is always a
+    // credential, alphabetic or not, so "Bearer authentication" is redacted.
+    expect(
+      JSON.stringify(scrubMasterAgentPayload("Bearer authentication")),
+    ).not.toContain("authentication")
+  })
+
+  test("a model-facing payload redacts every real credential", () => {
+    const payload = scrubMasterAgentPayload({
+      standaloneBearer: "Bearer mysecretalphatoken",
+      headerBasic: "Authorization: Basic secretword",
+      encodedBasic: "Basic dXNlcjpwYXNz",
+      paddedBasic: "Basic YWRtaW46cGFzcw==",
+      providerToken: "Token ghp_12345678",
+      numericBearer: "Bearer abcdefgh12345678",
+      secretKey: { secret: "one-time-channel-secret" },
+    })
+
+    const serialized = JSON.stringify(payload)
     for (const secret of [
+      "mysecretalphatoken",
       "secretword",
       "dXNlcjpwYXNz",
       "YWRtaW46cGFzcw==",
-      "abcdefgh12345678",
       "ghp_12345678",
+      "abcdefgh12345678",
+      "one-time-channel-secret",
     ]) {
       expect(serialized).not.toContain(secret)
     }
+    expect(serialized).toContain("[redacted]")
   })
 
   test("caps one oversized tool result with the standard marker", () => {

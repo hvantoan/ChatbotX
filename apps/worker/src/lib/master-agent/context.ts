@@ -176,6 +176,17 @@ const SUMMARY_MIN_TOKENS = 24
 export const estimateTokens = (value: string): number =>
   Math.ceil(value.length / 4)
 
+const encoder = new TextEncoder()
+
+/**
+ * What the summary actually costs when it is spliced back in. The content cap
+ * (`truncateUtf8`) is a UTF-8 byte budget, so the reservation decision has to
+ * measure bytes, not UTF-16 code units: Vietnamese text is 2-3 bytes per
+ * character and can pass the character-count check while still being cut.
+ */
+const summaryCostTokens = (value: string): number =>
+  Math.min(SUMMARY_MAX_TOKENS, Math.ceil(encoder.encode(value).byteLength / 4))
+
 /** A stored session message, as `masterAgentService.getSession` returns it. */
 export type MasterAgentHistoryMessage = {
   role: string
@@ -336,10 +347,7 @@ export const buildMasterAgentHistory = (input: {
     const rawSummary = buildOmittedSummary(
       completed.slice(0, selection.firstKeptIndex),
     )
-    const actualSummaryCost = Math.min(
-      SUMMARY_MAX_TOKENS,
-      estimateTokens(rawSummary),
-    )
+    const actualSummaryCost = summaryCostTokens(rawSummary)
     if (
       actualSummaryCost + MESSAGE_OVERHEAD_TOKENS >
       maxTokens - selection.used
