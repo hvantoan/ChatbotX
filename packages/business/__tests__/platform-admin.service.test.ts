@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     initialPassword: "temp-pass-123456",
   })),
   insertWithCredential: vi.fn(),
+  loggerError: vi.fn(),
   loggerInfo: vi.fn(),
   resolvePlatformSettings: vi.fn(async () => ({
     accountCredentialsEmailTemplate: null,
@@ -40,7 +41,7 @@ vi.mock("@inboxos.io/mail", () => ({
   sendAccountCredentials: mocks.sendAccountCredentials,
 }))
 vi.mock("../src/logger", () => ({
-  logger: { info: mocks.loggerInfo },
+  logger: { error: mocks.loggerError, info: mocks.loggerInfo },
 }))
 vi.mock("../src/platform/settings", () => ({
   resolvePlatformSettings: mocks.resolvePlatformSettings,
@@ -132,17 +133,25 @@ describe("platformAdminService.add", () => {
 
   test("does not create a user when the credentials email fails", async () => {
     mocks.findIdByEmail.mockResolvedValue(undefined)
-    mocks.sendAccountCredentials.mockRejectedValue(
-      new Error("SMTP unavailable"),
-    )
+    const smtpError = new Error("SMTP unavailable")
+    mocks.sendAccountCredentials.mockRejectedValue(smtpError)
 
+    // The transport failure is surfaced as the typed "no account was created"
+    // error, and the raw SMTP error only reaches the log.
     await expect(
       platformAdminService.add({
         actorId: "actor-1",
         email: "failed@example.com",
         role: "support",
       }),
-    ).rejects.toThrow("SMTP unavailable")
+    ).rejects.toMatchObject({
+      code: "credentialsEmailFailed",
+      httpStatusCode: 502,
+    })
+    expect(mocks.loggerError).toHaveBeenCalledWith(
+      { err: smtpError },
+      "root user provisioning: credentials email failed",
+    )
 
     expect(mocks.insertWithCredential).not.toHaveBeenCalled()
     expect(mocks.upsertRole).not.toHaveBeenCalled()

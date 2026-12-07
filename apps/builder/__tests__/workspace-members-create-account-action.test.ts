@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import type { CreateWorkspaceMemberAccountRequest } from "../src/features/workspace-members/schema/mutation"
 
 const {
   mockCreateAccountAndAdd,
@@ -55,7 +56,7 @@ const granularPermissions = {
   masterAgentManage: false,
 }
 
-const parsedInput = {
+const parsedInput: CreateWorkspaceMemberAccountRequest = {
   email: "new.person@example.com",
   name: "New Person",
   permissions: granularPermissions,

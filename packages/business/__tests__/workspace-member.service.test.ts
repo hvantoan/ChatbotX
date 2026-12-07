@@ -72,6 +72,20 @@ vi.mock("@inboxos.io/database/repositories", () => ({
     markOnlineBulk: mocks.markOnlineBulk,
   },
 }))
+// `createAccountAndAdd` reads the owner's team-member quota through this
+// service, which imports `@inboxos.io/analytics` (and therefore needs the full
+// `channelTypes` list from the narrowly mocked partials module). The paths this
+// file covers never touch it, so stub it at its own boundary.
+vi.mock("../src/quota-enforcement/service", () => ({
+  quotaEnforcementService: { hasReachedLimit: vi.fn() },
+}))
+
+// Same reason: account provisioning pulls the user-quota/mail graph in at
+// module load, which needs a complete `@inboxos.io/database/schema` mock.
+vi.mock("../src/user/provision-root-user", () => ({
+  findOrProvisionRootUser: vi.fn(),
+}))
+
 vi.mock("../src/platform/realtime-broadcast", () => ({
   tryRevokeWorkspaceMemberRealtimeConnections: vi.fn().mockResolvedValue(true),
 }))
