@@ -113,11 +113,12 @@ describe("createWorkspaceMemberAccountAction", () => {
           props: unknown,
         ) => Promise<unknown>
       )(actionCtx()),
+      // `created` stays inside the service: the action must not tell the admin
+      // whether the email already had an account.
     ).resolves.toEqual({
       memberId: "member-1",
       userId: "user-new",
       email: "new.person@example.com",
-      created: true,
     })
 
     expect(mockCreateAccountAndAdd).toHaveBeenCalledWith({

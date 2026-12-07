@@ -321,10 +321,10 @@ function CreateAccountForm({ onClose }: { onClose: () => void }) {
         actionProps: {
           onSuccess: ({ data }) => {
             resetFormAndAction()
+            // One neutral message for both cases: the response deliberately
+            // does not say whether the email already had an account.
             toast.success(
-              data.created
-                ? t("messages.createAccountSuccess", { email: data.email })
-                : t("messages.addExistingMemberSuccess", { email: data.email }),
+              t("messages.createAccountSuccess", { email: data.email }),
             )
             // Refreshes the assignee pickers' query cache…
             invalidateUsers()

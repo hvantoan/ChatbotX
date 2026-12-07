@@ -52,13 +52,18 @@ export const createWorkspaceMemberAccountAction = workspaceActionClient
         )
       }
 
-      return await workspaceMemberService.createAccountAndAdd({
-        workspaceId,
-        actorUserId: ctx.user.id,
-        email: parsedInput.email,
-        name: parsedInput.name ?? undefined,
-        permissions: parsedInput.permissions,
-        communityEdition: isCommunity(),
-      })
+      const { memberId, userId, email } =
+        await workspaceMemberService.createAccountAndAdd({
+          workspaceId,
+          actorUserId: ctx.user.id,
+          email: parsedInput.email,
+          name: parsedInput.name ?? undefined,
+          permissions: parsedInput.permissions,
+          communityEdition: isCommunity(),
+        })
+
+      // `created` stays inside the service: telling the admin whether the email
+      // already had an account would disclose platform-wide account existence.
+      return { memberId, userId, email }
     },
   )

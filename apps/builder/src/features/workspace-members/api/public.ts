@@ -105,13 +105,18 @@ export const workspaceMembersPublicRouter = {
           403,
         )
       }
-      return await workspaceMemberService.createAccountAndAdd({
-        workspaceId: context.workspace.id,
-        actorUserId: context.user?.id,
-        email: input.email,
-        name: input.name ?? undefined,
-        permissions: input.permissions,
-        communityEdition: isCommunity(),
-      })
+      const { memberId, userId, email } =
+        await workspaceMemberService.createAccountAndAdd({
+          workspaceId: context.workspace.id,
+          actorUserId: context.user?.id,
+          email: input.email,
+          name: input.name ?? undefined,
+          permissions: input.permissions,
+          communityEdition: isCommunity(),
+        })
+
+      // `created` never leaves the service: whether the email already had a
+      // platform account is not the caller's to learn.
+      return { memberId, userId, email }
     }),
 }

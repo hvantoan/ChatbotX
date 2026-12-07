@@ -124,10 +124,19 @@ describe("workspaceMembers.createAccount", () => {
   })
 
   test("a workspace-token caller needs no member identity", async () => {
-    await createAccount.handler?.({
+    const result = await createAccount.handler?.({
       context: contextFor(),
       input,
     })
+
+    // The service reports whether an account was provisioned, but the public
+    // response must not: that would disclose account existence per email.
+    expect(result).toEqual({
+      memberId: "member-1",
+      userId: "user-new",
+      email: "new.person@example.com",
+    })
+    expect(result).not.toHaveProperty("created")
 
     expect(createAccountAndAdd).toHaveBeenCalledWith({
       workspaceId: "ws-1",

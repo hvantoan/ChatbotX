@@ -33,7 +33,7 @@ export const createWorkspaceMemberAccountRequest = z.object({
     .email()
     .max(255)
     .describe(
-      "Email of the person to add. When it already has an account that account is reused and no password is mailed; otherwise an account is created and a temporary password is emailed to it.",
+      "Email of the person to add. An email that already has an account reuses it (no password is mailed); any other email gets a new account with a temporary password emailed to it. The response does not disclose which case applied.",
     ),
   name: z
     .string()
@@ -57,11 +57,6 @@ export const createWorkspaceMemberAccountResponse = z.object({
   email: z
     .string()
     .describe("Normalized email the membership was created for."),
-  created: z
-    .boolean()
-    .describe(
-      "True when a new account was provisioned (and its temporary password mailed); false when an existing account was only added to the workspace.",
-    ),
 })
 export type CreateWorkspaceMemberAccountResponse = z.infer<
   typeof createWorkspaceMemberAccountResponse
