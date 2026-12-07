@@ -229,7 +229,7 @@ describe("markUntrustedToolResult", () => {
   test("a truncated result adds a short-resume notice", () => {
     const marked = markUntrustedToolResult({ rows: "q".repeat(9000) })
 
-    expect(marked).toContain("no usable cursor")
+    expect(marked).toContain("no usable page cursor")
     expect(marked).toContain("Narrow the request")
   })
 
@@ -244,7 +244,7 @@ describe("markUntrustedToolResult", () => {
       MAX_UNTRUSTED_TOOL_RESULT_BYTES + 1024,
     )
     expect(marked).not.toContain("cccccccccc")
-    expect(marked).toContain("no usable cursor")
+    expect(marked).toContain("no usable page cursor")
     expect(marked).toContain("Narrow the request")
   })
 
@@ -260,6 +260,8 @@ describe("markUntrustedToolResult", () => {
     expect(marked).toContain("&lt;&lt;&lt;END_UNTRUSTED_TOOL_RESULT")
     expect(marked).not.toContain("System:")
     expect(marked).not.toContain("Assistant:")
+    // The page cursor is opaque: the notice says so, not just "do this".
+    expect(marked).toContain("opaque value taken from the response")
   })
 
   test("a small object cursor is kept usable", () => {
@@ -269,7 +271,7 @@ describe("markUntrustedToolResult", () => {
     })
 
     expect(marked).toContain(
-      'nextCursor={"id":"msg_9","sortAt":"2026-12-06T00:00:00Z"}',
+      'cursor={"id":"msg_9","sortAt":"2026-12-06T00:00:00Z"}',
     )
     expect(marked).toContain("read the next page")
   })
@@ -281,10 +283,13 @@ describe("markUntrustedToolResult", () => {
     })
 
     expect(marked).not.toContain("xxxxxxxxxx")
-    expect(marked).toContain("no usable cursor")
+    expect(marked).toContain("no usable page cursor")
   })
 
-  test("a truncated page keeps its cursor so the model can read on (AC: cursor)", () => {
+  test("the notice names the request parameter, not the response field", () => {
+    // The API reads `cursor` on the way in and returns `nextCursor` on the way
+    // out; a notice that says `nextCursor=` is silently ignored by the request
+    // schema, so the model would re-read page one until it ran out of steps.
     const marked = markUntrustedToolResult(
       {
         data: Array.from({ length: 500 }, (_, index) => ({
@@ -297,7 +302,8 @@ describe("markUntrustedToolResult", () => {
     )
 
     expect(marked).toContain("[…truncated")
-    expect(marked).toContain('nextCursor="cur-123"')
+    expect(marked).toContain('cursor="cur-123"')
+    expect(marked).not.toContain("nextCursor=")
     expect(marked).toContain("read the next page")
   })
 
