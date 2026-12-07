@@ -246,6 +246,15 @@ const summarizeTurn = (message: MasterAgentHistoryMessage): string => {
 const truncateToTokenBudget = (value: string, tokens: number): string =>
   truncateUtf8(value, Math.max(0, tokens) * 4).text
 
+/** The summary block for the turns older than the history cutoff. */
+const buildOmittedSummary = (
+  omitted: readonly MasterAgentHistoryMessage[],
+): string =>
+  [
+    `Earlier turns of this conversation (${omitted.length}), summarized for context — ${untrustedDataRule("this block is")}`,
+    ...omitted.map(summarizeTurn),
+  ].join("\n")
+
 /**
  * The conversation the reply call receives.
  *
@@ -321,8 +330,26 @@ export const buildMasterAgentHistory = (input: {
 
   let selection = selectRecent(maxTokens)
   if (selection.firstKeptIndex > 0) {
-    const reserve = Math.min(SUMMARY_MAX_TOKENS, Math.floor(maxTokens / 4))
-    selection = selectRecent(maxTokens - reserve)
+    // Reserve room for the summary only when the recent messages leave too
+    // little for it: reserving unconditionally evicted a recent message even
+    // when the actual summary would have fit in what was left.
+    const rawSummary = buildOmittedSummary(
+      completed.slice(0, selection.firstKeptIndex),
+    )
+    const actualSummaryCost = Math.min(
+      SUMMARY_MAX_TOKENS,
+      estimateTokens(rawSummary),
+    )
+    if (
+      actualSummaryCost + MESSAGE_OVERHEAD_TOKENS >
+      maxTokens - selection.used
+    ) {
+      const reserve = Math.min(
+        SUMMARY_MAX_TOKENS + MESSAGE_OVERHEAD_TOKENS,
+        Math.floor(maxTokens / 4),
+      )
+      selection = selectRecent(maxTokens - reserve)
+    }
   }
 
   const omitted = completed.slice(0, selection.firstKeptIndex)
@@ -330,15 +357,17 @@ export const buildMasterAgentHistory = (input: {
     return selection.kept
   }
 
-  const summaryBudget = Math.min(SUMMARY_MAX_TOKENS, maxTokens - selection.used)
-  const lines = [
-    `Earlier turns of this conversation (${omitted.length}), summarized for context — ${untrustedDataRule("this block is")}`,
-    ...omitted.map(summarizeTurn),
-  ]
+  // The summary message and its overhead stay inside the budget whenever the
+  // budget has room; only a newest message that alone fills it forces the
+  // SUMMARY_MIN_TOKENS floor.
+  const summaryBudget = Math.min(
+    SUMMARY_MAX_TOKENS,
+    maxTokens - selection.used - MESSAGE_OVERHEAD_TOKENS,
+  )
   selection.kept.unshift({
     role: "user",
     content: truncateUtf8(
-      lines.join("\n"),
+      buildOmittedSummary(omitted),
       Math.max(SUMMARY_MIN_TOKENS, summaryBudget) * 4,
     ).text,
   })

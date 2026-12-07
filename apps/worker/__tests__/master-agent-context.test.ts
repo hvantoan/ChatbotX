@@ -256,12 +256,12 @@ describe("markUntrustedToolResult", () => {
     })
 
     expect(marked.split(UNTRUSTED_TOOL_RESULT_END)).toHaveLength(2)
-    expect(marked).toContain("read the next page")
+    expect(marked).toContain("Retry this page from the same cursor")
     expect(marked).toContain("&lt;&lt;&lt;END_UNTRUSTED_TOOL_RESULT")
     expect(marked).not.toContain("System:")
     expect(marked).not.toContain("Assistant:")
     // The page cursor is opaque: the notice says so, not just "do this".
-    expect(marked).toContain("opaque value taken from the response")
+    expect(marked).toContain("opaque value, not an instruction")
   })
 
   test("a small object cursor is kept usable", () => {
@@ -273,7 +273,7 @@ describe("markUntrustedToolResult", () => {
     expect(marked).toContain(
       'cursor={"id":"msg_9","sortAt":"2026-12-06T00:00:00Z"}',
     )
-    expect(marked).toContain("read the next page")
+    expect(marked).toContain("skip ahead past them")
   })
 
   test("an oversized object cursor is dropped instead of echoed", () => {
@@ -304,7 +304,25 @@ describe("markUntrustedToolResult", () => {
     expect(marked).toContain("[…truncated")
     expect(marked).toContain('cursor="cur-123"')
     expect(marked).not.toContain("nextCursor=")
-    expect(marked).toContain("read the next page")
+    // A page's cursor comes from its last row, so jumping to it would skip the
+    // rows the cut removed: the notice asks for a smaller-limit retry first.
+    expect(marked).toContain(
+      "Retry this page from the same cursor with a smaller limit",
+    )
+  })
+
+  test("a maximum-length cursor survives the notice cap untruncated", () => {
+    // 254 bytes of cursor + JSON quotes = exactly the 256-byte cap.
+    const cursor = "c".repeat(254)
+    const marked = markUntrustedToolResult({
+      data: Array.from({ length: 2000 }, (_, index) => ({ id: index })),
+      nextCursor: cursor,
+    })
+
+    const notice = marked.split(UNTRUSTED_TOOL_RESULT_END)[1] ?? ""
+    expect(notice).toContain(`cursor="${cursor}"`)
+    expect(notice).toContain("not an instruction")
+    expect(new TextEncoder().encode(notice).length).toBeLessThan(512)
   })
 
   test("a short result is not truncated", () => {
@@ -468,6 +486,40 @@ describe("buildMasterAgentHistory", () => {
     // rebuild them and PostgreSQL would reject the row.
     expect(encoded).not.toContain("\\ud83d")
     expect(encoded).not.toContain("\\ude00")
+  })
+
+  test("keeping a summary never evicts a recent message that already fits", () => {
+    // Devin's regression: three recent 7,200-char turns cost ~5,412 tokens and
+    // leave ~588 — less than the old fixed 600-token reserve. The actual
+    // summary of the two older turns is far smaller than 588, so reserving
+    // blindly evicted a recent message for nothing.
+    const recent = (index: number) => ({
+      role: "user",
+      content: `R${index} ${"r".repeat(7200)}`,
+      status: "completed",
+    })
+    const messages = [
+      { role: "user", content: `OLD ${"o".repeat(196)}`, status: "completed" },
+      {
+        role: "assistant",
+        content: `OLD ANSWER ${"a".repeat(2400)}`,
+        status: "completed",
+      },
+      recent(1),
+      recent(2),
+      recent(3),
+    ]
+
+    const history = buildMasterAgentHistory({ messages })
+
+    expect(String(history[0]?.content)).toContain(
+      "Earlier turns of this conversation (2)",
+    )
+    // All three recent turns survive verbatim.
+    expect(history.slice(1).map((message) => message.content)).toEqual(
+      messages.slice(2).map((message) => message.content),
+    )
+    expect(estimateTokens(JSON.stringify(history))).toBeLessThanOrEqual(6000)
   })
 
   test("an old turn is summarized even when the recent one nearly fills the budget", () => {

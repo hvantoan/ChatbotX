@@ -167,6 +167,59 @@ describe("buildMasterAgentTurnTrace", () => {
     expect(trace.usage).toMatchObject({ totalTokens: 15 })
   })
 
+  test("keeps prose whose first word happens to be an auth scheme", () => {
+    const prose = [
+      "Basic troubleshooting",
+      "Basic TypeScript",
+      "Basic Overview",
+      "Basic configuration",
+      "Token expiration",
+      "Bearer authentication",
+    ]
+    const trace = buildMasterAgentTurnTrace(
+      baseInput({
+        messages: [{ role: "user", content: prose.join("; ") }],
+        steps: [],
+      }),
+    )
+
+    const serialized = JSON.stringify(trace)
+    for (const text of prose) {
+      expect(serialized).toContain(text)
+    }
+  })
+
+  test("still redacts real Basic and Bearer credentials", () => {
+    const trace = buildMasterAgentTurnTrace(
+      baseInput({
+        messages: [
+          {
+            role: "user",
+            content: [
+              "Authorization: Basic secretword",
+              "Basic dXNlcjpwYXNz",
+              "Basic YWRtaW46cGFzcw==",
+              "Bearer abcdefgh12345678",
+              "Token ghp_12345678",
+            ].join("\n"),
+          },
+        ],
+        steps: [],
+      }),
+    )
+
+    const serialized = JSON.stringify(trace)
+    for (const secret of [
+      "secretword",
+      "dXNlcjpwYXNz",
+      "YWRtaW46cGFzcw==",
+      "abcdefgh12345678",
+      "ghp_12345678",
+    ]) {
+      expect(serialized).not.toContain(secret)
+    }
+  })
+
   test("caps one oversized tool result with the standard marker", () => {
     const oversized = "x".repeat(MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES * 2)
     const trace = buildMasterAgentTurnTrace(

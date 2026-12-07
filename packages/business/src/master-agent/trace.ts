@@ -36,10 +36,25 @@ const SECRET_KEY_PATTERN =
  * Credential shapes redacted anywhere in a string — a header echoed back in an
  * error message, a minted master-agent credential inside a URL, a provider key
  * in a tool result.
+ *
+ * An auth scheme word is not by itself a credential: "Basic troubleshooting",
+ * "Token expiration" and "Bearer authentication" are ordinary prose, and a
+ * tool result full of documents must not lose its headings. So a header is
+ * always redacted, while a bare scheme word is redacted only when its value
+ * looks like a token (see `scrubString` and `looksLikeBasicCredentials`).
  */
 const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  // `Bearer <token>`, `Basic <token>`, `Token <token>`
-  [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [redacted]"],
+  // An explicit auth header is a credential whatever follows it.
+  [
+    /\b((?:Proxy-)?Authorization\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s"',;]+/gi,
+    "$1[redacted]",
+  ],
+  // A bare `Bearer <value>` / `Token <value>`: only when the value carries a
+  // digit or token punctuation, never a pure-letter English word.
+  [
+    /\b(Bearer|Token)\s+(?=[A-Za-z0-9._~+/=-]*[0-9._~+/=-])[A-Za-z0-9._~+/=-]{8,}/gi,
+    "$1 [redacted]",
+  ],
   // The turn credential: `ma_<header>.<payload>.<signature>`
   [
     /ma_[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/gi,
@@ -55,6 +70,32 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 ]
 
 const REDACTED = "[redacted]"
+
+/** A bare `Basic <value>` candidate; the value decides whether it is a secret. */
+const BASIC_AUTH_PATTERN = /\bBasic\s+([A-Za-z0-9+/=-]{8,})/gi
+
+/** A Basic value with a digit or base64 symbol is a credential, not a word. */
+const BASIC_CREDENTIAL_HINT = /[0-9+/=-]/
+
+const BASE64_SHAPE = /^[A-Za-z0-9+/]+={0,2}$/
+const PRINTABLE_WITH_COLON = /^[\x20-\x7e]+:[\x20-\x7e]*$/
+
+/**
+ * `Basic dXNlcjpwYXNz` is `user:pass` encoded: a real credential with no digit
+ * and no padding. Decode the value and accept it only when it is printable
+ * ASCII around a colon, so `Basic TypeScript` (letters that happen to be valid
+ * base64) is left alone.
+ */
+const looksLikeBasicCredentials = (value: string): boolean => {
+  if (value.length % 4 !== 0 || !BASE64_SHAPE.test(value)) {
+    return false
+  }
+  try {
+    return PRINTABLE_WITH_COLON.test(atob(value))
+  } catch {
+    return false
+  }
+}
 const DEPTH_MARKER = "…[skipped, depth limit]"
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -90,7 +131,15 @@ const scrubString = (value: string): string => {
   for (const [pattern, replacement] of SECRET_VALUE_PATTERNS) {
     scrubbed = scrubbed.replace(pattern, replacement)
   }
-  return scrubbed
+  // Basic is decided per match: digits/base64 symbols mean a credential, and
+  // so does a base64 value that decodes to `user:pass`. "Basic troubleshooting"
+  // stays as written.
+  return scrubbed.replace(BASIC_AUTH_PATTERN, (match, candidate: string) =>
+    BASIC_CREDENTIAL_HINT.test(candidate) ||
+    looksLikeBasicCredentials(candidate)
+      ? `Basic ${REDACTED}`
+      : match,
+  )
 }
 
 /**

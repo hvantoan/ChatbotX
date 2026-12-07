@@ -370,6 +370,40 @@ describe("processMasterAgent", () => {
     expect(JSON.stringify(trace)).toContain("[redacted]")
   })
 
+  test("a document chunk keeps its headings while a real header is redacted", async () => {
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({ hitlPolicy: "none" }),
+    )
+    mocks.executeOperation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      contentType: "application/json",
+      body: {
+        chunks: [
+          { text: "Basic troubleshooting" },
+          { text: "Token expiration" },
+          { text: "Bearer authentication" },
+          { text: "copied header: Authorization: Bearer abcdefgh12345678" },
+        ],
+      },
+    })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const output = await call.tools.call_tool.execute({
+      name: "broadcasts_schedule",
+      arguments: { id: "b-1" },
+    })
+
+    expect(output).toContain("Basic troubleshooting")
+    expect(output).toContain("Token expiration")
+    expect(output).toContain("Bearer authentication")
+    expect(output).not.toContain("abcdefgh12345678")
+    expect(output).toContain("Authorization: Bearer [redacted]")
+  })
+
   test("records the turn's steps, order and model in its trace", async () => {
     mocks.generateText.mockResolvedValue({
       text: "Đã tạo lịch nhắc K5.",
