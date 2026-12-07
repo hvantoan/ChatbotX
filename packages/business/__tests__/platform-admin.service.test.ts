@@ -112,12 +112,16 @@ describe("platformAdminService.add", () => {
         initialPassword: "temp-pass-123456",
         loginEmail: "new@example.com",
         signInUrl: "https://app.test/auth/sign-in",
+        // No name was supplied, so the email-only account defaults its display
+        // name (and the mail greeting) to the address's local part.
+        userName: "new",
       }),
       undefined,
     )
     expect(mocks.sendAccountCredentials.mock.calls[0]).toHaveLength(3)
     expect(mocks.insertWithCredential).toHaveBeenCalledWith({
       email: "new@example.com",
+      name: "new",
       hashedPassword: "hashed",
       tenantId: "1",
     })

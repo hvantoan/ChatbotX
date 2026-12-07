@@ -33,6 +33,14 @@ export type FindOrProvisionRootUserOptions = {
   name?: string
 }
 
+/**
+ * Display name for an email-only account: the local part (`alice@x.com` →
+ * `alice`), so a member added by email is not shown as an empty row in the
+ * roster and the credentials mail greets them by something readable.
+ */
+const emailLocalPart = (email: string): string =>
+  email.slice(0, email.indexOf("@")) || email
+
 export async function findOrProvisionRootUser(
   email: string,
   options: FindOrProvisionRootUserOptions = {},
@@ -54,7 +62,7 @@ export async function findOrProvisionRootUser(
     )
   }
 
-  const name = options.name?.trim() || undefined
+  const name = options.name?.trim() || emailLocalPart(email)
   const { initialPassword, hashedPassword } = await generateTemporaryPassword()
   const settings = await resolvePlatformSettings()
   const signInUrl = new URL("/auth/sign-in", settings.appUrl).toString()
@@ -72,7 +80,7 @@ export async function findOrProvisionRootUser(
         brandUrl: settings.appUrl,
         subject: DEFAULT_ACCOUNT_CREDENTIALS_SUBJECT,
         customTemplate: settings.accountCredentialsEmailTemplate,
-        userName: name ?? email,
+        userName: name,
         loginEmail: email,
         initialPassword,
         signInUrl,
