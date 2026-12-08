@@ -356,7 +356,7 @@ cp .env.example .env
 | Variable | Description | Default | Required |
 |---|---|---|---|
 | `INBOXOS_API_KEY` | Workspace token for stdio only; leave empty on shared HTTP deployments | — | Yes (stdio) |
-| `INBOXOS_API_URL` | InboxOS API origin, including `/api` (e.g. `https://app.chatbotx.io/api`) | `https://app.chatbotx.io/api` | Yes |
+| `INBOXOS_API_URL` | InboxOS API origin, including `/api` (for example `https://builder.example.com/api`, or the vendor-hosted `https://app.chatbotx.io/api` when explicitly using that service) | `http://localhost:3123/api` | No |
 | `INBOXOS_ALLOW_SELF_SIGNED_CERT` | Disable TLS verification (`true`/`false`) | — | No |
 | `INBOXOS_SPEC_TTL_MS` | How long the fetched OpenAPI spec/tool list and a token's introspected scopes are trusted before a background re-fetch | `300000` | No |
 | `INBOXOS_HTTP_TIMEOUT_MS` | Maximum duration for each OpenAPI, token introspection, or tool-call HTTP request | `30000` | No |
