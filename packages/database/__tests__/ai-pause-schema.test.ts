@@ -18,6 +18,8 @@ type SnapshotEntry = {
 type Snapshot = { ddl: SnapshotEntry[] }
 
 const MIGRATION_DIRECTORY = /^\d+_/
+const CONCURRENTLY_PATTERN = /\bCONCURRENTLY\b/i
+const CONVERSATION_ALTER_PATTERN = /ALTER TABLE "Conversation"/g
 const drizzleDirectory = join(import.meta.dirname, "../drizzle")
 const snapshotPath = join(
   drizzleDirectory,
@@ -28,6 +30,18 @@ const snapshotPath = join(
   "snapshot.json",
 )
 const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8")) as Snapshot
+const schemaMigrationSql = readFileSync(
+  join(drizzleDirectory, "20261208065715_ai_pause_schema", "migration.sql"),
+  "utf8",
+)
+const hotIndexMigrationSql = readFileSync(
+  join(
+    drizzleDirectory,
+    "20261208065716_ai_pause_conversation_hot_indexes",
+    "migration.sql",
+  ),
+  "utf8",
+)
 
 const ofTable = (entityType: string, table: string) =>
   snapshot.ddl.filter(
@@ -178,5 +192,59 @@ describe("Conversation AI pause columns", () => {
     expect(
       indexNamed("Conversation", "Conversation_aiPausedByUserId_idx")?.where,
     ).toBe('"aiPausedByUserId" IS NOT NULL')
+  })
+
+  test("rolls out hot-table indexes and FK validation without blocking writes", () => {
+    // The transactional schema migration must not scan or index Conversation.
+    // Even a comment carrying this word makes the migration runner treat the
+    // whole file as non-transactional, so keep it out of the file entirely.
+    expect(schemaMigrationSql).not.toMatch(CONCURRENTLY_PATTERN)
+    expect(schemaMigrationSql).toContain("SET LOCAL lock_timeout = '5s'")
+    expect(schemaMigrationSql.match(CONVERSATION_ALTER_PATTERN)).toHaveLength(1)
+
+    // Transaction locks last until commit, so both statements touching the hot
+    // table stay at the end with only metadata work between them and commit.
+    const conversationAlterIndex = schemaMigrationSql.indexOf(
+      'ALTER TABLE "Conversation"',
+    )
+    const aidraftConversationFkIndex = schemaMigrationSql.indexOf(
+      'ALTER TABLE "AIDraft" ADD CONSTRAINT "AIDraft_conversationId_Conversation_id_fkey"',
+    )
+    expect(conversationAlterIndex).toBeGreaterThan(
+      schemaMigrationSql.indexOf(
+        'ALTER TABLE "AIPauseSettings" ADD CONSTRAINT "AIPauseSettings_killSwitchEnabledByUserId_User_id_fkey"',
+      ),
+    )
+    expect(aidraftConversationFkIndex).toBeGreaterThan(conversationAlterIndex)
+    expect(
+      schemaMigrationSql
+        .trimEnd()
+        .endsWith(
+          'REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+        ),
+    ).toBe(true)
+
+    expect(schemaMigrationSql).not.toContain(
+      'CREATE INDEX "Conversation_aiPausedUntil_idx"',
+    )
+    expect(schemaMigrationSql).not.toContain(
+      'CREATE INDEX "Conversation_aiPausedByUserId_idx"',
+    )
+    expect(schemaMigrationSql).toContain(
+      'FOREIGN KEY ("aiPausedByUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID',
+    )
+
+    // The unwrapped follow-up is re-runnable and never blocks conversation writes.
+    for (const index of [
+      "Conversation_aiPausedUntil_idx",
+      "Conversation_aiPausedByUserId_idx",
+    ]) {
+      expect(hotIndexMigrationSql).toContain(
+        `CREATE INDEX CONCURRENTLY IF NOT EXISTS "${index}"`,
+      )
+    }
+    expect(hotIndexMigrationSql).toContain(
+      'ALTER TABLE "Conversation" VALIDATE CONSTRAINT "Conversation_aiPausedByUserId_User_id_fkey"',
+    )
   })
 })
