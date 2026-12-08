@@ -358,6 +358,81 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-mcp-servers/{id}",
   },
   {
+    "method": "DELETE",
+    "operationId": "aiPause.clearChannelSettings",
+    "path": "/v1/inboxes/{inboxId}/ai-pause",
+  },
+  {
+    "method": "POST",
+    "operationId": "aiPause.disableKillSwitch",
+    "path": "/v1/ai-pause/kill-switch/disable",
+  },
+  {
+    "method": "POST",
+    "operationId": "aiPause.enableKillSwitch",
+    "path": "/v1/ai-pause/kill-switch/enable",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.getChannelSettings",
+    "path": "/v1/inboxes/{inboxId}/ai-pause",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.getConversationState",
+    "path": "/v1/conversations/{conversationId}/ai-pause",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.getKillSwitch",
+    "path": "/v1/ai-pause/kill-switch",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.getLatestDraft",
+    "path": "/v1/ai-drafts/latest",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.getWorkspaceSettings",
+    "path": "/v1/ai-pause/workspace-settings",
+  },
+  {
+    "method": "POST",
+    "operationId": "aiPause.listConversationStates",
+    "path": "/v1/conversations/ai-pause/states",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiPause.listDrafts",
+    "path": "/v1/ai-drafts",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiPause.markDraft",
+    "path": "/v1/ai-drafts/{draftId}",
+  },
+  {
+    "method": "DELETE",
+    "operationId": "aiPause.resumeConversation",
+    "path": "/v1/conversations/{conversationId}/ai-pause",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiPause.setChannelSettings",
+    "path": "/v1/inboxes/{inboxId}/ai-pause",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiPause.setConversationPause",
+    "path": "/v1/conversations/{conversationId}/ai-pause",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiPause.setWorkspaceSettings",
+    "path": "/v1/ai-pause/workspace-settings",
+  },
+  {
     "method": "GET",
     "operationId": "aiProviders.getDefaults",
     "path": "/v1/ai-providers/defaults",
