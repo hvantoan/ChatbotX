@@ -1,5 +1,9 @@
 import { macAnalyticsService, macTrackingService } from "@inboxos.io/analytics"
-import { db, type Transaction } from "@inboxos.io/database/client"
+import {
+  type DatabaseClient,
+  db,
+  type Transaction,
+} from "@inboxos.io/database/client"
 import { ROOT_TENANT_ID } from "@inboxos.io/database/schema"
 import { distributedLock, withCache } from "@inboxos.io/redis"
 import { tenantService } from "../enterprise/tenant/service"
@@ -104,11 +108,15 @@ class QuotaEnforcementService {
    * Mirrors `workspaceService.resolveTenantForOwner` (inlined to avoid a
    * circular import: workspace → quota-enforcement → workspace).
    */
-  private async resolveContext(userId: string): Promise<QuotaContext> {
+  private async resolveContext(
+    userId: string,
+    tx?: DatabaseClient,
+  ): Promise<QuotaContext> {
+    const client = tx ?? db
     const creator = await withCache(
       `users:${userId}:tenant-id`,
       async () =>
-        await db.query.userModel.findFirst({
+        await client.query.userModel.findFirst({
           where: { id: userId },
           columns: { tenantId: true },
         }),
@@ -119,14 +127,18 @@ class QuotaEnforcementService {
     if (creator && creator.tenantId !== ROOT_TENANT_ID) {
       tenantId = creator.tenantId
     } else {
-      const owned = await tenantService.findByOwner(userId)
+      const owned = tx
+        ? await tenantService.findByOwner(userId, tx)
+        : await tenantService.findByOwner(userId)
       tenantId = owned?.id ?? ROOT_TENANT_ID
     }
 
     if (tenantId === ROOT_TENANT_ID) {
       return { tenantId, ownerId: null }
     }
-    const tenant = await tenantService.findById(tenantId)
+    const tenant = tx
+      ? await tenantService.findById(tenantId, tx)
+      : await tenantService.findById(tenantId)
     // A suspended (e.g. downgraded) tenant has no live pool: the ex-reseller is
     // governed as a normal root-tenant user by their own `UserQuota`, and its
     // sub-accounts are already blocked at sign-in. Mirrors the suspended-tenant
@@ -612,9 +624,16 @@ class QuotaEnforcementService {
   async hasReachedLimit(args: {
     userId: string
     metric: QuotaMetric
+    /**
+     * Caller-owned transaction. A caller holding the team-member admission lock
+     * must pass it so the live count and the quota row are read on the same
+     * connection — otherwise the check waits for a second pool connection while
+     * the transaction holds the first one.
+     */
+    tx?: DatabaseClient
   }): Promise<boolean> {
-    const ctx = await this.resolveContext(args.userId)
-    return this.atLimitForMetric(ctx, args.userId, args.metric)
+    const ctx = await this.resolveContext(args.userId, args.tx)
+    return this.atLimitForMetric(ctx, args.userId, args.metric, args.tx)
   }
 
   /**
@@ -646,12 +665,18 @@ class QuotaEnforcementService {
     ctx: QuotaContext,
     userId: string,
     metric: QuotaMetric,
+    tx?: DatabaseClient,
   ): Promise<boolean> {
-    return this.anyLevelAtLimit(ctx, userId, (limitUserId, scope) =>
-      metric === "teamMembers"
-        ? userQuotaService.isTeamMemberLimitReached(scope, limitUserId)
-        : userQuotaService.isLimitReached(limitUserId, metric),
-    )
+    return this.anyLevelAtLimit(ctx, userId, (limitUserId, scope) => {
+      if (metric !== "teamMembers") {
+        return tx
+          ? userQuotaService.isLimitReached(limitUserId, metric, tx)
+          : userQuotaService.isLimitReached(limitUserId, metric)
+      }
+      return tx
+        ? userQuotaService.isTeamMemberLimitReached(scope, limitUserId, 1, tx)
+        : userQuotaService.isTeamMemberLimitReached(scope, limitUserId)
+    })
   }
 
   /**

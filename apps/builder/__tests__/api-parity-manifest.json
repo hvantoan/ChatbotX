@@ -547,6 +547,7 @@
     "working-hours/replace-working-hours-members.action:replaceWorkingHoursMembersAction": "covered:working-hours",
     "working-hours/update-holiday.action:updateHolidayAction": "covered:working-hours",
     "working-hours/update-working-hours.action:updateWorkingHoursAction": "covered:working-hours",
+    "workspace-members/create-workspace-member-account.action:createWorkspaceMemberAccountAction": "covered:workspace-members",
     "workspace-members/delete-workspace-member.action:deleteWorkspaceMemberAction": "covered:workspace-members",
     "workspace-members/invite-workspace-member.action:inviteWorkspaceMemberAction": "covered:workspace-members",
     "workspace-members/update-workspace-member.action:updateWorkspaceMemberAction": "covered:workspace-members",

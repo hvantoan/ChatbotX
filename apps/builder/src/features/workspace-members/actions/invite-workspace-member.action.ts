@@ -7,15 +7,11 @@ import {
 } from "@inboxos.io/business"
 import { auditService } from "@inboxos.io/business/audit"
 import { InboxOSException } from "@inboxos.io/business/errors"
-import { isCommunity } from "@/env"
 import { workspaceIdrequestParams } from "@/features/common/schema"
 import { hasWorkspacePermission } from "@/lib/auth/permission-routes"
 import { getCurrentUserAndTargetWorkspace } from "@/lib/auth/utils"
 import { workspaceActionClient } from "@/lib/safe-action"
-import {
-  getSuperAdminPermissions,
-  normalizeContactsPermissions,
-} from "../helpers"
+import { resolveInvitedMemberPermissions } from "../helpers"
 import { inviteWorkspaceMemberRequest } from "../schema/mutation"
 
 export const inviteWorkspaceMemberAction = workspaceActionClient
@@ -51,9 +47,7 @@ export const inviteWorkspaceMemberAction = workspaceActionClient
       )
     }
 
-    const permissions = isCommunity()
-      ? getSuperAdminPermissions()
-      : normalizeContactsPermissions(parsedInput.permissions)
+    const permissions = resolveInvitedMemberPermissions(parsedInput.permissions)
 
     const invitation = await invitationService.create({
       workspaceId,

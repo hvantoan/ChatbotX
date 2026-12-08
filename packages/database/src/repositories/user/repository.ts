@@ -20,40 +20,58 @@ class UserRepository {
     })
   }
 
-  async insertWithCredential(props: {
-    email: string
-    name?: string
-    hashedPassword: string
-    tenantId: string
-  }): Promise<{ userId: string; created: boolean }> {
-    try {
-      const userId = await db.transaction(async (tx) => {
-        const [createdUser] = await tx
-          .insert(userModel)
-          .values({
-            email: props.email,
-            name: props.name,
-            emailVerified: true,
-            mustChangePassword: true,
-            tenantId: props.tenantId,
-          })
-          .returning({ id: userModel.id })
-
-        if (!createdUser) {
-          throw new Error("Failed to create user with credential")
-        }
-
-        await tx.insert(accountModel).values({
-          accountId: createdUser.id,
-          providerId: "credential",
-          password: props.hashedPassword,
-          userId: createdUser.id,
+  /**
+   * Creates the user row and its credential account.
+   *
+   * `tx` is opt-in so a caller can compose this into an outer transaction it
+   * already holds (e.g. the workspace-member admission lock). In that mode a
+   * unique-email violation is **not** swallowed: the outer transaction is
+   * already aborted, so the caller retries (its own re-read finds the winner).
+   * Without `tx` the original behaviour is kept — its own transaction, and a
+   * raced insert resolves to the row the other writer created.
+   */
+  async insertWithCredential(
+    props: {
+      email: string
+      name?: string
+      hashedPassword: string
+      tenantId: string
+    },
+    tx?: DatabaseClient,
+  ): Promise<{ userId: string; created: boolean }> {
+    const write = async (client: DatabaseClient): Promise<string> => {
+      const [createdUser] = await client
+        .insert(userModel)
+        .values({
+          email: props.email,
+          name: props.name,
+          emailVerified: true,
+          mustChangePassword: true,
           tenantId: props.tenantId,
         })
+        .returning({ id: userModel.id })
 
-        return createdUser.id
+      if (!createdUser) {
+        throw new Error("Failed to create user with credential")
+      }
+
+      await client.insert(accountModel).values({
+        accountId: createdUser.id,
+        providerId: "credential",
+        password: props.hashedPassword,
+        userId: createdUser.id,
+        tenantId: props.tenantId,
       })
 
+      return createdUser.id
+    }
+
+    if (tx) {
+      return { userId: await write(tx), created: true }
+    }
+
+    try {
+      const userId = await db.transaction(write)
       return { userId, created: true }
     } catch (error) {
       if (isUniqueViolationError(error)) {

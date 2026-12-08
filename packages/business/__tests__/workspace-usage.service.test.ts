@@ -136,6 +136,38 @@ describe("workspaceUsageService.increment (caller-owned transaction)", () => {
     ).resolves.toBe(false)
   })
 
+  test("cold-seeds the live counter through the supplied tx", async () => {
+    const txFindFirst = vi.fn(async () => ({
+      contactsUsed: 0,
+      channelsUsed: 0,
+      teamMembersUsed: 7,
+      botMessagesUsed: 0,
+      macUsed: 0,
+    }))
+    const txBuilder = {
+      values: vi.fn(),
+      onConflictDoUpdate: vi.fn(),
+    }
+    txBuilder.values.mockReturnValue(txBuilder)
+    txBuilder.onConflictDoUpdate.mockResolvedValue(undefined)
+    const tx = {
+      insert: vi.fn(() => txBuilder),
+      query: { workspaceUsageModel: { findFirst: txFindFirst } },
+    } as never
+
+    await workspaceUsageService.increment(WORKSPACE, "teamMembers", 1, tx)
+
+    expect(txFindFirst).toHaveBeenCalledWith({
+      where: { workspaceId: WORKSPACE },
+    })
+    expect(findFirstUsage).not.toHaveBeenCalled()
+    expect(redisClient.hsetnx).toHaveBeenCalledWith(
+      expect.stringContaining(WORKSPACE),
+      "teamMembers",
+      "7",
+    )
+  })
+
   test("still writes through the global db when no tx is supplied", async () => {
     await workspaceUsageService.increment(WORKSPACE, "channels", 1)
 

@@ -50,8 +50,12 @@ export function parseLiveCount(value: string | null): number | null {
 }
 
 export interface LiveCounterConfig<TRow> {
-  /** Fetch the row for an id from the DB (cold-start seed + reconcile source). */
-  fetchRow: (id: string) => Promise<TRow | null>
+  /**
+   * Fetch the row for an id from the DB (cold-start seed + reconcile source).
+   * `tx` is passed when the read happens inside a caller-owned transaction — a
+   * cold seed must use that connection instead of racing it for a second one.
+   */
+  fetchRow: (id: string, tx?: DatabaseClient) => Promise<TRow | null>
   /** Read the DB-synced used value off a fetched row (`null` row → 0). */
   getUsed: (row: TRow | null, metric: QuotaMetric) => number
   /** The unique id column used as the upsert conflict target. */
@@ -101,7 +105,11 @@ export class LiveCounterStore<TRow> {
    * begins at 0 for an existing scope. Returns the DB value on any Redis error
    * or corrupt field (fail closed via {@link parseLiveCount}).
    */
-  async getLiveCount(id: string, metric: QuotaMetric): Promise<number> {
+  async getLiveCount(
+    id: string,
+    metric: QuotaMetric,
+    tx?: DatabaseClient,
+  ): Promise<number> {
     try {
       const client = await cacheConnections.useExisting()
       const field = metric
@@ -115,7 +123,7 @@ export class LiveCounterStore<TRow> {
       // Cold start (or corrupt field): seed from the DB so the counter resumes
       // from the authoritative value rather than 0.
       const dbValue = this.config.getUsed(
-        await this.config.fetchRow(id),
+        await this.config.fetchRow(id, tx),
         metric,
       )
       await client.hsetnx(key, field, String(dbValue))
@@ -127,7 +135,7 @@ export class LiveCounterStore<TRow> {
         { err },
         `${this.config.label}: getLiveCount failed, falling back to DB`,
       )
-      return this.config.getUsed(await this.config.fetchRow(id), metric)
+      return this.config.getUsed(await this.config.fetchRow(id, tx), metric)
     }
   }
 
@@ -291,13 +299,14 @@ export class LiveCounterStore<TRow> {
     id: string,
     metric: QuotaMetric,
     count: number,
+    tx?: DatabaseClient,
   ): Promise<boolean> {
     if (count <= 0) {
       return false
     }
     try {
       const client = await cacheConnections.useExisting()
-      await this.getLiveCount(id, metric)
+      await this.getLiveCount(id, metric, tx)
       await client.hincrby(this.liveKey(id), metric, count)
       return true
     } catch (err) {
@@ -451,7 +460,7 @@ export class LiveCounterStore<TRow> {
     if (count <= 0) {
       return false
     }
-    const liveIncremented = await this.incrementBy(id, metric, count)
+    const liveIncremented = await this.incrementBy(id, metric, count, tx)
     try {
       await this.upsertMetricBy(id, metric, count, tx)
     } catch (err) {

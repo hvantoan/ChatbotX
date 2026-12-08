@@ -450,6 +450,42 @@ export const teamMembersLimitReachedException = () =>
   )
 
 /**
+ * The invite dialog's "Create account" path was given an email that already
+ * belongs to a member of this workspace — nothing is created, mailed or
+ * changed, so the admin can invite someone else instead.
+ */
+export const alreadyMemberException = (email: string) =>
+  new InboxOSException(
+    `"${email}" is already a member of this workspace.`,
+    "alreadyMember",
+    409,
+  )
+
+/**
+ * "Create account" provisions a root-tenant user, which a reseller workspace
+ * must not do: its people are added through an invite link so they join the
+ * reseller's own tenant instead of gaining an unrelated root-tenant account.
+ */
+export const resellerWorkspaceNotSupportedException = () =>
+  new InboxOSException(
+    "Creating an account is not available in a reseller workspace. Use an invite link instead.",
+    "resellerWorkspaceNotSupported",
+    400,
+  )
+
+/**
+ * The temporary-password mail could not be sent. Provisioning mails BEFORE it
+ * inserts the user row, so this failure leaves no account behind (and no
+ * member row) — the admin can simply retry.
+ */
+export const accountCredentialsEmailFailedException = (email: string) =>
+  new InboxOSException(
+    `The credentials email to "${email}" could not be sent, so no account was created. Try again.`,
+    "credentialsEmailFailed",
+    502,
+  )
+
+/**
  * `refresh`/`verify` fired against a `Connection` whose status is not one of
  * `ACTIVE_CONNECTION_STATUSES` (`connected`/`degraded`) — matches the FSM's
  * own precondition in `transitionConnection` (`state.ts`).

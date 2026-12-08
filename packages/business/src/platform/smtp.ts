@@ -1,3 +1,4 @@
+import type { DatabaseClient } from "@inboxos.io/database/client"
 import type { SmtpCredential } from "@inboxos.io/database/partials"
 import type { SmtpTransportOptions } from "@inboxos.io/mail/transport"
 import { platformCredentialService } from "../platform-credential/service"
@@ -22,11 +23,12 @@ export const toSmtpTransport = (
  * license: an expired license must never silently break password-reset email.
  * Writing the row is the enterprise-gated part (see the /admin/smtp action).
  */
-export const resolvePlatformSmtpTransport = async (): Promise<
-  PlatformSmtpTransport | undefined
-> => {
+export const resolvePlatformSmtpTransport = async (
+  tx?: DatabaseClient,
+): Promise<PlatformSmtpTransport | undefined> => {
   const credential = await platformCredentialService.findDecryptedPlatform({
     type: "smtp",
+    ...(tx ? { tx } : {}),
   })
   if (!credential) {
     return
