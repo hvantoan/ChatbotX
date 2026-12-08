@@ -1,5 +1,6 @@
 import type { ChannelType } from "@inboxos.io/database/partials"
 import { cache } from "react"
+import { env } from "@/env"
 import { getCurrentUser } from "@/lib/auth/utils"
 
 /**
@@ -15,14 +16,18 @@ export const PREVIEW_CHANNELS: readonly ChannelType[] = []
 
 /**
  * Accounts allowed to see `PREVIEW_CHANNELS` while approval is pending, so the
- * team can connect and demo the channel before it ships to customers.
- * Compared case-insensitively against the session email.
+ * operator's team can connect and demo the channel before it ships. Read from
+ * `PREVIEW_CHANNEL_EMAILS` (comma-separated, empty by default) and compared
+ * case-insensitively against the session email.
  */
-const PREVIEW_CHANNEL_EMAILS: readonly string[] = ["support@ahachat.com"]
-
 const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
-const previewEmails = new Set(PREVIEW_CHANNEL_EMAILS.map(normalizeEmail))
+const previewEmails = new Set(
+  (env.PREVIEW_CHANNEL_EMAILS ?? "")
+    .split(",")
+    .map(normalizeEmail)
+    .filter(Boolean),
+)
 
 /**
  * Whether the signed-in user is on the preview allowlist. Request-scoped

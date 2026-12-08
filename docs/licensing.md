@@ -3,11 +3,13 @@
 How the **enterprise** edition of InboxOS is unlocked and verified.
 
 - **Model:** license verification is fully offline against a public key baked
-  into the app. Connected deployments can optionally fetch a renewed token;
-  air-gapped installations disable that refresh and remain fully offline.
+  into the app. Online renewal is **opt-in and off by default** — it needs both
+  `LICENSE_REFRESH_ENABLED=true` and an explicit `LICENSE_REFRESH_URL`, so the
+  product never calls a vendor server unless the operator configures one.
 - **Audience:** operators self-hosting the enterprise edition.
-- **License creation (signing) lives in the private `../aha.chat-enterprise`
-  repo** and is never shipped here.
+- **License creation:** the vendor signer lives in the private
+  `../aha.chat-enterprise` repo; a deployment can instead sign with **its own**
+  keypair using `scripts/license/` (see *Self-signed licenses*).
 - **Core module:** `packages/business/src/enterprise/license/`.
 
 ## Why a signed license
@@ -21,13 +23,15 @@ servers, so the gate must verify **fully offline** and be **tamper-proof** in an
 open-source (MIT) codebase. The answer is an **Ed25519-signed JWS token**:
 
 - The **vendor** signs a payload (features, limits, customer, expiry) with a
-  private key held only in `../aha.chat-enterprise`.
+  private key held only in `../aha.chat-enterprise` — or the deployment signs it
+  itself with its own keypair under `scripts/license/`.
 - The **app** ships the matching **public key in source** and verifies the token
   offline with [`jose`](https://github.com/panva/jose). A public key can only
   *verify* — it can never sign or forge a license — so committing it is safe.
-- **Upgrades need no redeploy** — the vendor re-issues a token with a new
-  payload. Connected deployments fetch and persist it hourly; air-gapped
-  operators replace `LICENSE_KEY` and restart.
+- **Upgrades need no redeploy** — re-issuing a token with a new payload is
+  enough. Deployments that configure a renewal endpoint fetch and persist it;
+  everyone else replaces `LICENSE_KEY` and restarts. Nothing calls home by
+  default.
 
 This keeps verification offline and the private signing key in internal
 systems.
@@ -64,8 +68,8 @@ destroys data.
 | Env var (server-only) | Holds |
 | --------------------- | ----- |
 | `LICENSE_KEY` | The signed compact JWS token issued by the vendor. It anchors the deployment identity. |
-| `LICENSE_REFRESH_URL` | Vendor renewal endpoint. Defaults to `https://chatbotx.io/api/licenses/refresh`. |
-| `LICENSE_REFRESH_ENABLED` | Enables the hourly renewal request. Set to `false` for air-gapped installations. |
+| `LICENSE_REFRESH_URL` | Optional renewal endpoint. **No default** — with it unset nothing is ever requested. |
+| `LICENSE_REFRESH_ENABLED` | Defaults to `false`. Renewal happens only when this is `true` *and* `LICENSE_REFRESH_URL` is set. |
 
 The public verification key is **baked into the source**
 (`packages/business/src/enterprise/license/public-keys.ts`) — the customer does
@@ -79,7 +83,7 @@ which public key verifies it. Old licenses keep working under their original
 `kid` while new ones are signed with a fresh key.
 
 The database `License` table stores the latest vendor-issued token and its
-`expiresAt`. It is written only by the hourly `refreshLicense` cron;
+`expiresAt`. It is written only by the opt-in `refreshLicense` cron;
 `LICENSE_KEY` remains the deployment identity anchor.
 
 ## Token shape
@@ -125,12 +129,17 @@ the TTL, it verifies `LICENSE_KEY`, reads the stored token for the same
 2. otherwise, later `iat` wins;
 3. a later `exp` breaks an `iat` tie.
 
-The hourly `refreshLicense` schedule POSTs the configured `LICENSE_KEY`,
-license id, and edition to `LICENSE_REFRESH_URL`. It verifies the returned
+The `refreshLicense` schedule runs **only when renewal is configured**: the
+`LICENSE_REFRESH_ENABLED` flag is `true` *and* `LICENSE_REFRESH_URL` is set. In
+every other case the worker removes the persisted scheduler instead of adding
+it, and `refreshLicense()` returns `skipped` without touching the network. When
+it does run, it POSTs the configured `LICENSE_KEY`, license id, and edition to
+`LICENSE_REFRESH_URL`. It verifies the returned
 token before storing it, and accepts plan changes that retain the same expiry
 when their issuance time is newer. Failed refreshes keep the last usable token.
-Set `LICENSE_REFRESH_ENABLED=false` to disable this request in air-gapped
-installations.
+
+Self-signed deployments leave both variables unset: the whole licensing path is
+offline and no request leaves the server.
 
 Accessors:
 
@@ -151,6 +160,55 @@ When the private repo generates its keypair, its **public** key must be added to
 `LICENSE_PUBLIC_KEYS` in `packages/business/src/enterprise/license/public-keys.ts`
 (replacing the placeholder), and its signer's `iss` must equal `LICENSE_ISSUER`.
 
+## Self-signed licenses (own keypair)
+
+A deployment can also run on a license signed by **its own** Ed25519 keypair
+(for example the Ha Bom deployment, `kid`
+`habom-license-ed25519-2026-12`). No vendor tooling is involved: the two scripts
+below use `node:crypto` only and never touch the network.
+
+The private key lives **outside the repository**. Default directory:
+`~/.config/chatbotx/license/` (override with `--dir` or
+`$CHATBOTX_LICENSE_KEY_DIR`); the file is written with mode `600` and must never
+be committed, copied into the app image, or pasted into a ticket.
+
+**1. Generate the keypair (once per signing machine).**
+
+```bash
+node scripts/license/generate-keypair.mjs --kid habom-license-ed25519-2026-12
+```
+
+The command writes `license-private.pem` and `license-public.pem` and prints a
+ready-to-paste `LICENSE_PUBLIC_KEYS` entry. Add that entry to
+`packages/business/src/enterprise/license/public-keys.ts`, keep the old keys in
+place for rotation, and commit only the **public** key. Rotating later means a
+new `--kid` and a fresh entry; existing tokens keep verifying under their own
+`kid`.
+
+**2. Sign a license.**
+
+```bash
+node scripts/license/sign-license.mjs \
+  --kid habom-license-ed25519-2026-12 \
+  --customer "Ha Bom" \
+  --license-id lic_habom_2026 \
+  --days 365 \
+  --features all \
+  --max-seats 50 > ~/.config/chatbotx/license/habom.jws
+```
+
+The command prints a compact JWS (`alg: EdDSA`, `kid`, `typ: JWT`) whose claims
+match the table above. `--features all` expands to every entry of
+`LICENSE_FEATURES`; pass `--features sso,customBranding` for a subset.
+`--max-workspaces`, `--max-seats`, `--max-channels` accept a positive integer or
+`"null"` (unlimited) and default to unlimited. The token is a bearer
+entitlement: store it like a secret and keep it out of git.
+
+**3. Install it.** Set `NEXT_PUBLIC_EDITION=enterprise` and `LICENSE_KEY=<token>`
+in the deployment's `.env`, restart, and leave `LICENSE_REFRESH_ENABLED` and
+`LICENSE_REFRESH_URL` unset. Because the token has a fixed `exp`, renewal means
+signing a new token and restarting (the 7-day grace window covers the gap).
+
 ## Installing a license (customer)
 
 Set the bootstrap license and restart:
@@ -160,12 +218,10 @@ NEXT_PUBLIC_EDITION=enterprise
 LICENSE_KEY=eyJhbGciOiJFZERTQS1...
 ```
 
-Connected deployments then receive verified renewals without another restart.
-For an air-gapped installation, also set:
-
-```dotenv
-LICENSE_REFRESH_ENABLED=false
-```
+Connected deployments that configure `LICENSE_REFRESH_ENABLED=true` **and**
+`LICENSE_REFRESH_URL` receive verified renewals without another restart.
+Everything else — including every self-signed deployment — stays fully offline
+by default.
 
 ## Enforcing features and limits
 

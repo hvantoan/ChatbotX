@@ -24,6 +24,10 @@ export const env = createEnv({
     REALTIME_PROXY_URL: z.url().optional().default("http://localhost:1999"),
     MCP_PROXY_URL: z.url().optional().default("http://localhost:3333"),
     MCP_PUBLIC_URL: z.url().optional(),
+    // Comma-separated account emails allowed to see PREVIEW_CHANNELS before a
+    // channel ships. Empty by default — a self-hosted deployment has no vendor
+    // staff to hard-code, and an operator can opt in here.
+    PREVIEW_CHANNEL_EMAILS: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_BUILDER_URL: z.url(),

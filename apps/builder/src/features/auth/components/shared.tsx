@@ -48,10 +48,17 @@ export const AcceptTermsAndPolicy = ({
   termsOfService,
   privacyPolicy,
 }: {
-  termsOfService: string
-  privacyPolicy: string
+  termsOfService?: string | null
+  privacyPolicy?: string | null
 }) => {
   const t = useTranslations()
+
+  // Both legal pages are operator-configured. With either one unset there is
+  // nothing meaningful to link to, so the whole notice stays hidden instead of
+  // pointing at a vendor site this deployment has no contract with.
+  if (!(termsOfService && privacyPolicy)) {
+    return null
+  }
 
   return (
     <div className="text-balance text-center text-muted-foreground text-xs [&_a]:underline [&_a]:underline-offset-4 hover:[&_a]:text-primary">

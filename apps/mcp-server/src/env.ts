@@ -23,7 +23,9 @@ applyLegacyEnvAliases()
 export const env = createEnv({
   server: {
     INBOXOS_API_KEY: z.string().trim().default(""),
-    INBOXOS_API_URL: z.url().default("https://app.chatbotx.io/api"),
+    // No vendor default: a deployment that forgets this must talk to its own
+    // builder, never to a SaaS host it has no account with.
+    INBOXOS_API_URL: z.url().default("http://localhost:3123/api"),
     INBOXOS_ALLOW_SELF_SIGNED_CERT: z.enum(["true", "false"]).optional(),
     INBOXOS_MCP_TRANSPORT: z.enum(["stdio", "sse", "both"]).default("both"),
     INBOXOS_MCP_HOST: z.string().default("0.0.0.0"),
