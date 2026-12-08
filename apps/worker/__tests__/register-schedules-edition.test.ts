@@ -5,6 +5,8 @@ const { mockUpsertJobScheduler, mockRemoveJobScheduler, envState } = vi.hoisted(
     mockUpsertJobScheduler: vi.fn(async () => undefined),
     mockRemoveJobScheduler: vi.fn(async () => undefined),
     envState: {
+      LICENSE_REFRESH_ENABLED: false,
+      LICENSE_REFRESH_URL: undefined as string | undefined,
       NEXT_PUBLIC_EDITION: "community",
       QUOTA_SYNC_INTERVAL_SECONDS: 60,
     },
@@ -99,11 +101,15 @@ const upsertedRepeatOptionsFor = (name: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  envState.LICENSE_REFRESH_ENABLED = false
+  envState.LICENSE_REFRESH_URL = undefined
 })
 
 describe("registerSchedules — edition gating", () => {
   test("cloud registers the quota/trial schedulers and removes none", async () => {
     envState.NEXT_PUBLIC_EDITION = "cloud"
+    envState.LICENSE_REFRESH_ENABLED = true
+    envState.LICENSE_REFRESH_URL = "https://licenses.example.com/refresh"
 
     await registerSchedules()
 
@@ -133,8 +139,10 @@ describe("registerSchedules — edition gating", () => {
     expect(mockRemoveJobScheduler).toHaveBeenCalledTimes(CLOUD_ONLY.length + 1)
   })
 
-  test("enterprise registers the license scheduler and removes cloud-only schedulers", async () => {
+  test("enterprise registers the license scheduler when renewal is configured", async () => {
     envState.NEXT_PUBLIC_EDITION = "enterprise"
+    envState.LICENSE_REFRESH_ENABLED = true
+    envState.LICENSE_REFRESH_URL = "https://licenses.example.com/refresh"
 
     await registerSchedules()
 
@@ -148,6 +156,27 @@ describe("registerSchedules — edition gating", () => {
       HOURLY_CRON_PATTERN,
     )
     expect(mockRemoveJobScheduler).toHaveBeenCalledTimes(CLOUD_ONLY.length)
+  })
+
+  test("enterprise removes the license scheduler when renewal is off by default", async () => {
+    envState.NEXT_PUBLIC_EDITION = "enterprise"
+
+    await registerSchedules()
+
+    expect(upsertedNames()).not.toContain("refreshLicense")
+    expect(mockRemoveJobScheduler).toHaveBeenCalledWith("refreshLicense")
+  })
+
+  test("enterprise removes the license scheduler when the endpoint is unset", async () => {
+    envState.NEXT_PUBLIC_EDITION = "enterprise"
+    envState.LICENSE_REFRESH_ENABLED = true
+
+    await registerSchedules()
+
+    // A persisted scheduler from an earlier boot must not keep calling a
+    // vendor the operator never named.
+    expect(upsertedNames()).not.toContain("refreshLicense")
+    expect(mockRemoveJobScheduler).toHaveBeenCalledWith("refreshLicense")
   })
 
   test("all-edition schedulers register regardless of edition", async () => {

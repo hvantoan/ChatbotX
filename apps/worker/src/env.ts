@@ -23,6 +23,12 @@ export const env = createEnv({
     // clear message instead of a confusing 401 loop.
     BETTER_AUTH_SECRET: z.string().optional(),
     QUOTA_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(10).default(60),
+    // Online license renewal is opt-in and off by default: this edition must
+    // never POST to a vendor endpoint it was not told about. Mirrors
+    // `isLicenseRefreshConfigured()` in @inboxos.io/business/src/keys.ts; the
+    // `refreshLicense` task also re-checks it at call time.
+    LICENSE_REFRESH_ENABLED: z.stringbool().default(false),
+    LICENSE_REFRESH_URL: z.url().optional(),
     // How often the sequence producer polls each of its buckets. Idle Redis
     // cost is `buckets x 2 x 1000 / interval` ZRANGEBYSCORE per second (256
     // buckets: ~102/s at 5000ms). Without backlog a due dispatch waits up to
