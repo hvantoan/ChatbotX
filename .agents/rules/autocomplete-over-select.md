@@ -1,13 +1,12 @@
 ---
 name: autocomplete-over-select
+trigger: glob
 description: >-
   Pick-one-from-a-list controls must be an Autocomplete (ComboboxField in a
   react-hook-form field, Autocomplete elsewhere), never Select/SelectField.
   Read before adding or editing a provider, model, connection, or any other
   value picker in apps/builder.
-globs:
-  - apps/builder/**/*.tsx
-  - packages/ui/**/*.tsx
+globs: "**/apps/builder/**/*.tsx, **/packages/ui/**/*.tsx"
 ---
 
 # Autocomplete Over Select
