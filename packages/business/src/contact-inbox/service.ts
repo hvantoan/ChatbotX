@@ -977,12 +977,7 @@ class ContactInboxService extends BaseService {
     workspaceId: string
     contactId: string
   }): Promise<ContactInboxModel | undefined> {
-    const allContactInboxes = await this.listByContactId(props)
-    return [...allContactInboxes].sort(
-      (a, b) =>
-        new Date(b.lastMessageAt ?? 0).getTime() -
-        new Date(a.lastMessageAt ?? 0).getTime(),
-    )[0]
+    return pickMostRecentContactInbox(await this.listByContactId(props))
   }
 
   /**
@@ -2120,6 +2115,27 @@ class ContactInboxService extends BaseService {
       "ContactInbox tracking update skipped because workspace scope did not match",
     )
   }
+}
+
+/**
+ * The most recently active connection of a contact (`lastMessageAt` desc, a
+ * null treated as oldest). A conversation row carries no inbox column — the
+ * channel of its thread is the contact's most recently active `ContactInbox`,
+ * and the single DM conversation row is shared across all of that contact's
+ * channels.
+ *
+ * Exported so a bulk reader that already loaded a conversation's
+ * `contactInboxes` relation (the AI pause resolver) picks the channel by the
+ * same rule as `findRecentByContactId`, instead of growing a second one.
+ */
+export function pickMostRecentContactInbox(
+  contactInboxes: readonly ContactInboxModel[],
+): ContactInboxModel | undefined {
+  return [...contactInboxes].sort(
+    (a, b) =>
+      new Date(b.lastMessageAt ?? 0).getTime() -
+      new Date(a.lastMessageAt ?? 0).getTime(),
+  )[0]
 }
 
 export const contactInboxService = new ContactInboxService()
