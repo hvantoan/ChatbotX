@@ -1152,6 +1152,39 @@ inboxos conversations thread-control add <id> --contactInboxId <id> --action tak
 # --metadata is a note (max 2000 chars) delivered verbatim to the receiving app, for take and pass only
 ```
 
+### `ai-pause` / `ai-drafts` (scopes `inbox` and `settings`)
+
+```bash
+# Conversations (scope inbox). "Is the AI allowed to reply right now, and why not?"
+inboxos conversations ai-pause list <conversationId>        # state + raw pause columns, one conversation
+inboxos conversations ai-pause update <conversationId> --mode indefinite
+inboxos conversations ai-pause update <conversationId> --mode timed --durationMinutes 60
+inboxos conversations ai-pause update <conversationId> --mode timed --pausedUntil 2026-10-05T17:00:00Z
+inboxos conversations ai-pause update <conversationId> --mode timed --untilEndOfDay true   # 23:59:59, workspace timezone
+inboxos conversations ai-pause delete <conversationId>      # resume: clears the pause, wins over channel/workspace defaults
+inboxos conversations ai-pause-states --conversationIds '["1","2"]'   # bulk, keeps the requested order (max 100)
+
+# One channel's overrides (scope settings); null clears a field back to inherited
+inboxos inboxes ai-pause list <inboxId>                     # effective settings + source inherited|channel + overrides
+inboxos inboxes ai-pause update <inboxId> --defaultMode paused --staffReplyAutoPauseMinutes 45
+inboxos inboxes ai-pause update <inboxId> --workingHoursId null
+inboxos inboxes ai-pause delete <inboxId>                   # clear every override
+
+# Workspace-wide settings and the kill switch (scope settings)
+inboxos ai-pause workspace-settings get
+inboxos ai-pause workspace-settings update --staffReplyAutoPauseEnabled --staffReplyAutoPauseMinutes --workingHoursId --scheduleDirection --defaultMode
+inboxos ai-pause kill-switch                                # who turned it on, when, why
+inboxos ai-pause kill-switch-enable --reason "maintenance"  # stops EVERY AI agent of the workspace
+inboxos ai-pause kill-switch-disable
+
+# Drafts the AI produced while it was not allowed to reply (scope inbox)
+inboxos ai-drafts list --conversationId <id> [--limit 20]    # pending only, newest first
+inboxos ai-drafts latest --conversationId <id>
+inboxos ai-drafts update <draftId> --status used --sentMessageId <messageId>
+inboxos ai-drafts update <draftId> --status edited --sentMessageId <messageId>
+inboxos ai-drafts update <draftId> --status skipped --skipReason dismissed
+```
+
 ### `workspace` settings (scope `settings`)
 
 ```bash

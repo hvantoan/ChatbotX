@@ -27,6 +27,10 @@ const METHOD_VERBED_SINGLETON_PATHS = new Set([
   "messenger/templates/{id}",
   "products/meta-catalog",
   "ecommerce/settings",
+  // `GET` and `PUT /v1/ai-pause/workspace-settings` are one singleton resource;
+  // without this both derive `ai-pause:workspace-settings` and the PUT is
+  // silently dropped from the CLI.
+  "ai-pause/workspace-settings",
 ])
 // Collections under a resource that take both a list (GET) and a create (POST)
 // on the same path, which the generic naming would collapse into one command.
