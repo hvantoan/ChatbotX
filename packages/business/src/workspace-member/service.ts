@@ -228,6 +228,9 @@ export class WorkspaceMemberService extends BaseService {
         await quotaEnforcementService.hasReachedLimit({
           userId: workspace.ownerId,
           metric: "teamMembers",
+          // Read on the admission transaction: the count must not compete with
+          // it for a second pool connection.
+          tx,
         })
       ) {
         throw teamMembersLimitReachedException()

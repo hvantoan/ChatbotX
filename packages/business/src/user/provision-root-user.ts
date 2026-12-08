@@ -64,10 +64,14 @@ export async function findOrProvisionRootUser(
 
   const name = options.name?.trim() || emailLocalPart(email)
   const { initialPassword, hashedPassword } = await generateTemporaryPassword()
-  const settings = await resolvePlatformSettings()
+  const settings = tx
+    ? await resolvePlatformSettings(tx)
+    : await resolvePlatformSettings()
   const signInUrl = new URL("/auth/sign-in", settings.appUrl).toString()
 
-  const transport = await resolvePlatformSmtpTransport()
+  const transport = tx
+    ? await resolvePlatformSmtpTransport(tx)
+    : await resolvePlatformSmtpTransport()
   // Ranked last, right before the insert: a transport failure must surface as
   // the typed "no account was created" error instead of a raw SMTP error, and
   // must leave no `User` row behind (the insert below never runs).

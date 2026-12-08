@@ -882,6 +882,79 @@ describe("quotaEnforcementService.hasRoomForTeamMembers", () => {
   })
 })
 
+describe("quotaEnforcementService.hasReachedLimit — caller transaction", () => {
+  // The member-admission lock holds one pool connection for its whole
+  // transaction; every read the quota check makes must ride on it.
+  const txClient = {
+    query: {
+      userModel: { findFirst: vi.fn(async () => ({ tenantId: "1" })) },
+    },
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    tenantService.findByOwner.mockResolvedValue(undefined)
+    tenantService.findById.mockResolvedValue(undefined)
+    userQuotaService.isTeamMemberLimitReached.mockResolvedValue(false)
+    userQuotaService.isLimitReached.mockResolvedValue(false)
+  })
+
+  test("resolves the quota context on the transaction, not the pool", async () => {
+    await quotaEnforcementService.hasReachedLimit({
+      userId: ROOT_USER,
+      metric: "teamMembers",
+      tx: txClient as never,
+    })
+
+    expect(txClient.query.userModel.findFirst).toHaveBeenCalledTimes(1)
+    expect(findFirstUser).not.toHaveBeenCalled()
+    // The owner-tenant lookup resolveContext falls back to also rides on `tx`.
+    expect(tenantService.findByOwner).toHaveBeenCalledWith(ROOT_USER, txClient)
+  })
+
+  test("forwards the transaction to the live team-member count", async () => {
+    await quotaEnforcementService.hasReachedLimit({
+      userId: ROOT_USER,
+      metric: "teamMembers",
+      tx: txClient as never,
+    })
+
+    expect(userQuotaService.isTeamMemberLimitReached).toHaveBeenCalledWith(
+      { ownerId: ROOT_USER },
+      ROOT_USER,
+      1,
+      txClient,
+    )
+  })
+
+  test("forwards the transaction on the live-counter metric path too", async () => {
+    await quotaEnforcementService.hasReachedLimit({
+      userId: ROOT_USER,
+      metric: "workspaces",
+      tx: txClient as never,
+    })
+
+    expect(userQuotaService.isLimitReached).toHaveBeenCalledWith(
+      ROOT_USER,
+      "workspaces",
+      txClient,
+    )
+  })
+
+  test("keeps the previous call shape when no transaction is given", async () => {
+    await quotaEnforcementService.hasReachedLimit({
+      userId: ROOT_USER,
+      metric: "teamMembers",
+    })
+
+    expect(findFirstUser).toHaveBeenCalledTimes(1)
+    expect(userQuotaService.isTeamMemberLimitReached).toHaveBeenCalledWith(
+      { ownerId: ROOT_USER },
+      ROOT_USER,
+    )
+  })
+})
+
 describe("quotaEnforcementService.getAtLimitMap", () => {
   test("includes both lifetime and monthly bot message metrics", async () => {
     asRootUser()

@@ -287,6 +287,18 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
     expect(vi.mocked(dispatchAuditRecord)).toHaveBeenCalledTimes(1)
   })
 
+  test("runs the quota read on the admission transaction, never the global pool", async () => {
+    await workspaceMemberService.createAccountAndAdd(baseInput)
+
+    // A second connection for the count while the admission holds the first is
+    // exactly the stall the review found (DATABASE_POOL_MAX=1).
+    expect(mocks.hasReachedLimit).toHaveBeenCalledWith({
+      userId: "owner-1",
+      metric: "teamMembers",
+      tx: mocks.client,
+    })
+  })
+
   test("re-checks the quota under the lock, after the lock is held", async () => {
     await workspaceMemberService.createAccountAndAdd(baseInput)
     mocks.state.atLimit = true
@@ -374,6 +386,7 @@ describe("workspaceMemberService.createAccountAndAdd", () => {
     expect(mocks.hasReachedLimit).toHaveBeenCalledWith({
       userId: "owner-1",
       metric: "teamMembers",
+      tx: mocks.client,
     })
     expect(mocks.findOrProvisionRootUser).not.toHaveBeenCalled()
     expect(mocks.insertValues).not.toHaveBeenCalled()

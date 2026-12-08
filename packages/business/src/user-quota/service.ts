@@ -142,8 +142,8 @@ class UserQuotaService extends BaseService {
       monthlyBotMessages: userQuotaModel.monthlyBotMessagesUsed,
     },
     getUsed: (quota, metric) => this.getUsedValue(quota, metric),
-    fetchRow: (userId) =>
-      db.query.userQuotaModel
+    fetchRow: (userId, tx) =>
+      (tx ?? db).query.userQuotaModel
         .findFirst({ where: { userId } })
         .then((row) => row ?? null),
   })
@@ -190,20 +190,30 @@ class UserQuotaService extends BaseService {
     await this.store.clearLive(userId)
   }
 
-  async getForUser(userId: string): Promise<UserQuotaModel | null> {
+  /**
+   * The cached quota row, falling back to the DB. `tx` is only supplied by a
+   * caller that already holds a transaction (the member-admission lock): every
+   * read it triggers must then use that connection, or a pool of one stalls.
+   */
+  async getForUser(
+    userId: string,
+    tx?: DatabaseClient,
+  ): Promise<UserQuotaModel | null> {
     const cached = await this.store.getCachedRow(userId)
     if (cached) {
       return cached
     }
 
-    const quota = await db.query.userQuotaModel.findFirst({ where: { userId } })
+    const quota = await (tx ?? db).query.userQuotaModel.findFirst({
+      where: { userId },
+    })
 
     // Free tier = no row, or a usage-only row the billing layer never synced
     // (planStatus null). Overlay the platform default-plan limits published by
     // the enterprise layer so free limits are enforced. Without a published
     // default (pure OSS install) this is a no-op → prior unlimited behavior.
     if (!quota || quota.planStatus === null) {
-      const effective = await this.applyDefaultPlan(userId, quota ?? null)
+      const effective = await this.applyDefaultPlan(userId, quota ?? null, tx)
       if (effective) {
         await this.store.putCachedRow(userId, effective)
         return effective
@@ -332,10 +342,11 @@ class UserQuotaService extends BaseService {
    */
   private async resolveDefaultPlanSnapshot(
     userId: string,
+    tx?: DatabaseClient,
   ): Promise<DefaultPlanSnapshot | null> {
     let tenantId: string | null = null
     try {
-      const user = await db.query.userModel.findFirst({
+      const user = await (tx ?? db).query.userModel.findFirst({
         where: { id: userId },
         columns: { tenantId: true },
       })
@@ -360,6 +371,7 @@ class UserQuotaService extends BaseService {
   private async applyDefaultPlan(
     userId: string,
     quota: UserQuotaModel | null,
+    tx?: DatabaseClient,
   ): Promise<UserQuotaModel | null> {
     // Default-plan snapshots are a cloud concept. Off-cloud, a shared or
     // stale Redis carrying `entitlements:default-plan` must never impose
@@ -368,7 +380,7 @@ class UserQuotaService extends BaseService {
       return null
     }
 
-    const snapshot = await this.resolveDefaultPlanSnapshot(userId)
+    const snapshot = await this.resolveDefaultPlanSnapshot(userId, tx)
     if (!snapshot) {
       return null
     }
@@ -595,10 +607,14 @@ class UserQuotaService extends BaseService {
     return rows.map((row) => row.userId)
   }
 
-  async isLimitReached(userId: string, metric: QuotaMetric): Promise<boolean> {
+  async isLimitReached(
+    userId: string,
+    metric: QuotaMetric,
+    tx?: DatabaseClient,
+  ): Promise<boolean> {
     const [quota, liveCount] = await Promise.all([
-      this.getForUser(userId),
-      this.store.getLiveCount(userId, metric),
+      this.getForUser(userId, tx),
+      this.store.getLiveCount(userId, metric, tx),
     ])
     if (!quota) {
       return false
@@ -617,12 +633,13 @@ class UserQuotaService extends BaseService {
    */
   private async countDistinctTeamMembers(
     scope: { ownerId: string } | { tenantId: string },
+    tx?: DatabaseClient,
   ): Promise<number> {
     const where =
       "ownerId" in scope
         ? eq(workspaceModel.ownerId, scope.ownerId)
         : eq(workspaceModel.tenantId, scope.tenantId)
-    const rows = await db
+    const rows = await (tx ?? db)
       .select({ count: countDistinct(workspaceMemberModel.userId) })
       .from(workspaceMemberModel)
       .innerJoin(
@@ -634,13 +651,19 @@ class UserQuotaService extends BaseService {
   }
 
   /** Source-of-truth team-member count for the per-owner reconcile. */
-  countDistinctTeamMembersForOwner(ownerId: string): Promise<number> {
-    return this.countDistinctTeamMembers({ ownerId })
+  countDistinctTeamMembersForOwner(
+    ownerId: string,
+    tx?: DatabaseClient,
+  ): Promise<number> {
+    return this.countDistinctTeamMembers({ ownerId }, tx)
   }
 
   /** Source-of-truth team-member count for a reseller tenant pool. */
-  countDistinctTeamMembersForTenant(tenantId: string): Promise<number> {
-    return this.countDistinctTeamMembers({ tenantId })
+  countDistinctTeamMembersForTenant(
+    tenantId: string,
+    tx?: DatabaseClient,
+  ): Promise<number> {
+    return this.countDistinctTeamMembers({ tenantId }, tx)
   }
 
   /**
@@ -653,10 +676,11 @@ class UserQuotaService extends BaseService {
     scope: { ownerId: string } | { tenantId: string },
     limitUserId: string,
     additionalCount = 1,
+    tx?: DatabaseClient,
   ): Promise<boolean> {
     const [quota, realCount] = await Promise.all([
-      this.getForUser(limitUserId),
-      this.countDistinctTeamMembers(scope),
+      this.getForUser(limitUserId, tx),
+      this.countDistinctTeamMembers(scope, tx),
     ])
     if (!quota) {
       return false

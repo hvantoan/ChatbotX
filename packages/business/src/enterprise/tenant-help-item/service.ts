@@ -1,4 +1,10 @@
-import { and, asc, db, eq } from "@inboxos.io/database/client"
+import {
+  and,
+  asc,
+  type DatabaseClient,
+  db,
+  eq,
+} from "@inboxos.io/database/client"
 import { tenantHelpItemModel } from "@inboxos.io/database/schema"
 import { invalidateCacheByTags, withCache } from "@inboxos.io/redis"
 import { notFoundException } from "../../errors"
@@ -13,11 +19,12 @@ type HelpItemData = {
 const cacheTag = (tenantId: string) => `tenant-help:${tenantId}`
 
 export const tenantHelpItemService = {
-  listByTenant(tenantId: string) {
+  listByTenant(tenantId: string, tx?: DatabaseClient) {
+    const client = tx ?? db
     return withCache(
       `tenant-help:${tenantId}`,
       () =>
-        db.query.tenantHelpItemModel.findMany({
+        client.query.tenantHelpItemModel.findMany({
           where: { tenantId },
           orderBy: (table) => [asc(table.position), asc(table.id)],
         }),

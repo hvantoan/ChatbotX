@@ -1,4 +1,4 @@
-import { db, eq } from "@inboxos.io/database/client"
+import { type DatabaseClient, db, eq } from "@inboxos.io/database/client"
 import {
   type ChannelType,
   CREATABLE_CHANNELS,
@@ -47,11 +47,12 @@ const ownerCacheTag = (ownerId: string) => `tenant:owner:${ownerId}`
  * or an explicit platform tenant row (`upsertById`).
  */
 export const tenantService = {
-  findById(tenantId: string) {
+  findById(tenantId: string, tx?: DatabaseClient) {
+    const client = tx ?? db
     return withCache(
       `tenant:${tenantId}`,
       () =>
-        db.query.tenantModel.findFirst({
+        client.query.tenantModel.findFirst({
           where: { id: tenantId },
         }),
       { tags: [`tenant:${tenantId}`] },
@@ -90,11 +91,12 @@ export const tenantService = {
     )
   },
 
-  findByOwner(ownerId: string) {
+  findByOwner(ownerId: string, tx?: DatabaseClient) {
+    const client = tx ?? db
     return withCache(
       ownerCacheTag(ownerId),
       () =>
-        db.query.tenantModel.findFirst({
+        client.query.tenantModel.findFirst({
           where: { ownerId },
         }),
       { tags: [ownerCacheTag(ownerId)] },

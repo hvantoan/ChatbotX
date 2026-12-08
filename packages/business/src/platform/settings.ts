@@ -65,8 +65,12 @@ const buildDefaults = (helpItems: TenantHelpItemModel[]): TenantSettings => {
   }
 }
 
-const getDefaultSettings = async (): Promise<TenantSettings> => {
-  const helpItems = await tenantHelpItemService.listByTenant(ROOT_TENANT_ID)
+const getDefaultSettings = async (
+  tx?: DatabaseClient,
+): Promise<TenantSettings> => {
+  const helpItems = tx
+    ? await tenantHelpItemService.listByTenant(ROOT_TENANT_ID, tx)
+    : await tenantHelpItemService.listByTenant(ROOT_TENANT_ID)
   return buildDefaults(helpItems)
 }
 
@@ -76,8 +80,9 @@ const getDefaultSettings = async (): Promise<TenantSettings> => {
  * `resolveTenantSettingsByOwner`: a super admin may also own a reseller
  * `Tenant`, and a platform email must never pick up that reseller's branding.
  */
-export const resolvePlatformSettings = async (): Promise<TenantSettings> =>
-  await getDefaultSettings()
+export const resolvePlatformSettings = async (
+  tx?: DatabaseClient,
+): Promise<TenantSettings> => await getDefaultSettings(tx)
 
 /**
  * Re-anchor the URL-derived settings to a white-label custom domain.
