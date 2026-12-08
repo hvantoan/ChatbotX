@@ -18,6 +18,10 @@ vi.mock("@/lib/auth/utils", () => ({
   getCurrentUser: mockGetCurrentUser,
 }))
 
+vi.mock("@/env", () => ({
+  env: { PREVIEW_CHANNEL_EMAILS: "support@ahachat.com" },
+}))
+
 const { PREVIEW_CHANNELS, canSeePreviewChannels, filterPreviewChannels } =
   await import("../src/lib/workspace/preview-channels")
 const { TOOLS_CONFIG, canShowPreviewTool } = await import(
@@ -59,6 +63,12 @@ describe("preview channels", () => {
     signInAs("  Support@AhaChat.com ")
 
     await expect(canSeePreviewChannels()).resolves.toBe(true)
+  })
+
+  test("an email outside the configured allowlist is not allowed", async () => {
+    signInAs("member@example.com")
+
+    await expect(canSeePreviewChannels()).resolves.toBe(false)
   })
 
   test("filtering leaves the caller's array untouched", async () => {
