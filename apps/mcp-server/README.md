@@ -360,7 +360,9 @@ The example targets the local builder-proxied topology: the builder exposes
 builder paths in OAuth challenges and legacy-SSE endpoint events. When a load
 balancer instead preserves `/mcp` (the vendor-hosted production topology), use
 `/mcp/sse` and `/mcp/messages` as the upstream paths and leave
-`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` unset.
+`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` unset. When the override is set, the server
+also accepts it as a direct alias, so standalone clients connecting to `/sse`
+can follow the advertised endpoint even without the builder rewrite.
 
 | Variable | Description | Default | Required |
 |---|---|---|---|

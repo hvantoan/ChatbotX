@@ -47,6 +47,13 @@ const sseSessions = new Map<string, SseSession>()
 const legacySseSessions = new Map<string, LegacySseSession>()
 
 const MAX_BODY_BYTES = 1024 * 1024
+// The advertised proxy path is also served directly, so a standalone client
+// can follow the endpoint event even when it bypassed that proxy.
+const messageEndpointPaths = new Set(
+  [env.INBOXOS_MCP_MESSAGES_PATH, env.INBOXOS_MCP_PUBLIC_MESSAGES_PATH].filter(
+    (path): path is string => Boolean(path),
+  ),
+)
 
 class PayloadTooLargeError extends Error {}
 
@@ -403,6 +410,7 @@ export const createRequestListener =
     try {
       enableCors(res)
       const url = new URL(req.url ?? "", "http://localhost")
+      const isMessagesPath = messageEndpointPaths.has(url.pathname)
       if (
         env.INBOXOS_MCP_OAUTH_ENABLED === "true" &&
         (url.pathname === protectedResourcePrefix ||
@@ -418,8 +426,7 @@ export const createRequestListener =
       if (
         env.INBOXOS_MCP_OAUTH_ENABLED === "true" &&
         req.method !== "OPTIONS" &&
-        (url.pathname === env.INBOXOS_MCP_SSE_PATH ||
-          url.pathname === env.INBOXOS_MCP_MESSAGES_PATH) &&
+        (url.pathname === env.INBOXOS_MCP_SSE_PATH || isMessagesPath) &&
         !(await authorizeRequest(req, res, url.pathname))
       ) {
         return
@@ -436,7 +443,7 @@ export const createRequestListener =
         return
       }
 
-      if (url.pathname === env.INBOXOS_MCP_MESSAGES_PATH) {
+      if (isMessagesPath) {
         await handleMessagesRequest(req, res, createMcpServer)
         return
       }

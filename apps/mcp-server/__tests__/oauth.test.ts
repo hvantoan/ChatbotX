@@ -69,6 +69,11 @@ describe("OAuth protected-resource metadata", () => {
     ).toBe(
       'Bearer resource_metadata="http://localhost:3123/.well-known/oauth-protected-resource/mcp/messages"',
     )
+    expect(
+      buildWwwAuthenticate(request({ host: "internal:3333" }), "/mcp/messages"),
+    ).toBe(
+      'Bearer resource_metadata="http://localhost:3123/.well-known/oauth-protected-resource/mcp/messages"',
+    )
   })
 
   test("builds a bearer challenge with invalid-token details when requested", async () => {

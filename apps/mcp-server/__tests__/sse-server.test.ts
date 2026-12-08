@@ -6,6 +6,8 @@ import {
 } from "node:http"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+const SESSION_ID_PATTERN = /sessionId=([0-9a-f-]+)/
+
 // Dynamic per-test `import()` (not a static top-level import) matches this
 // repo's existing `openapi-loader.test.ts` convention: `sse-server.ts`
 // reads `env` from `@t3-oss/env-core` at module-eval time, so a test that
@@ -449,6 +451,29 @@ describe("createRequestListener", () => {
       const text = new TextDecoder().decode(firstChunk.value)
       expect(text).toContain("event: endpoint")
       expect(text).toContain("data: /mcp/messages?sessionId=")
+      const sessionId = text.match(SESSION_ID_PATTERN)?.[1]
+      expect(sessionId).toBeTruthy()
+
+      // A direct client can also follow the advertised proxy path: the server
+      // serves it as an alias instead of requiring the builder rewrite.
+      const initializeResponse = await fetch(
+        `${requestServer.url}/mcp/messages?sessionId=${sessionId}`,
+        {
+          body: JSON.stringify({
+            id: 1,
+            jsonrpc: "2.0",
+            method: "initialize",
+            params: {
+              capabilities: {},
+              clientInfo: { name: "test", version: "1.0.0" },
+              protocolVersion: "2025-03-26",
+            },
+          }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        },
+      )
+      expect(initializeResponse.status).toBe(202)
       await reader.cancel()
     } finally {
       await requestServer.close()

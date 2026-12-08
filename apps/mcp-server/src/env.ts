@@ -2,6 +2,8 @@ import { createEnv } from "@t3-oss/env-core"
 import { z } from "zod"
 import { applyLegacyEnvAliases } from "./env-alias"
 
+const blankAsUndefined = (value: unknown) => (value === "" ? undefined : value)
+
 const defaultMcpInstructions = [
   "Use tools for InboxOS workspace data and actions; users do not need API names.",
   "Call a suitable listed tool directly. Search hidden or unlisted capabilities with search_tools using one action plus one resource in English or supported Vietnamese, Spanish, French, or Chinese; inspect the returned inputSchema before call_tool.",
@@ -35,7 +37,10 @@ export const env = createEnv({
     // Client-facing legacy-SSE message path when a reverse proxy rewrites the
     // upstream path (the local builder strips /mcp). Unset means advertise the
     // same path the upstream listener uses.
-    INBOXOS_MCP_PUBLIC_MESSAGES_PATH: z.string().optional(),
+    INBOXOS_MCP_PUBLIC_MESSAGES_PATH: z.preprocess(
+      blankAsUndefined,
+      z.string().optional(),
+    ),
     INBOXOS_MCP_CORS_ORIGIN: z.string().default("*"),
     INBOXOS_MCP_OAUTH_ENABLED: z.enum(["true", "false"]).default("true"),
     INBOXOS_MCP_OAUTH_ISSUER: z.url().optional(),
