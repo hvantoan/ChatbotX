@@ -2,7 +2,7 @@
 /**
  * Generate the Ed25519 keypair that signs self-hosted enterprise licenses.
  *
- *   node scripts/license/generate-keypair.mjs --kid <key-id> [--dir <path>] [--force]
+ *   node scripts/license/generate-keypair.mjs [--kid <key-id>] [--dir <path>] [--force]
  *
  * The private key is written outside the repository (default
  * ~/.config/chatbotx/license/, mode 600) and never printed. The public key is
@@ -13,17 +13,13 @@
 import { parseArgs } from "node:util"
 import {
   DEFAULT_KEY_DIR,
+  licenseKeyIdForPublicKey,
   PRIVATE_KEY_FILE,
   PUBLIC_KEY_FILE,
   publicKeyLiteral,
   resolveKeyDir,
   writeKeypair,
 } from "./lib.mjs"
-
-const now = new Date()
-const defaultKid = `habom-license-ed25519-${now.getUTCFullYear()}-${String(
-  now.getUTCMonth() + 1,
-).padStart(2, "0")}`
 
 const { values } = parseArgs({
   options: {
@@ -43,7 +39,6 @@ Prints the public key block for packages/business/src/enterprise/license/public-
   process.exit(0)
 }
 
-const kid = values.kid ?? defaultKid
 const keyDir = resolveKeyDir(values.dir)
 
 try {
@@ -51,6 +46,7 @@ try {
     keyDir,
     force: values.force,
   })
+  const kid = values.kid ?? licenseKeyIdForPublicKey(publicKeyPem)
 
   console.log(`key id:      ${kid}`)
   console.log(`private key: ${privateKeyPath} (mode 600, never commit)`)

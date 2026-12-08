@@ -172,20 +172,27 @@ The private key lives **outside the repository**. Default directory:
 `$CHATBOTX_LICENSE_KEY_DIR`); the file is written with mode `600` and must never
 be committed, copied into the app image, or pasted into a ticket.
 
-**1. Generate the keypair (once per signing machine).**
+**1. Generate a keypair only for a new signing key or rotation.** If the
+private half of the already-committed Ha Bom key is present on the signing
+machine, skip this step and reuse that `kid`. Never generate a replacement
+keypair under an already-trusted `kid`: the new private key will not match the
+trusted public key, and replacing that public key invalidates licenses signed
+by the old key.
 
 ```bash
-node scripts/license/generate-keypair.mjs --kid habom-license-ed25519-2026-12
+node scripts/license/generate-keypair.mjs
 ```
 
-The command writes `license-private.pem` and `license-public.pem` and prints a
-ready-to-paste `LICENSE_PUBLIC_KEYS` entry. Add that entry to
+The command writes `license-private.pem` and `license-public.pem`, derives a
+unique `kid` from the new public key fingerprint when `--kid` is omitted, and
+prints a ready-to-paste `LICENSE_PUBLIC_KEYS` entry. Add that entry to
 `packages/business/src/enterprise/license/public-keys.ts`, keep the old keys in
-place for rotation, and commit only the **public** key. Rotating later means a
-new `--kid` and a fresh entry; existing tokens keep verifying under their own
-`kid`.
+place for rotation, and commit only the **public** key. Existing tokens keep
+verifying under their own `kid`.
 
-**2. Sign a license.**
+**2. Sign a license.** Use the existing trusted Ha Bom `kid` when its private
+key is already installed; for a key generated in step 1, use the `kid` printed
+by that command instead.
 
 ```bash
 node scripts/license/sign-license.mjs \

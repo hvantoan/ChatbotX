@@ -1,13 +1,15 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { chmod, mkdtemp, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { importSPKI } from "jose"
 import { afterEach, describe, expect, test } from "vitest"
 import {
   buildLicensePayload,
-  LICENSE_FEATURES,
+  licenseKeyIdForPublicKey,
+  PRIVATE_KEY_FILE,
   readPrivateKey,
   LICENSE_ISSUER as SIGNER_ISSUER,
+  LICENSE_FEATURES as SIGNER_LICENSE_FEATURES,
   signJws,
   writeKeypair,
 } from "../../../scripts/license/lib.mjs"
@@ -15,10 +17,12 @@ import {
   LICENSE_ISSUER,
   LICENSE_PUBLIC_KEYS,
 } from "../src/enterprise/license/public-keys"
+import { LICENSE_FEATURES as VERIFIER_LICENSE_FEATURES } from "../src/enterprise/license/schema"
 import { verifyLicenseToken } from "../src/enterprise/license/service"
 
 const KID = "test-self-signed-key"
 const HABOM_KID = "habom-license-ed25519-2026-12"
+const FINGERPRINT_KID_PATTERN = /^habom-license-ed25519-[0-9a-f]{12}$/
 
 const keyDirs: string[] = []
 
@@ -44,6 +48,30 @@ describe("self-signed license tooling", () => {
     expect(SIGNER_ISSUER).toBe(LICENSE_ISSUER)
   })
 
+  test("the signer feature list matches the verifier schema", () => {
+    expect([...SIGNER_LICENSE_FEATURES]).toEqual([...VERIFIER_LICENSE_FEATURES])
+  })
+
+  test("derives distinct stable default key ids from public key fingerprints", async () => {
+    const first = await createTestKeypair()
+    const second = await createTestKeypair()
+
+    const firstKid = licenseKeyIdForPublicKey(first.publicKeyPem)
+    expect(firstKid).toBe(licenseKeyIdForPublicKey(first.publicKeyPem))
+    expect(firstKid).toMatch(FINGERPRINT_KID_PATTERN)
+    expect(firstKid).not.toBe(licenseKeyIdForPublicKey(second.publicKeyPem))
+  })
+
+  test("force rotation restores private key permissions", async () => {
+    const { keyDir } = await createTestKeypair()
+    const privatePath = join(keyDir, PRIVATE_KEY_FILE)
+    await chmod(privatePath, 0o644)
+
+    await writeKeypair({ keyDir, force: true })
+
+    expect((await stat(privatePath)).mode % 0o1000).toBe(0o600)
+  })
+
   test("a token minted by the tooling verifies under its own kid", async () => {
     const { publicKeyPem, privateKey } = await createTestKeypair()
     const payload = buildLicensePayload({
@@ -61,7 +89,7 @@ describe("self-signed license tooling", () => {
       licenseId: "lic_habom_test",
       customerName: "Ha Bom",
       tier: "enterprise",
-      features: [...LICENSE_FEATURES],
+      features: [...SIGNER_LICENSE_FEATURES],
       limits: {
         maxWorkspaces: null,
         maxSeats: 25,

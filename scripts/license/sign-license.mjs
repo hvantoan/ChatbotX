@@ -4,7 +4,7 @@
  *
  *   node scripts/license/sign-license.mjs \
  *     --customer "Ha Bom" --license-id lic_habom_2026 \
- *     --days 365 [--features all] [--max-seats 50] [--kid <key-id>] [--dir <path>]
+ *     --days 365 --kid <key-id> [--features all] [--max-seats 50] [--dir <path>]
  *
  * Prints the compact JWS token on stdout — paste it into LICENSE_KEY. Nothing
  * is written inside the repository: use `> /path/outside/repo/token.jws` if you
@@ -44,9 +44,9 @@ if (values.help) {
 Required:
   --customer <name>        customerName claim
   --license-id <id>        licenseId claim (also the default sub)
+  --kid <key-id>           JWS header kid; must match a LICENSE_PUBLIC_KEYS entry
 
 Optional:
-  --kid <key-id>           JWS header kid (required unless the key dir has a note)
   --dir <path>             key dir (default: ${DEFAULT_KEY_DIR})
   --days <n>               lifetime in days (default: 365)
   --tier enterprise|cloud  (default: enterprise)

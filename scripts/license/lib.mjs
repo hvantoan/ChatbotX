@@ -8,12 +8,13 @@
  */
 
 import {
+  createHash,
   createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
   sign,
 } from "node:crypto"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -61,6 +62,16 @@ export const signJws = ({
 export const exportPublicKeyPem = (privateKey) =>
   createPublicKey(privateKey).export({ format: "pem", type: "spki" }).toString()
 
+/** A key id unique to the public key, so two keypairs cannot silently collide. */
+export const licenseKeyIdForPublicKey = (publicKeyPem) => {
+  const fingerprint = createHash("sha256")
+    .update(publicKeyPem)
+    .digest("hex")
+    .slice(0, 12)
+
+  return `habom-license-ed25519-${fingerprint}`
+}
+
 /**
  * Generate a keypair and write it under `keyDir` (private key mode 600).
  * Refuses to overwrite unless `force` is set, so a second run cannot silently
@@ -89,9 +100,11 @@ export const writeKeypair = async ({ keyDir, force = false }) => {
     publicKeyEncoding: { format: "pem", type: "spki" },
   })
 
-  // `mode` only applies when the file is created, which is the case here.
   await writeFile(privateKeyPath(keyDir), privateKey, { mode: 0o600 })
   await writeFile(publicKeyPath(keyDir), publicKey, { mode: 0o644 })
+  // `writeFile` does not apply `mode` when --force replaces an existing file.
+  await chmod(privateKeyPath(keyDir), 0o600)
+  await chmod(publicKeyPath(keyDir), 0o644)
 
   return { privateKeyPath: privateKeyPath(keyDir), publicKeyPem: publicKey }
 }
