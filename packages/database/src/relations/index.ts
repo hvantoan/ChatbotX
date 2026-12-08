@@ -4,12 +4,14 @@ import { aiAgentRelations } from "./ai-agent"
 import { aiAgentSalesProfileVersionRelations } from "./ai-agent-sales-profile-version"
 import { aiAgentTrainingMessageRelations } from "./ai-agent-training-message"
 import { aiConversationSourceRelations } from "./ai-conversation-source"
+import { aiDraftRelations } from "./ai-draft"
 import { aiEmbeddingRelations } from "./ai-embedding"
 import { aiFileRelations } from "./ai-file"
 import { aiFunctionRelations } from "./ai-function"
 import { aiHandoverBulkRunRelations } from "./ai-handover-bulk-run"
 import { aiHandoverSettingsRelations } from "./ai-handover-settings"
 import { aiMCPServerRelations } from "./ai-mcp-server"
+import { aiPauseSettingsRelations } from "./ai-pause-settings"
 import {
   analyticsAgentResponseEventRelations,
   analyticsBotMessageEventRelations,
@@ -274,6 +276,8 @@ export const relations = {
   ...integrationMessengerRelations,
   ...aiHandoverBulkRunRelations,
   ...aiHandoverSettingsRelations,
+  ...aiDraftRelations,
+  ...aiPauseSettingsRelations,
   ...messengerMessageTemplateRelations,
   ...integrationWebchatRelations,
   ...integrationZaloRelations,

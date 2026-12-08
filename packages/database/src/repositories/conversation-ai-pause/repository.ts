@@ -1,0 +1,166 @@
+import {
+  and,
+  type DatabaseClient,
+  db,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+} from "../../client"
+import type { AiPauseMode } from "../../partials"
+import { conversationModel } from "../../schema"
+
+/** The pause columns of one conversation, cheap enough to read in bulk. */
+export type ConversationAiPauseState = {
+  id: string
+  aiPauseMode: AiPauseMode | null
+  aiPausedUntil: Date | null
+  aiPausedAt: Date | null
+  aiPausedByUserId: string | null
+}
+
+export type SetConversationAiPauseInput = {
+  workspaceId: string
+  conversationId: string
+  mode: AiPauseMode
+  /**
+   * Instant a `timed`/`staff_reply` pause ends. Required for those two modes and
+   * ignored (stored `NULL`) for `indefinite`/`running_override`.
+   */
+  pausedUntil?: Date | null
+  /** When the state was written; defaults to now. */
+  pausedAt?: Date
+  /** Who wrote it; `null` for a system-driven pause. */
+  pausedByUserId?: string | null
+}
+
+const pauseColumns = {
+  id: conversationModel.id,
+  aiPauseMode: conversationModel.aiPauseMode,
+  aiPausedUntil: conversationModel.aiPausedUntil,
+  aiPausedAt: conversationModel.aiPausedAt,
+  aiPausedByUserId: conversationModel.aiPausedByUserId,
+}
+
+const isTimedMode = (mode: AiPauseMode): boolean =>
+  mode === "timed" || mode === "staff_reply"
+
+/**
+ * The AI agent's own pause state on a conversation — deliberately separate from
+ * `botEnabled`/`botResumeAt`, which keep their existing meaning. Every write is
+ * scoped by `workspaceId`. The one read that is not (`listDueResumes`) is the
+ * cross-workspace resume scan and says so.
+ */
+export const conversationAiPauseRepository = {
+  /**
+   * Writes a pause state, stamping who and when. A timed mode without an end
+   * instant is refused here rather than stored as a pause that never resumes.
+   * An `indefinite`/`running_override` write clears `aiPausedUntil`, so a stale
+   * instant can never outlive its mode.
+   */
+  async setPause(
+    input: SetConversationAiPauseInput,
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    if (isTimedMode(input.mode) && !input.pausedUntil) {
+      throw new Error(`A ${input.mode} AI pause needs a pause end instant`)
+    }
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: input.mode,
+        aiPausedUntil: isTimedMode(input.mode)
+          ? (input.pausedUntil ?? null)
+          : null,
+        aiPausedAt: input.pausedAt ?? new Date(),
+        aiPausedByUserId: input.pausedByUserId ?? null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
+  },
+
+  /**
+   * Drops the conversation's own state entirely, so the resolver falls back to
+   * the channel/workspace `defaultMode`. `null` when the conversation is gone or
+   * belongs to another workspace.
+   */
+  async clearPause(
+    input: { workspaceId: string; conversationId: string },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: null,
+        aiPausedUntil: null,
+        aiPausedAt: null,
+        aiPausedByUserId: null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
+  },
+
+  /**
+   * The pause state of a page of conversations, in one statement. The caller
+   * owns the page size: a conversation list passes the ids it already loaded.
+   */
+  async findManyByConversationIds(
+    input: { workspaceId: string; conversationIds: string[] },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState[]> {
+    if (input.conversationIds.length === 0) {
+      return []
+    }
+    return await tx
+      .select(pauseColumns)
+      .from(conversationModel)
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          inArray(conversationModel.id, input.conversationIds),
+        ),
+      )
+  },
+
+  /**
+   * Conversations whose timed pause has expired, oldest first, at most `limit`.
+   * The resume job (CB-70) runs across all workspaces — it is the one query here
+   * that is not workspace-scoped, and it only reads. It is served by the partial
+   * `Conversation_aiPausedUntil_idx`.
+   */
+  async listDueResumes(
+    input: { until: Date; limit: number },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState[]> {
+    if (input.limit <= 0) {
+      return []
+    }
+    return await tx
+      .select(pauseColumns)
+      .from(conversationModel)
+      .where(
+        and(
+          isNotNull(conversationModel.aiPausedUntil),
+          lte(conversationModel.aiPausedUntil, input.until),
+        ),
+      )
+      .orderBy(
+        sql`${conversationModel.aiPausedUntil} ASC`,
+        sql`${conversationModel.id} ASC`,
+      )
+      .limit(input.limit)
+  },
+}
