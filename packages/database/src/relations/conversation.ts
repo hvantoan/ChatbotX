@@ -16,6 +16,14 @@ export const conversationRelations = defineRelationsPart(schema, (r) => ({
       from: r.conversationModel.assignedUserId,
       to: r.userModel.id,
     }),
+    aiPausedByUser: r.one.userModel({
+      from: r.conversationModel.aiPausedByUserId,
+      to: r.userModel.id,
+    }),
+    aiDrafts: r.many.aiDraftModel({
+      from: r.conversationModel.id,
+      to: r.aiDraftModel.conversationId,
+    }),
     workspace: r.one.workspaceModel({
       from: r.conversationModel.workspaceId,
       to: r.workspaceModel.id,

@@ -1,5 +1,6 @@
 export * from "./ai"
 export * from "./ai-handover"
+export * from "./ai-pause"
 export * from "./appointment"
 export * from "./automated-response"
 export * from "./automation-throttle"

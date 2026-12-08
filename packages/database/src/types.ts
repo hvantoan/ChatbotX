@@ -288,6 +288,9 @@ export type AiHandoverBulkRunModel =
   typeof schema.aiHandoverBulkRunModel.$inferSelect
 export type AiHandoverSettingsModel =
   typeof schema.aiHandoverSettingsModel.$inferSelect
+export type AiPauseSettingsModel =
+  typeof schema.aiPauseSettingsModel.$inferSelect
+export type AiDraftModel = typeof schema.aiDraftModel.$inferSelect
 export type MessengerMessageTemplateModel =
   typeof schema.messengerMessageTemplateModel.$inferSelect
 export type WhatsappFlowModel = typeof schema.whatsappFlowModel.$inferSelect

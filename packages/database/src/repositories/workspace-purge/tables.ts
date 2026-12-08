@@ -27,6 +27,9 @@ export const HEAVY_WORKSPACE_TABLES = [
   "FlowRun",
   "FlowVersion",
   "ContactOnSmartDelay",
+  // Never sent, but one row per customer turn: drain before `Conversation` so
+  // the workspace delete does not cascade them all at once.
+  "AIDraft",
   "Conversation",
   "Contact",
 ] as const

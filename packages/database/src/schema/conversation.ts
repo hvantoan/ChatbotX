@@ -4,11 +4,13 @@ import {
   index,
   integer,
   jsonb,
+  pgEnum,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core"
+import { type AiPauseMode, aiPauseModes } from "../partials/ai-pause"
 import {
   bigintAsString,
   sharedColumns,
@@ -19,12 +21,38 @@ import { contactModel } from "./contact"
 import { inboxTeamModel } from "./inbox-team"
 import { workspaceModel } from "./workspace"
 
+export const aiPauseMode = pgEnum(
+  "aiPauseMode",
+  aiPauseModes.options as [string, ...string[]],
+)
+
 export const conversationModel = pgTable(
   "Conversation",
   {
     ...sharedColumns,
     botEnabled: boolean().default(true).notNull(),
     botResumeAt: timestamp(timestampConfig),
+    /**
+     * The AI agent's own pause state for this conversation, independent of
+     * `botEnabled`/`botResumeAt`. `NULL` means "no active state of its own": the
+     * resolver falls back to `AIPauseSettings.defaultMode` of the channel, then
+     * the workspace, then `AI_PAUSE_DEFAULTS`.
+     *
+     * `indefinite`/`timed`/`staff_reply` also fill `aiPausedAt` and
+     * `aiPausedByUserId`; `aiPausedUntil` is NULL for `indefinite` and set for
+     * the two timed modes. `running_override` clears `aiPausedUntil` and marks
+     * that a human resumed the agent explicitly.
+     */
+    aiPauseMode: aiPauseMode().$type<AiPauseMode>(),
+    /** When a timed/`staff_reply` pause ends; NULL for `indefinite`. */
+    aiPausedUntil: timestamp(timestampConfig),
+    /** When the current pause state was written. */
+    aiPausedAt: timestamp(timestampConfig),
+    /** Who paused or resumed the agent; `set null` so deleting the user keeps the state. */
+    aiPausedByUserId: bigintAsString().references(() => userModel.id, {
+      onDelete: "set null",
+      onUpdate: "cascade",
+    }),
     archivedAt: timestamp(timestampConfig),
     additionalAttributes: jsonb().$type<{
       [x: string]: unknown
@@ -97,6 +125,13 @@ export const conversationModel = pgTable(
     index("Conversation_aiContextLastMessageId_idx").on(
       table.aiContextLastMessageId,
     ),
+    // The resume job scans only conversations with a pending timed resume.
+    index("Conversation_aiPausedUntil_idx")
+      .on(table.aiPausedUntil)
+      .where(sql`${table.aiPausedUntil} IS NOT NULL`),
+    index("Conversation_aiPausedByUserId_idx")
+      .on(table.aiPausedByUserId)
+      .where(sql`${table.aiPausedByUserId} IS NOT NULL`),
     index("Conversation_workspaceId_lastActivityAt_id_idx").using(
       "btree",
       table.workspaceId.asc().nullsLast(),
