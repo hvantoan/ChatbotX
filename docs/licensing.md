@@ -67,7 +67,7 @@ destroys data.
 
 | Env var (server-only) | Holds |
 | --------------------- | ----- |
-| `LICENSE_KEY` | The signed compact JWS token issued by the vendor. It anchors the deployment identity. |
+| `LICENSE_KEY` | The signed compact JWS token issued by the vendor or self-signed by the operator. It anchors the deployment identity. |
 | `LICENSE_REFRESH_URL` | Optional renewal endpoint. **No default** — with it unset nothing is ever requested. |
 | `LICENSE_REFRESH_ENABLED` | Defaults to `false`. Renewal happens only when this is `true` *and* `LICENSE_REFRESH_URL` is set. |
 
@@ -98,7 +98,7 @@ Compact JWS, header `{ alg: "EdDSA", kid, typ: "JWT" }`. Payload
 | `iat` / `exp`  | Issued-at / expiry (unix seconds). Required.                     |
 | `nbf`          | Optional not-before.                                             |
 | `customerName` | Human-readable customer name.                                    |
-| `licenseId`    | Vendor's internal license id.                                    |
+| `licenseId`    | Issuer's internal license id.                                    |
 | `tier`         | `"enterprise"` or `"cloud"`.                                     |
 | `features`     | Subset of `sso`, `customBranding`, `customDomain`, `auditLog`, `prioritySupport`. |
 | `limits`       | `maxWorkspaces`, `maxSeats`, `maxChannels` — positive int or `null` (unlimited). |
@@ -117,7 +117,8 @@ expired license reports `"invalid"` rather than `"expired"`. Community edition
 never verifies a license, so this rule doesn't apply there.
 
 > `LICENSE_ISSUER` in `public-keys.ts` must exactly match the `iss` claim set by
-> the signer in `../aha.chat-enterprise`, or every token fails verification.
+> the signer (`../aha.chat-enterprise` or `scripts/license/lib.mjs`), or every
+> token fails verification.
 
 ## Resolution cache and renewals
 

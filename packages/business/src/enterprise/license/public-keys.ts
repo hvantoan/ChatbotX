@@ -5,15 +5,18 @@ export const LICENSE_ISSUER = "https://chatbotx.io/licenses"
  *
  * These are **public** verification keys and are safe to commit — they can only
  * verify a signature, never sign or forge one. The matching **private** signing
- * key and the license-signing tooling live in the private `../aha.chat-enterprise`
- * repo and are never shipped here (GitLab-EE model: public key in source,
- * fully offline verification, no phone-home).
+ * keys live outside this repository: vendor keys in the private
+ * `../aha.chat-enterprise` repo, self-signed keys on the operator's signing
+ * machine (`scripts/license/`). Only the public half is ever shipped here
+ * (GitLab-EE model: public key in source, fully offline verification, no
+ * phone-home).
  *
  * Multiple entries allow key rotation: an old license keeps verifying under its
  * original `kid` while new licenses are signed with a fresh one.
  *
- * NOTE: `LICENSE_ISSUER` must match the `iss` claim set by the signer in
- * `../aha.chat-enterprise`, or every token fails verification.
+ * NOTE: `LICENSE_ISSUER` must match the `iss` claim set by whichever signer
+ * minted the token (`../aha.chat-enterprise` or `scripts/license/lib.mjs`),
+ * or every token fails verification.
  */
 export type LicensePublicKeys = Record<string, string>
 
