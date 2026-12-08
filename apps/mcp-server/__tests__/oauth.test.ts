@@ -60,6 +60,17 @@ describe("OAuth protected-resource metadata", () => {
     ).toBe("http://mcp.local:3333/mcp")
   })
 
+  test("uses the builder /mcp metadata path in bearer challenges when a public URL is configured", async () => {
+    process.env.INBOXOS_MCP_PUBLIC_URL = "http://localhost:3123"
+    const { buildWwwAuthenticate } = await loadOAuth()
+
+    expect(
+      buildWwwAuthenticate(request({ host: "internal:3333" }), "/messages"),
+    ).toBe(
+      'Bearer resource_metadata="http://localhost:3123/.well-known/oauth-protected-resource/mcp/messages"',
+    )
+  })
+
   test("builds a bearer challenge with invalid-token details when requested", async () => {
     const { buildWwwAuthenticate } = await loadOAuth()
 

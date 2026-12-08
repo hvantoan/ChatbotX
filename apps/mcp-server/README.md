@@ -353,6 +353,15 @@ Copy `.env.example` to `.env` and fill in the values:
 cp .env.example .env
 ```
 
+The example targets the local builder-proxied topology: the builder exposes
+`/mcp/*`, strips that prefix before forwarding, and the server listens on
+`/sse` plus `/messages`. `INBOXOS_MCP_PUBLIC_URL` and
+`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` therefore advertise the client-facing
+builder paths in OAuth challenges and legacy-SSE endpoint events. When a load
+balancer instead preserves `/mcp` (the vendor-hosted production topology), use
+`/mcp/sse` and `/mcp/messages` as the upstream paths and leave
+`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` unset.
+
 | Variable | Description | Default | Required |
 |---|---|---|---|
 | `INBOXOS_API_KEY` | Workspace token for stdio only; leave empty on shared HTTP deployments | — | Yes (stdio) |
@@ -365,6 +374,7 @@ cp .env.example .env
 | `INBOXOS_MCP_PORT` | SSE server port | `3333` | No |
 | `INBOXOS_MCP_SSE_PATH` | SSE endpoint path | `/sse` | No |
 | `INBOXOS_MCP_MESSAGES_PATH` | JSON-RPC messages path | `/messages` | No |
+| `INBOXOS_MCP_PUBLIC_MESSAGES_PATH` | Client-facing legacy-SSE messages path when a proxy strips a prefix (local builder: `/mcp/messages`) | `INBOXOS_MCP_MESSAGES_PATH` | No |
 | `INBOXOS_MCP_CORS_ORIGIN` | CORS origin allowed to call the SSE/HTTP endpoints | `*` | No |
 | `INBOXOS_MCP_SERVER_NAME` | Display name sent to AI clients | package name | No |
 | `INBOXOS_MCP_SERVER_INSTRUCTIONS` | Instructions sent to AI clients on connect (helps ChatGPT know when to call tools) | built-in default | No |

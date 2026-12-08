@@ -423,6 +423,37 @@ describe("createRequestListener", () => {
       await requestServer.close()
     }
   })
+
+  test("advertises the public messages path for legacy SSE behind a stripping proxy", async () => {
+    process.env.INBOXOS_MCP_PUBLIC_MESSAGES_PATH = "/mcp/messages"
+    const { createRequestListener } = await import("../src/server/sse-server")
+    const { McpServer } = await import(
+      "@modelcontextprotocol/sdk/server/mcp.js"
+    )
+    const createMcpServer = vi.fn(
+      () => new McpServer({ name: "test", version: "1.0.0" }),
+    )
+    const requestServer = await startRequestServer(
+      createRequestListener(createMcpServer as never),
+    )
+
+    try {
+      const response = await fetch(`${requestServer.url}/sse`)
+      expect(response.status).toBe(200)
+      const reader = response.body?.getReader()
+      if (!reader) {
+        throw new Error("Expected an SSE response body")
+      }
+
+      const firstChunk = await reader.read()
+      const text = new TextDecoder().decode(firstChunk.value)
+      expect(text).toContain("event: endpoint")
+      expect(text).toContain("data: /mcp/messages?sessionId=")
+      await reader.cancel()
+    } finally {
+      await requestServer.close()
+    }
+  })
 })
 
 describe("createRequestListener OAuth gate", () => {

@@ -268,7 +268,10 @@ const handleSseRequest = async (
     const server = createMcpServer({
       getCredentials: getCredentialsFromState(credentialState),
     })
-    const transport = new SSEServerTransport(env.INBOXOS_MCP_MESSAGES_PATH, res)
+    const transport = new SSEServerTransport(
+      env.INBOXOS_MCP_PUBLIC_MESSAGES_PATH ?? env.INBOXOS_MCP_MESSAGES_PATH,
+      res,
+    )
     legacySseSessions.set(transport.sessionId, {
       credentialState,
       server,

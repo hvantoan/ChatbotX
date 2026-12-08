@@ -32,6 +32,10 @@ export const env = createEnv({
     INBOXOS_MCP_PORT: z.coerce.number().int().positive().default(3333),
     INBOXOS_MCP_SSE_PATH: z.string().default("/sse"),
     INBOXOS_MCP_MESSAGES_PATH: z.string().default("/messages"),
+    // Client-facing legacy-SSE message path when a reverse proxy rewrites the
+    // upstream path (the local builder strips /mcp). Unset means advertise the
+    // same path the upstream listener uses.
+    INBOXOS_MCP_PUBLIC_MESSAGES_PATH: z.string().optional(),
     INBOXOS_MCP_CORS_ORIGIN: z.string().default("*"),
     INBOXOS_MCP_OAUTH_ENABLED: z.enum(["true", "false"]).default("true"),
     INBOXOS_MCP_OAUTH_ISSUER: z.url().optional(),
