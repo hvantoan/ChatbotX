@@ -308,8 +308,9 @@ export const COLUMN_SLOTS: readonly ColumnSlot[] = [
 
 /**
  * Tables with an FK to a copied kind that are NOT dependents: the kind's own
- * children (removed with it, or drained in bounded batches on purpose) and
- * soft-deleted kinds whose children survive. Used by the completeness test.
+ * children (removed with it, drained in bounded batches on purpose, or kept
+ * with a nulled pointer) and soft-deleted kinds whose children survive. Used by
+ * the completeness test.
  */
 export const OWN_CHILD_TABLES: readonly { table: string; column: string }[] = [
   { table: "FlowRun", column: "flowId" },
@@ -317,6 +318,10 @@ export const OWN_CHILD_TABLES: readonly { table: string; column: string }[] = [
   { table: "AIEmbedding", column: "aiFileId" },
   { table: "AIAgentSalesProfileVersion", column: "aiAgentId" },
   { table: "AIAgentTrainingMessage", column: "aiAgentId" },
+  // The agent's own generated output, so never a reason to keep the agent: a
+  // suggestion is kept for style learning and survives the agent delete with a
+  // nulled pointer (`SET NULL`), exactly like the two rows above.
+  { table: "AIDraft", column: "aiAgentId" },
   // Calendars and questionnaires are soft-deleted, so these rows survive.
   { table: "Appointment", column: "calendarId" },
   { table: "AppointmentCalendarAvailability", column: "calendarId" },
