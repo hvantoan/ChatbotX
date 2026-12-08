@@ -66,8 +66,8 @@ class WorkspaceUsageService {
           return 0
       }
     },
-    fetchRow: (workspaceId) =>
-      db.query.workspaceUsageModel
+    fetchRow: (workspaceId, tx) =>
+      (tx ?? db).query.workspaceUsageModel
         .findFirst({ where: { workspaceId } })
         .then((row) => row ?? null),
   })
