@@ -11,9 +11,14 @@ import {
 import type { AiPauseMode } from "../../partials"
 import { conversationModel } from "../../schema"
 
-/** The pause columns of one conversation, cheap enough to read in bulk. */
+/**
+ * The pause columns of one conversation, cheap enough to read in bulk. Carries
+ * `workspaceId` so the cross-workspace resume scan can still write each settled
+ * row with a workspace-scoped update.
+ */
 export type ConversationAiPauseState = {
   id: string
+  workspaceId: string
   aiPauseMode: AiPauseMode | null
   aiPausedUntil: Date | null
   aiPausedAt: Date | null
@@ -37,6 +42,7 @@ export type SetConversationAiPauseInput = {
 
 const pauseColumns = {
   id: conversationModel.id,
+  workspaceId: conversationModel.workspaceId,
   aiPauseMode: conversationModel.aiPauseMode,
   aiPausedUntil: conversationModel.aiPausedUntil,
   aiPausedAt: conversationModel.aiPausedAt,
@@ -45,6 +51,9 @@ const pauseColumns = {
 
 const isTimedMode = (mode: AiPauseMode): boolean =>
   mode === "timed" || mode === "staff_reply"
+
+/** Modes an expired instant may settle; the others never end on their own. */
+const settleableModes: AiPauseMode[] = ["timed", "staff_reply"]
 
 /**
  * The AI agent's own pause state on a conversation — deliberately separate from
@@ -133,6 +142,39 @@ export const conversationAiPauseRepository = {
           inArray(conversationModel.id, input.conversationIds),
         ),
       )
+  },
+
+  /**
+   * Settles one expired pause: drops the conversation's own state so the
+   * resolver falls back to its channel/workspace default. Guarded on the mode
+   * and the instant, so running it twice (or after a staff message pushed the
+   * instant forward) changes nothing and reports `null` — the resume job is
+   * idempotent and never shortens a pause that was extended after it was read.
+   * `indefinite` and `running_override` are never matched.
+   */
+  async settleExpiredPause(
+    input: { workspaceId: string; conversationId: string; until: Date },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: null,
+        aiPausedUntil: null,
+        aiPausedAt: null,
+        aiPausedByUserId: null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+          inArray(conversationModel.aiPauseMode, settleableModes),
+          isNotNull(conversationModel.aiPausedUntil),
+          lte(conversationModel.aiPausedUntil, input.until),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
   },
 
   /**
