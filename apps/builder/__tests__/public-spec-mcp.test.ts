@@ -80,6 +80,7 @@ function isWorkspaceTokenOperation(operation: McpSpecOperation): boolean {
 // hole when metadata changes.
 const HITL_NONE_WRITE_ALLOWLIST: Record<string, true> = {
   "aiFiles.search": true,
+  "aiPause.listConversationStates": true,
   "broadcasts.previewRecurrence": true,
   "contacts.search": true,
   "flows.validate": true,
@@ -324,6 +325,31 @@ describe("x-mcp outbound policy", () => {
 })
 
 describe("x-mcp policy classifications", () => {
+  test("marks the bulk AI pause lookup as read-only and unconfirmed", () => {
+    const operation = operations.find(
+      (candidate) => candidate.operationId === "aiPause.listConversationStates",
+    )
+
+    expect(operation?.method).toBe("POST")
+    expect(operation?.["x-mcp"]).toMatchObject({
+      readOnlyHint: true,
+      hitlPolicy: "none",
+    })
+
+    const [tool] = parseToolsFromSpec(specDocument, {
+      fallbackBaseUrl: "https://api.example.com",
+      baseUrlOverride: "https://api.example.com",
+      includeConfirmInput: true,
+    }).filter(
+      (candidate) => candidate.operationId === "aiPause.listConversationStates",
+    )
+    expect(tool).toMatchObject({
+      hitlPolicy: "none",
+      annotations: { readOnlyHint: true },
+    })
+    expect(tool?.inputSchema.properties).not.toHaveProperty("_confirm")
+  })
+
   test("marks every DELETE operation as destructive", () => {
     const nonDestructiveDeletes = operations
       .filter(isWorkspaceTokenOperation)

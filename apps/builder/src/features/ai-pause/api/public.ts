@@ -5,6 +5,7 @@ import {
 } from "@inboxos.io/business"
 import { validationException } from "@inboxos.io/business/errors"
 import { AI_PAUSE_MAX_MINUTES } from "@inboxos.io/database/partials"
+import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
   possibleErrorsOnFindingResource,
   possibleErrorsOnMutatingResource,
@@ -129,6 +130,7 @@ export const aiPausePublicRouter = {
       summary: "List conversation AI pause states",
       description: `Resolves up to 100 conversations in one call, for an inbox page. The answer keeps the requested id order; an id that is not a conversation of this workspace comes back unpaused with \`source: null\`. ${AI_PAUSE_SEMANTICS}`,
       tags: ["AI Pause"],
+      spec: mcpSpec({ readOnlyHint: true }),
     })
     .input(listConversationAiPauseRequest)
     .output(listConversationAiPauseResponse)
