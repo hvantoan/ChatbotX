@@ -37,6 +37,11 @@ export const router = {
       default: m.aiMcpServerAPIs,
     })),
   ),
+  aiPauseAPIs: lazy(() =>
+    import("@/features/ai-pause/api").then((m) => ({
+      default: m.aiPauseAPI,
+    })),
+  ),
   aiAgentsAPI: lazy(() =>
     import("@/features/ai-agents/api").then((m) => ({
       default: m.aiAgentsAPI,

@@ -5,6 +5,7 @@ import { aiPauseSettingsRepository } from "../src/repositories/ai-pause-settings
 import { aiPauseSettingsModel } from "../src/schema"
 
 const dialect = new PgDialect()
+const AT_LEAST_ONE_SETTING = /at least one setting/
 const SETTINGS = {
   staffReplyAutoPauseEnabled: true,
   staffReplyAutoPauseMinutes: 30,
@@ -116,6 +117,38 @@ describe("aiPauseSettingsRepository.upsertChannel", () => {
     ])
     expect(conflictWhere(config)).toBe('"inboxId" IS NOT NULL')
     expect(config.set).toEqual(inherit)
+  })
+
+  test("a conflict write touches only supplied fields, so a concurrent partial write survives", async () => {
+    const { tx, values, onConflictDoUpdate } = buildUpsertTx([{ id: "aps-2" }])
+
+    await aiPauseSettingsRepository.upsertChannel(
+      { workspaceId: "ws-1", inboxId: "inbox-1", workingHoursId: null },
+      tx,
+    )
+
+    // Omitted fields are inherit-on-insert, but absent from the conflict set:
+    // one admin clearing the schedule cannot clobber another admin's default.
+    expect(values).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      staffReplyAutoPauseEnabled: null,
+      staffReplyAutoPauseMinutes: null,
+      workingHoursId: null,
+      scheduleDirection: null,
+      defaultMode: null,
+    })
+    const config = onConflictDoUpdate.mock.calls[0]?.[0] as { set: unknown }
+    expect(config.set).toEqual({ workingHoursId: null })
+  })
+
+  test("an upsert without one supplied setting is rejected", async () => {
+    await expect(
+      aiPauseSettingsRepository.upsertChannel({
+        workspaceId: "ws-1",
+        inboxId: "inbox-1",
+      }),
+    ).rejects.toThrow(AT_LEAST_ONE_SETTING)
   })
 
   test("a partial override keeps the fields it does not set at NULL when cleared", async () => {

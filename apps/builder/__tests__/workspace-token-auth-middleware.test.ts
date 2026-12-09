@@ -2,6 +2,10 @@
 
 import { InboxOSException } from "@inboxos.io/business/errors"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import {
+  AI_PAUSE_CONVERSATION_TOKEN_PATH,
+  AI_PAUSE_STATES_TOKEN_PATH,
+} from "@/features/ai-pause/lib/api-paths"
 
 const {
   findWorkspaceByTokenHash,
@@ -294,6 +298,15 @@ describe("workspaceTokenAuthMidddleware", () => {
     expect(getAccessState).not.toHaveBeenCalled()
   })
 
+  test("read_only token on the bulk AI pause lookup passes", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(authResult("read_only"))
+
+    const headers = new Headers({ Authorization: "Bearer ws1_abc" })
+    await callMiddleware(headers, "POST", undefined, AI_PAUSE_STATES_TOKEN_PATH)
+
+    expect(next).toHaveBeenCalled()
+  })
+
   test("read_only token on a DELETE request is rejected with FORBIDDEN", async () => {
     findWorkspaceByTokenHash.mockResolvedValue(authResult("read_only"))
 
@@ -314,6 +327,22 @@ describe("workspaceTokenAuthMidddleware", () => {
 
     expect(getAccessState).toHaveBeenCalledWith("owner-1")
     expect(next).toHaveBeenCalled()
+  })
+
+  test("the AI pause DELETE resume is owner-quota-gated as a write", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(authResult("full"))
+    getAccessState.mockResolvedValue({ blocked: true, reason: "status" })
+
+    const headers = new Headers({ Authorization: "Bearer ws1_abc" })
+    await expect(
+      callMiddleware(
+        headers,
+        "DELETE",
+        undefined,
+        AI_PAUSE_CONVERSATION_TOKEN_PATH,
+      ),
+    ).rejects.toMatchObject({ code: "trialExpired" })
+    expect(next).not.toHaveBeenCalled()
   })
 
   test("forwards the authenticated token and its credential identity downstream", async () => {

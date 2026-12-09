@@ -1,5 +1,11 @@
 import type { HTTPMethod } from "@orpc/server"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import {
+  AI_PAUSE_CONVERSATION_PRIVATE_PATH,
+  AI_PAUSE_CONVERSATION_TOKEN_PATH,
+  AI_PAUSE_STATES_PRIVATE_POST_PATH,
+  AI_PAUSE_STATES_TOKEN_PATH,
+} from "@/features/ai-pause/lib/api-paths"
 import { FILTER_VALUE_LABELS_POST_PATH } from "@/features/contact-filter/lib/api-paths"
 import { CONVERSATIONS_LIST_POST_PATH } from "@/features/conversations/lib/api-paths"
 
@@ -200,6 +206,15 @@ describe("isReadOnlyTokenAllowedMethod", () => {
     ).toBe(false)
   })
 
+  test("allows POST to the public bulk AI pause read, but not its private path", () => {
+    expect(
+      isReadOnlyTokenAllowedMethod("POST", AI_PAUSE_STATES_TOKEN_PATH),
+    ).toBe(true)
+    expect(
+      isReadOnlyTokenAllowedMethod("POST", AI_PAUSE_STATES_PRIVATE_POST_PATH),
+    ).toBe(false)
+  })
+
   test("does not let a read_only token run the broadcast audience preview", () => {
     expect(
       isReadOnlyTokenAllowedMethod("POST", "/v1/broadcasts/audience/preview"),
@@ -309,6 +324,53 @@ describe("assertWorkspaceOwnerAccessForMethod", () => {
     expect(
       isReadOnlyTokenAllowedMethod("POST", "/v1/contact-scans/cancel"),
     ).toBe(false)
+  })
+
+  test.each([
+    AI_PAUSE_STATES_PRIVATE_POST_PATH,
+    AI_PAUSE_STATES_TOKEN_PATH,
+  ])("allows the bulk AI pause read %s for a trial-expired workspace", async (path) => {
+    isCloud.mockReturnValue(true)
+    getAccessState.mockResolvedValue({ blocked: true, reason: "status" })
+
+    await expect(
+      assertWorkspaceOwnerAccessForMethod({
+        method: "POST",
+        ownerId: "owner-1",
+        path,
+      }),
+    ).resolves.toBeUndefined()
+    expect(getAccessState).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    AI_PAUSE_CONVERSATION_PRIVATE_PATH,
+    AI_PAUSE_CONVERSATION_TOKEN_PATH,
+  ])("blocks the AI pause DELETE resume %s for a trial-expired workspace", async (path) => {
+    isCloud.mockReturnValue(true)
+    getAccessState.mockResolvedValue({ blocked: true, reason: "status" })
+
+    await expect(
+      assertWorkspaceOwnerAccessForMethod({
+        method: "DELETE",
+        ownerId: "owner-1",
+        path,
+      }),
+    ).rejects.toMatchObject({ code: "trialExpired" })
+  })
+
+  test("still allows an ordinary DELETE on a trial-expired workspace", async () => {
+    isCloud.mockReturnValue(true)
+    getAccessState.mockResolvedValue({ blocked: true, reason: "status" })
+
+    await expect(
+      assertWorkspaceOwnerAccessForMethod({
+        method: "DELETE",
+        ownerId: "owner-1",
+        path: "/v1/inboxes/{id}",
+      }),
+    ).resolves.toBeUndefined()
+    expect(getAccessState).not.toHaveBeenCalled()
   })
 
   test("blocks a different POST path for a trial-expired workspace", async () => {

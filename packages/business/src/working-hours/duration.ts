@@ -350,3 +350,41 @@ export function addWorkingSeconds(props: {
   }
   return null
 }
+
+// ─── Exact-window helpers ───────────────────────────────────────────────────
+// `isWithinWorkingHours` answers "open now?", which is all the reply-time
+// metrics need. The AI pause resolver also has to answer "when does the current
+// open window end?" and "when does the next one start?", and it must do so in
+// the workspace timezone with the same DST policy — so the otherwise-private
+// date walk above is exposed here instead of being re-implemented (a second
+// implementation would drift on date overrides and on DST transitions).
+
+/** A local calendar date in a schedule's timezone. */
+export type WorkingLocalDate = LocalDate
+
+/** The local calendar date `at` falls on in `timezone`. */
+export const workingLocalDateAt = localDateOf
+
+/** `date` shifted by `days` calendar days (DST-safe: it is a date, not an instant). */
+export const addWorkingLocalDays = addDays
+
+/** The instant a wall-clock minute of a local date falls on (see the DST policy above). */
+export const workingWallMinuteToInstant = wallMinuteToInstant
+
+/**
+ * The open ranges in force on one local date, sorted by start minute, not
+ * clipped to the day: an empty list means closed all day, and a range may end
+ * exactly at 1440 (local midnight, so its end instant is the next date's 00:00).
+ */
+export function workingOpenRangesOnDate(props: {
+  date: WorkingLocalDate
+  intervals: readonly WorkingInterval[]
+  dateOverrides?: WorkingDateOverrides
+}): readonly { startMinute: number; endMinute: number }[] {
+  const { date, intervals, dateOverrides } = props
+  const day = intervalsForDate(date, groupByWeekday(intervals), dateOverrides)
+  return (day ?? []).map(({ startMinute, endMinute }) => ({
+    startMinute,
+    endMinute,
+  }))
+}

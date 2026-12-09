@@ -90,6 +90,19 @@ export const aiDraftRepository = {
     return row ?? null
   },
 
+  /** One pending draft, for an authorization check before resolving it. */
+  async findPendingById(
+    input: { workspaceId: string; draftId: string },
+    tx: DatabaseClient = db,
+  ): Promise<AiDraftModel | null> {
+    const [row] = await tx
+      .select()
+      .from(aiDraftModel)
+      .where(and(draftScope(input), eq(aiDraftModel.status, "pending")))
+      .limit(1)
+    return row ?? null
+  },
+
   /** The conversation's pending drafts, newest first. */
   async listPending(
     input: { workspaceId: string; conversationId: string; limit?: number },
