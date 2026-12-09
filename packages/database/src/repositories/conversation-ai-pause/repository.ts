@@ -5,7 +5,10 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   lte,
+  ne,
+  or,
   sql,
 } from "../../client"
 import type { AiPauseMode } from "../../partials"
@@ -89,6 +92,59 @@ export const conversationAiPauseRepository = {
         and(
           eq(conversationModel.workspaceId, input.workspaceId),
           eq(conversationModel.id, input.conversationId),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
+  },
+
+  /**
+   * Writes a staff-reply pause without shortening a stronger one already on the
+   * row: an explicit indefinite pause always wins, and a later active timed
+   * instant is never moved earlier. A zero-minute staff auto-pause is stored as
+   * `indefinite`, which extends every finite timed state. `null` means either
+   * the conversation is outside the workspace or the existing state won.
+   */
+  async extendStaffReplyPause(
+    input: SetConversationAiPauseInput & {
+      mode: "indefinite" | "staff_reply"
+    },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    if (input.mode === "staff_reply" && !input.pausedUntil) {
+      throw new Error("A staff_reply AI pause needs a pause end instant")
+    }
+    const pausedUntil = input.pausedUntil ?? new Date(0)
+    const canWrite =
+      input.mode === "indefinite"
+        ? or(
+            isNull(conversationModel.aiPauseMode),
+            ne(conversationModel.aiPauseMode, "indefinite"),
+          )
+        : or(
+            isNull(conversationModel.aiPauseMode),
+            and(
+              ne(conversationModel.aiPauseMode, "indefinite"),
+              or(
+                isNull(conversationModel.aiPausedUntil),
+                lte(conversationModel.aiPausedUntil, pausedUntil),
+              ),
+            ),
+          )
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: input.mode,
+        aiPausedUntil:
+          input.mode === "staff_reply" ? (input.pausedUntil ?? null) : null,
+        aiPausedAt: input.pausedAt ?? new Date(),
+        aiPausedByUserId: input.pausedByUserId ?? null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+          canWrite,
         ),
       )
       .returning(pauseColumns)

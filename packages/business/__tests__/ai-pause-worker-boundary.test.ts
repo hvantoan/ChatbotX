@@ -9,7 +9,7 @@ const MINUTE = 60_000
 const mocks = vi.hoisted(() => ({
   findWorkspaceSettings: vi.fn(),
   listChannels: vi.fn(),
-  setPause: vi.fn(),
+  extendStaffReplyPause: vi.fn(),
   settleExpiredPause: vi.fn(),
   listDueResumes: vi.fn(),
   markPendingSkipped: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("@inboxos.io/database/repositories", () => ({
     listChannels: mocks.listChannels,
   },
   conversationAiPauseRepository: {
-    setPause: mocks.setPause,
+    extendStaffReplyPause: mocks.extendStaffReplyPause,
     settleExpiredPause: mocks.settleExpiredPause,
     listDueResumes: mocks.listDueResumes,
   },
@@ -84,7 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.findWorkspaceSettings.mockResolvedValue(null)
   mocks.listChannels.mockResolvedValue([])
-  mocks.setPause.mockResolvedValue({
+  mocks.extendStaffReplyPause.mockResolvedValue({
     id: CONVERSATION_ID,
     workspaceId: WORKSPACE_ID,
     aiPauseMode: "staff_reply",
@@ -105,7 +105,7 @@ describe("recordStaffReply (AC-05)", () => {
       at: NOW,
     })
 
-    expect(mocks.setPause).toHaveBeenCalledWith({
+    expect(mocks.extendStaffReplyPause).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       conversationId: CONVERSATION_ID,
       mode: "staff_reply",
@@ -128,7 +128,10 @@ describe("recordStaffReply (AC-05)", () => {
       at: NOW,
     })
 
-    const payload = mocks.setPause.mock.calls[0]?.[0] as Record<string, unknown>
+    const payload = mocks.extendStaffReplyPause.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >
     expect(Object.keys(payload).sort()).toEqual([
       "conversationId",
       "mode",
@@ -152,8 +155,8 @@ describe("recordStaffReply (AC-05)", () => {
       at: later,
     })
 
-    expect(mocks.setPause).toHaveBeenCalledTimes(2)
-    expect(mocks.setPause.mock.calls[1]?.[0]).toEqual(
+    expect(mocks.extendStaffReplyPause).toHaveBeenCalledTimes(2)
+    expect(mocks.extendStaffReplyPause.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         mode: "staff_reply",
         pausedUntil: new Date(later.getTime() + 30 * MINUTE),
@@ -176,7 +179,7 @@ describe("recordStaffReply (AC-05)", () => {
       at: NOW,
     })
 
-    expect(mocks.setPause).not.toHaveBeenCalled()
+    expect(mocks.extendStaffReplyPause).not.toHaveBeenCalled()
     expect(mocks.markPendingSkipped).not.toHaveBeenCalled()
   })
 
@@ -191,7 +194,7 @@ describe("recordStaffReply (AC-05)", () => {
       at: NOW,
     })
 
-    expect(mocks.setPause).toHaveBeenCalledWith(
+    expect(mocks.extendStaffReplyPause).toHaveBeenCalledWith(
       expect.objectContaining({ mode: "indefinite", pausedUntil: null }),
     )
   })
@@ -222,7 +225,7 @@ describe("recordStaffReply (AC-05)", () => {
       at: NOW,
     })
 
-    expect(mocks.setPause).not.toHaveBeenCalled()
+    expect(mocks.extendStaffReplyPause).not.toHaveBeenCalled()
   })
 })
 

@@ -2,7 +2,6 @@ import {
   AI_PAUSE_DEFAULTS,
   AI_PAUSE_MAX_MINUTES,
   type AiPauseDefaultMode,
-  type AiPauseMode,
   type AiPauseScheduleDirection,
 } from "@inboxos.io/database/partials"
 import type { AiPauseScheduleDecision } from "./schedule"
@@ -243,7 +242,10 @@ export function resolveStaffReplyPause(input: {
   enabled: boolean
   minutes: number
   from: Date
-}): { mode: AiPauseMode; pausedUntil: Date | null } | null {
+}): {
+  mode: "indefinite" | "staff_reply"
+  pausedUntil: Date | null
+} | null {
   if (!input.enabled) {
     return null
   }

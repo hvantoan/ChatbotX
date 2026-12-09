@@ -653,7 +653,7 @@ class AiPauseService extends BaseService {
       if (!write) {
         return
       }
-      await conversationAiPauseRepository.setPause({
+      await conversationAiPauseRepository.extendStaffReplyPause({
         workspaceId,
         conversationId,
         mode: write.mode,
