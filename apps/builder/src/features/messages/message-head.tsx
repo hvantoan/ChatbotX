@@ -11,6 +11,7 @@ import { ArrowLeftIcon, BotIcon, UserRoundIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useAction } from "next-safe-action/hooks"
 import { toast } from "sonner"
+import { AiPauseBadge } from "@/features/ai-pause/components/ai-pause-badge"
 import { contactDisplayName } from "@/features/contacts/lib/contact-display-name"
 import { useWorkspaceId } from "@/hooks/routing"
 import { useChatStore } from "../chat/store/chat-store-provider"
@@ -113,6 +114,12 @@ export default function MessageHead({
             conversation={activeConversation}
             onChange={setAssignee}
           />
+          <div className="mt-0.5 flex min-w-0">
+            <AiPauseBadge
+              conversationId={activeConversation.id}
+              workspaceId={workspaceId}
+            />
+          </div>
         </div>
         {whatsappContactInbox && (
           <WhatsappVoipCallButton

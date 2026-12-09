@@ -5887,7 +5887,8 @@
       "continue": "Fortsätt skicka",
       "discard": "Kasta meddelanden i kön",
       "dismiss": "Avfärda"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "messenger": {
     "botProfile": "Botprofil",
@@ -12315,6 +12316,67 @@
     },
     "markdown": {
       "imageHidden": "Bilden visas inte"
+    }
+  },
+  "aiPause": {
+    "badge": {
+      "running": "AI is replying",
+      "paused": "AI paused",
+      "killSwitch": "AI paused · workspace switch",
+      "schedule": "AI paused · schedule",
+      "channelDefault": "AI paused · channel default",
+      "workspaceDefault": "AI paused · workspace default",
+      "resumeAt": "resumes {time}"
+    },
+    "menu": {
+      "resumeNow": "Resume now",
+      "pauseIndefinitely": "Pause until resumed",
+      "pause15Minutes": "Pause for 15 minutes",
+      "pause1Hour": "Pause for 1 hour",
+      "pause4Hours": "Pause for 4 hours",
+      "pauseUntilEndOfDay": "Pause until end of day",
+      "pauseCustom": "Pause for a custom time…",
+      "blockedByKillSwitch": "The workspace AI switch is off, so this conversation cannot answer. Ask an owner or admin to turn it back on.",
+      "blockedBySchedule": "A working-hours schedule is pausing the AI, so a conversation setting cannot resume it. Change the schedule in settings to change this.",
+      "noPermission": "You do not have permission to pause the AI in this conversation.",
+      "overrideChannelDefault": "This channel keeps the AI paused by default — resuming starts it for this conversation only.",
+      "overrideWorkspaceDefault": "This workspace keeps the AI paused by default — resuming starts it for this conversation only."
+    },
+    "customDuration": {
+      "title": "Pause the AI for…",
+      "minutes": "Minutes",
+      "confirm": "Pause"
+    },
+    "draft": {
+      "title": "AI suggestion",
+      "reasonAiPaused": "AI paused",
+      "reasonBotOff": "bot is off",
+      "producedAt": "Produced {time}",
+      "producedBy": "by {agent}",
+      "use": "Use",
+      "dismiss": "Dismiss",
+      "showMore": "Show more",
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
+    },
+    "killSwitch": {
+      "title": "The AI is off for this entire workspace",
+      "description": "No AI agent will reply to any conversation until the workspace switch is turned back on.",
+      "meta": "Turned off by {actor} · {time}",
+      "reasonLine": "Reason: {reason}",
+      "unknownActor": "an owner or admin",
+      "unknownTime": "an unknown time",
+      "readOnlyHint": "An owner or admin can turn it back on in the AI pause settings.",
+      "disable": "Turn the AI back on",
+      "disableTitle": "Turn the AI back on?",
+      "disableDescription": "AI agents start replying again as soon as each conversation's own pause state allows it.",
+      "disableConfirm": "Turn it back on",
+      "resumed": "The AI can reply again"
+    },
+    "errors": {
+      "actionFailed": "Could not change the AI pause state. Please try again.",
+      "draftFailed": "Could not update the AI draft. Please try again.",
+      "killSwitchFailed": "Could not turn the AI back on. Please try again."
     }
   }
 }

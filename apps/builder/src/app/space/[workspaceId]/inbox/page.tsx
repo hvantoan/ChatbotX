@@ -1,3 +1,4 @@
+import { isWorkspaceAdminMember } from "@inboxos.io/business/workspace-member/predicates"
 import { getIdFromParams } from "@inboxos.io/utils"
 import { Loader2Icon } from "lucide-react"
 import { cookies } from "next/headers"
@@ -57,6 +58,7 @@ export default async function InboxPage({
         }
       >
         <InboxContent
+          canManageAiPause={isWorkspaceAdminMember(targetWorkspaceMember)}
           canViewEmailAndPhone={contactPermissionScope.canViewEmailAndPhone}
           contactPermissionScope={contactPermissionScope}
           conversationId={conversationId}
@@ -69,12 +71,14 @@ export default async function InboxPage({
 }
 
 async function InboxContent({
+  canManageAiPause,
   canViewEmailAndPhone,
   contactPermissionScope,
   conversationId,
   layout,
   workspaceId,
 }: {
+  canManageAiPause: boolean
   canViewEmailAndPhone: boolean
   contactPermissionScope: ContactPermissionScope
   conversationId?: string
@@ -90,6 +94,7 @@ async function InboxContent({
   return (
     <ChatStoreProvider initialState={initialState ?? undefined}>
       <ChatLayout
+        canManageAiPause={canManageAiPause}
         canViewEmailAndPhone={canViewEmailAndPhone}
         layout={layout}
         workspaceId={workspaceId}
