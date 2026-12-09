@@ -1,6 +1,11 @@
 import { licenseRepository } from "@inboxos.io/database/repositories"
 import { z } from "zod"
-import { isCloud, isEnterprise, keys } from "../../keys"
+import {
+  isCloud,
+  isEnterprise,
+  keys,
+  resolveLicenseRefreshUrl,
+} from "../../keys"
 import { logger } from "../../logger"
 import { LICENSE_PUBLIC_KEYS } from "./public-keys"
 import type { LicenseState } from "./service"
@@ -36,15 +41,15 @@ export const refreshLicense = async (): Promise<LicenseRefreshOutcome> => {
     return { status: "skipped", reason: "community" }
   }
 
-  const {
-    LICENSE_KEY,
-    LICENSE_REFRESH_ENABLED,
-    LICENSE_REFRESH_URL,
-    NEXT_PUBLIC_EDITION,
-  } = keys()
-  if (!LICENSE_REFRESH_ENABLED) {
+  // Fully offline by default: no endpoint (or the flag off) means no request.
+  // The scheduler in the worker is gated on the same rule, so this is the
+  // second line of defence for licenses already persisted in Redis.
+  const refreshUrl = resolveLicenseRefreshUrl()
+  if (!refreshUrl) {
     return { status: "skipped", reason: "disabled" }
   }
+
+  const { LICENSE_KEY, NEXT_PUBLIC_EDITION } = keys()
 
   const current = await getLicenseStatus()
   if (!(current.licenseId && LICENSE_KEY)) {
@@ -69,7 +74,7 @@ export const refreshLicense = async (): Promise<LicenseRefreshOutcome> => {
 
   let response: Response
   try {
-    response = await fetch(LICENSE_REFRESH_URL, {
+    response = await fetch(refreshUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

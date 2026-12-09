@@ -5,6 +5,8 @@ const editionRule = z
   .enum(["community", "enterprise", "cloud"])
   .default("community")
 
+const blankAsUndefined = (value: unknown) => (value === "" ? undefined : value)
+
 export const DEFAULT_SCHEDULER_TICK_INTERVAL_MS = 5000
 export const MIN_SCHEDULER_TICK_INTERVAL_MS = 100
 export const MAX_SCHEDULER_TICK_INTERVAL_MS = 10_000
@@ -23,6 +25,15 @@ export const env = createEnv({
     // clear message instead of a confusing 401 loop.
     BETTER_AUTH_SECRET: z.string().optional(),
     QUOTA_SYNC_INTERVAL_SECONDS: z.coerce.number().int().min(10).default(60),
+    // Online license renewal is opt-in and off by default: this edition must
+    // never POST to a vendor endpoint it was not told about. Mirrors
+    // `resolveLicenseRefreshUrl()` in @inboxos.io/business/src/keys.ts; the
+    // `refreshLicense` task also re-checks it at call time.
+    LICENSE_REFRESH_ENABLED: z.preprocess(
+      blankAsUndefined,
+      z.stringbool().default(false),
+    ),
+    LICENSE_REFRESH_URL: z.preprocess(blankAsUndefined, z.url().optional()),
     // How often the sequence producer polls each of its buckets. Idle Redis
     // cost is `buckets x 2 x 1000 / interval` ZRANGEBYSCORE per second (256
     // buckets: ~102/s at 5000ms). Without backlog a due dispatch waits up to

@@ -719,11 +719,12 @@ export const registerSchedules = async () => {
     },
   )
 
-  if (env.NEXT_PUBLIC_EDITION === "community") {
-    // upsertJobScheduler persists in Redis: a scheduler left by an earlier
-    // licensed boot keeps firing after a downgrade until it is removed.
-    await scheduleQueue.removeJobScheduler(ScheduleJobData.refreshLicense)
-  } else {
+  const licenseRefreshEnabled =
+    (env.NEXT_PUBLIC_EDITION === "enterprise" || isCloud) &&
+    env.LICENSE_REFRESH_ENABLED &&
+    Boolean(env.LICENSE_REFRESH_URL)
+
+  if (licenseRefreshEnabled) {
     await scheduleQueue.upsertJobScheduler(
       ScheduleJobData.refreshLicense,
       {
@@ -737,6 +738,12 @@ export const registerSchedules = async () => {
         },
       },
     )
+  } else {
+    // No license renewal without an explicit endpoint: this edition is fully
+    // offline by default. `upsertJobScheduler` persists in Redis, so a
+    // scheduler left by an earlier boot keeps firing after the endpoint is
+    // removed — always clean it up instead of merely not adding it.
+    await scheduleQueue.removeJobScheduler(ScheduleJobData.refreshLicense)
   }
 
   if (isCloud) {

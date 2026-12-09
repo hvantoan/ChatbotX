@@ -51,18 +51,24 @@ const importLicenseRefresh = async ({
   edition = "enterprise",
   envToken,
   refreshEnabled = true,
+  refreshUrl = REFRESH_URL,
   storedToken,
 }: {
   edition?: "community" | "enterprise" | "cloud"
   envToken: string
   refreshEnabled?: boolean
+  refreshUrl?: string
   storedToken?: string
 }) => {
   process.env.LICENSE_KEY = envToken
-  process.env.LICENSE_REFRESH_URL = REFRESH_URL
+  if (refreshUrl === "") {
+    delete process.env.LICENSE_REFRESH_URL
+  } else {
+    process.env.LICENSE_REFRESH_URL = refreshUrl
+  }
   process.env.NEXT_PUBLIC_EDITION = edition
   if (refreshEnabled) {
-    delete process.env.LICENSE_REFRESH_ENABLED
+    process.env.LICENSE_REFRESH_ENABLED = "true"
   } else {
     process.env.LICENSE_REFRESH_ENABLED = "false"
   }
@@ -244,6 +250,8 @@ describe("license refresh", () => {
 
   test("skips the vendor request when refresh is disabled", async () => {
     const envLicense = await signLicense()
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
     const { refreshLicense } = await importLicenseRefresh({
       envToken: envLicense.token,
       refreshEnabled: false,
@@ -253,6 +261,26 @@ describe("license refresh", () => {
       status: "skipped",
       reason: "disabled",
     })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  test("skips when no refresh endpoint is configured", async () => {
+    const envLicense = await signLicense()
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { refreshLicense } = await importLicenseRefresh({
+      envToken: envLicense.token,
+      refreshEnabled: true,
+      refreshUrl: "",
+    })
+
+    // No URL means no call-home even with the enable flag on: the endpoint is
+    // just as unset as the flag, and the reason stays `disabled`.
+    await expect(refreshLicense()).resolves.toEqual({
+      status: "skipped",
+      reason: "disabled",
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   test("skips the vendor request on community edition", async () => {

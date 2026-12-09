@@ -2,6 +2,8 @@ import { createEnv } from "@t3-oss/env-core"
 import { z } from "zod"
 import { applyLegacyEnvAliases } from "./env-alias"
 
+const blankAsUndefined = (value: unknown) => (value === "" ? undefined : value)
+
 const defaultMcpInstructions = [
   "Use tools for InboxOS workspace data and actions; users do not need API names.",
   "Call a suitable listed tool directly. Search hidden or unlisted capabilities with search_tools using one action plus one resource in English or supported Vietnamese, Spanish, French, or Chinese; inspect the returned inputSchema before call_tool.",
@@ -23,13 +25,22 @@ applyLegacyEnvAliases()
 export const env = createEnv({
   server: {
     INBOXOS_API_KEY: z.string().trim().default(""),
-    INBOXOS_API_URL: z.url().default("https://app.chatbotx.io/api"),
+    // No vendor default: a deployment that forgets this must talk to its own
+    // builder, never to a SaaS host it has no account with.
+    INBOXOS_API_URL: z.url().default("http://localhost:3123/api"),
     INBOXOS_ALLOW_SELF_SIGNED_CERT: z.enum(["true", "false"]).optional(),
     INBOXOS_MCP_TRANSPORT: z.enum(["stdio", "sse", "both"]).default("both"),
     INBOXOS_MCP_HOST: z.string().default("0.0.0.0"),
     INBOXOS_MCP_PORT: z.coerce.number().int().positive().default(3333),
     INBOXOS_MCP_SSE_PATH: z.string().default("/sse"),
     INBOXOS_MCP_MESSAGES_PATH: z.string().default("/messages"),
+    // Client-facing legacy-SSE message path when a reverse proxy rewrites the
+    // upstream path (the local builder strips /mcp). Unset means advertise the
+    // same path the upstream listener uses.
+    INBOXOS_MCP_PUBLIC_MESSAGES_PATH: z.preprocess(
+      blankAsUndefined,
+      z.string().optional(),
+    ),
     INBOXOS_MCP_CORS_ORIGIN: z.string().default("*"),
     INBOXOS_MCP_OAUTH_ENABLED: z.enum(["true", "false"]).default("true"),
     INBOXOS_MCP_OAUTH_ISSUER: z.url().optional(),

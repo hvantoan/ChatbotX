@@ -6,6 +6,8 @@ import {
 } from "node:http"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
+const SESSION_ID_PATTERN = /sessionId=([0-9a-f-]+)/
+
 // Dynamic per-test `import()` (not a static top-level import) matches this
 // repo's existing `openapi-loader.test.ts` convention: `sse-server.ts`
 // reads `env` from `@t3-oss/env-core` at module-eval time, so a test that
@@ -419,6 +421,60 @@ describe("createRequestListener", () => {
 
       expect(followUp.status).toBe(202)
       expect(createMcpServer).toHaveBeenCalledTimes(1)
+    } finally {
+      await requestServer.close()
+    }
+  })
+
+  test("advertises the public messages path for legacy SSE behind a stripping proxy", async () => {
+    process.env.INBOXOS_MCP_PUBLIC_MESSAGES_PATH = "/mcp/messages"
+    const { createRequestListener } = await import("../src/server/sse-server")
+    const { McpServer } = await import(
+      "@modelcontextprotocol/sdk/server/mcp.js"
+    )
+    const createMcpServer = vi.fn(
+      () => new McpServer({ name: "test", version: "1.0.0" }),
+    )
+    const requestServer = await startRequestServer(
+      createRequestListener(createMcpServer as never),
+    )
+
+    try {
+      const response = await fetch(`${requestServer.url}/sse`)
+      expect(response.status).toBe(200)
+      const reader = response.body?.getReader()
+      if (!reader) {
+        throw new Error("Expected an SSE response body")
+      }
+
+      const firstChunk = await reader.read()
+      const text = new TextDecoder().decode(firstChunk.value)
+      expect(text).toContain("event: endpoint")
+      expect(text).toContain("data: /mcp/messages?sessionId=")
+      const sessionId = text.match(SESSION_ID_PATTERN)?.[1]
+      expect(sessionId).toBeTruthy()
+
+      // A direct client can also follow the advertised proxy path: the server
+      // serves it as an alias instead of requiring the builder rewrite.
+      const initializeResponse = await fetch(
+        `${requestServer.url}/mcp/messages?sessionId=${sessionId}`,
+        {
+          body: JSON.stringify({
+            id: 1,
+            jsonrpc: "2.0",
+            method: "initialize",
+            params: {
+              capabilities: {},
+              clientInfo: { name: "test", version: "1.0.0" },
+              protocolVersion: "2025-03-26",
+            },
+          }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        },
+      )
+      expect(initializeResponse.status).toBe(202)
+      await reader.cancel()
     } finally {
       await requestServer.close()
     }

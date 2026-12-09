@@ -8,6 +8,7 @@ const oauthScopes = ["openid", "profile", "email", "offline_access"]
 export const protectedResourcePrefix = "/.well-known/oauth-protected-resource"
 const apiPathSuffixPattern = /\/api\/?$/
 const trailingSlashPattern = /\/$/
+const mcpPathPrefix = "/mcp"
 
 const resolveIssuer = () =>
   (
@@ -31,7 +32,7 @@ const resolvePublicOrigin = (req: IncomingMessage): string => {
 }
 
 const resolveMcpResourceUrl = (req: IncomingMessage): string =>
-  new URL("/mcp", resolvePublicOrigin(req))
+  new URL(mcpPathPrefix, resolvePublicOrigin(req))
     .toString()
     .replace(trailingSlashPattern, "")
 
@@ -50,8 +51,11 @@ export const buildWwwAuthenticate = (
   pathSuffix: string,
   error?: "invalid_token",
 ) => {
-  const metadataPath = env.INBOXOS_MCP_PUBLIC_URL
-    ? `${protectedResourcePrefix}/mcp${pathSuffix}`
+  const needsPublicMcpPrefix =
+    Boolean(env.INBOXOS_MCP_PUBLIC_URL) &&
+    !pathSuffix.startsWith(`${mcpPathPrefix}/`)
+  const metadataPath = needsPublicMcpPrefix
+    ? `${protectedResourcePrefix}${mcpPathPrefix}${pathSuffix}`
     : `${protectedResourcePrefix}${pathSuffix}`
   const metadataUrl = resolveMetadataUrl(req, metadataPath)
   const attributes = [`resource_metadata="${metadataUrl}"`]

@@ -353,10 +353,21 @@ Copy `.env.example` to `.env` and fill in the values:
 cp .env.example .env
 ```
 
+The example targets the local builder-proxied topology: the builder exposes
+`/mcp/*`, strips that prefix before forwarding, and the server listens on
+`/sse` plus `/messages`. `INBOXOS_MCP_PUBLIC_URL` and
+`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` therefore advertise the client-facing
+builder paths in OAuth challenges and legacy-SSE endpoint events. When a load
+balancer instead preserves `/mcp` (the vendor-hosted production topology), use
+`/mcp/sse` and `/mcp/messages` as the upstream paths and leave
+`INBOXOS_MCP_PUBLIC_MESSAGES_PATH` unset. When the override is set, the server
+also accepts it as a direct alias, so standalone clients connecting to `/sse`
+can follow the advertised endpoint even without the builder rewrite.
+
 | Variable | Description | Default | Required |
 |---|---|---|---|
 | `INBOXOS_API_KEY` | Workspace token for stdio only; leave empty on shared HTTP deployments | — | Yes (stdio) |
-| `INBOXOS_API_URL` | InboxOS API origin, including `/api` (e.g. `https://app.chatbotx.io/api`) | `https://app.chatbotx.io/api` | Yes |
+| `INBOXOS_API_URL` | InboxOS API origin, including `/api` (for example `https://builder.example.com/api`, or the vendor-hosted `https://app.chatbotx.io/api` when explicitly using that service) | `http://localhost:3123/api` | No |
 | `INBOXOS_ALLOW_SELF_SIGNED_CERT` | Disable TLS verification (`true`/`false`) | — | No |
 | `INBOXOS_SPEC_TTL_MS` | How long the fetched OpenAPI spec/tool list and a token's introspected scopes are trusted before a background re-fetch | `300000` | No |
 | `INBOXOS_HTTP_TIMEOUT_MS` | Maximum duration for each OpenAPI, token introspection, or tool-call HTTP request | `30000` | No |
@@ -365,6 +376,7 @@ cp .env.example .env
 | `INBOXOS_MCP_PORT` | SSE server port | `3333` | No |
 | `INBOXOS_MCP_SSE_PATH` | SSE endpoint path | `/sse` | No |
 | `INBOXOS_MCP_MESSAGES_PATH` | JSON-RPC messages path | `/messages` | No |
+| `INBOXOS_MCP_PUBLIC_MESSAGES_PATH` | Client-facing legacy-SSE messages path when a proxy strips a prefix (local builder: `/mcp/messages`) | `INBOXOS_MCP_MESSAGES_PATH` | No |
 | `INBOXOS_MCP_CORS_ORIGIN` | CORS origin allowed to call the SSE/HTTP endpoints | `*` | No |
 | `INBOXOS_MCP_SERVER_NAME` | Display name sent to AI clients | package name | No |
 | `INBOXOS_MCP_SERVER_INSTRUCTIONS` | Instructions sent to AI clients on connect (helps ChatGPT know when to call tools) | built-in default | No |
