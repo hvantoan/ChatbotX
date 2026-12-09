@@ -12316,5 +12316,65 @@
     "markdown": {
       "imageHidden": "Không hiển thị hình ảnh"
     }
+  },
+  "aiPause": {
+    "badge": {
+      "running": "AI đang trả lời",
+      "paused": "AI đang tạm dừng",
+      "killSwitch": "AI tạm dừng · công tắc workspace",
+      "schedule": "AI tạm dừng · lịch làm việc",
+      "channelDefault": "AI tạm dừng · mặc định kênh",
+      "workspaceDefault": "AI tạm dừng · mặc định workspace",
+      "resumeAt": "tự bật lại lúc {time}"
+    },
+    "menu": {
+      "resumeNow": "Bật lại ngay",
+      "pauseIndefinitely": "Tạm dừng đến khi bật lại",
+      "pause15Minutes": "Tạm dừng 15 phút",
+      "pause1Hour": "Tạm dừng 1 giờ",
+      "pause4Hours": "Tạm dừng 4 giờ",
+      "pauseUntilEndOfDay": "Tạm dừng đến hết ngày",
+      "pauseCustom": "Tạm dừng theo thời gian tuỳ chọn…",
+      "blockedByKillSwitch": "Công tắc AI của workspace đang tắt nên hội thoại này không thể trả lời. Nhờ chủ workspace hoặc quản trị viên bật lại.",
+      "blockedBySchedule": "Lịch làm việc đang tạm dừng AI nên cài đặt của hội thoại không thể bật lại. Thay đổi lịch trong phần cài đặt.",
+      "noPermission": "Bạn không có quyền tạm dừng AI trong hội thoại này.",
+      "overrideChannelDefault": "Kênh này mặc định tạm dừng AI — bật lại chỉ áp dụng cho hội thoại này.",
+      "overrideWorkspaceDefault": "Workspace này mặc định tạm dừng AI — bật lại chỉ áp dụng cho hội thoại này."
+    },
+    "customDuration": {
+      "title": "Tạm dừng AI trong…",
+      "minutes": "Số phút",
+      "confirm": "Tạm dừng"
+    },
+    "draft": {
+      "title": "Gợi ý của AI",
+      "reasonAiPaused": "AI tạm dừng",
+      "reasonBotOff": "bot đang tắt",
+      "producedAt": "Tạo lúc {time}",
+      "producedBy": "bởi {agent}",
+      "use": "Dùng",
+      "dismiss": "Bỏ qua",
+      "showMore": "Xem thêm",
+      "showLess": "Thu gọn"
+    },
+    "killSwitch": {
+      "title": "AI đang tắt trên toàn workspace",
+      "description": "Không trợ lý AI nào trả lời bất kỳ hội thoại nào cho đến khi công tắc của workspace được bật lại.",
+      "meta": "Đã tắt bởi {actor} · {time}",
+      "reasonLine": "Lý do: {reason}",
+      "unknownActor": "chủ workspace hoặc quản trị viên",
+      "unknownTime": "thời điểm không xác định",
+      "readOnlyHint": "Chủ workspace hoặc quản trị viên có thể bật lại trong cài đặt tạm dừng AI.",
+      "disable": "Bật AI trở lại",
+      "disableTitle": "Bật AI trở lại?",
+      "disableDescription": "Trợ lý AI sẽ trả lời lại ngay khi trạng thái tạm dừng của từng hội thoại cho phép.",
+      "disableConfirm": "Bật lại",
+      "resumed": "AI đã có thể trả lời lại"
+    },
+    "errors": {
+      "actionFailed": "Không đổi được trạng thái tạm dừng AI. Vui lòng thử lại.",
+      "draftFailed": "Không cập nhật được bản nháp AI. Vui lòng thử lại.",
+      "killSwitchFailed": "Không bật lại được AI. Vui lòng thử lại."
+    }
   }
 }
