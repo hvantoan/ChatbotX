@@ -4,6 +4,12 @@ import type { HTTPMethod } from "@orpc/server"
 import { ORPCError } from "@orpc/server"
 import { isCloud } from "@/env"
 import { ADS_CAMPAIGNS_INSIGHTS_PATH } from "@/features/ads-campaign/lib/api-paths"
+import {
+  AI_PAUSE_CONVERSATION_PRIVATE_PATH,
+  AI_PAUSE_CONVERSATION_TOKEN_PATH,
+  AI_PAUSE_STATES_PRIVATE_POST_PATH,
+  AI_PAUSE_STATES_TOKEN_PATH,
+} from "@/features/ai-pause/lib/api-paths"
 import { BROADCAST_AUDIENCE_PREVIEW_TOKEN_PATH } from "@/features/broadcasts/lib/api-paths"
 import {
   FILTER_VALUE_LABELS_POST_PATH,
@@ -86,6 +92,8 @@ const READ_ONLY_TOKEN_ALLOWED_POST_PATHS = new Set<string>([
   // Template previews: reads that use POST for their body.
   "/v1/templates/dependencies-preview",
   "/v1/templates/locked-resources",
+  // Bulk AI pause lookup: bounded to 100 conversation ids and writes nothing.
+  AI_PAUSE_STATES_TOKEN_PATH,
 ])
 
 /**
@@ -206,6 +214,8 @@ const READ_ONLY_POST_PATHS = new Set<string>([
   CONVERSATIONS_LIST_POST_PATH,
   FILTER_VALUE_LABELS_POST_PATH,
   FILTER_VALUE_LABELS_TOKEN_PATH,
+  AI_PAUSE_STATES_PRIVATE_POST_PATH,
+  AI_PAUSE_STATES_TOKEN_PATH,
   BROADCAST_STOP_TOKEN_PATH,
   MARKETING_MESSAGE_STOP_TOKEN_PATH,
   CONTACT_SCAN_CANCEL_TOKEN_PATH,
@@ -218,13 +228,27 @@ const READ_ONLY_POST_PATHS = new Set<string>([
   "/v1/templates/{id}/installers/{installerId}/uninstall",
 ])
 
+/**
+ * DELETE routes that are writes despite their method. DELETE is normally open
+ * on a read/delete-only workspace because it removes data or cancels work;
+ * these routes instead save a new state and must stay behind the quota gate.
+ */
+const MUTATING_DELETE_PATHS = new Set<string>([
+  AI_PAUSE_CONVERSATION_PRIVATE_PATH,
+  AI_PAUSE_CONVERSATION_TOKEN_PATH,
+])
+
 export async function assertWorkspaceOwnerAccessForMethod(props: {
   method: HTTPMethod | undefined
   ownerId: string
   path?: string
 }): Promise<void> {
+  const mutatingDelete =
+    props.method === "DELETE" &&
+    props.path !== undefined &&
+    MUTATING_DELETE_PATHS.has(props.path)
   if (
-    !isWorkspaceMutationMethod(props.method) ||
+    !(isWorkspaceMutationMethod(props.method) || mutatingDelete) ||
     (props.method === "POST" &&
       props.path &&
       READ_ONLY_POST_PATHS.has(props.path))

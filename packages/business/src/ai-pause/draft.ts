@@ -5,6 +5,10 @@ import type {
 import { aiDraftRepository } from "@inboxos.io/database/repositories"
 import type { AiDraftModel } from "@inboxos.io/database/types"
 import { BaseService } from "../base.service"
+import {
+  allowsConversationMemberScope,
+  type ConversationMemberScope,
+} from "../conversation/member-scope-policy"
 import { conversationService } from "../conversation/service"
 import { notFoundException, validationException } from "../errors"
 
@@ -20,6 +24,8 @@ export type MarkAiDraftInput = {
   /** Why a `skipped` draft never went out (required for `skipped`). */
   skipReason?: AiDraftSkipReason | null
   resolvedAt?: Date
+  /** A signed-in member's conversation scope; omitted means workspace-level (token). */
+  accessScope?: ConversationMemberScope
 }
 
 const DEFAULT_PENDING_LIMIT = 20
@@ -89,6 +95,27 @@ class AiDraftService extends BaseService {
         "sentMessageId",
         `A ${status} AI draft needs the message it became`,
       )
+    }
+
+    if (input.accessScope && input.accessScope.chatScope !== "all") {
+      const pending = await aiDraftRepository.findPendingById({
+        workspaceId: input.workspaceId,
+        draftId: input.draftId,
+      })
+      const [conversation] = pending
+        ? await conversationService.findManyByIds({
+            workspaceId: input.workspaceId,
+            ids: [pending.conversationId],
+          })
+        : []
+      if (
+        !(
+          conversation &&
+          allowsConversationMemberScope(input.accessScope, conversation)
+        )
+      ) {
+        throw notFoundException("AI draft not found")
+      }
     }
 
     const row = await aiDraftRepository.markStatus({

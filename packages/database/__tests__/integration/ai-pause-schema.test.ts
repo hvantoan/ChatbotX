@@ -245,6 +245,37 @@ describe.skipIf(!databaseUrl)("AI pause schema against Postgres", () => {
     expect(workspaceRows?.id).toBe(workspace.id)
   })
 
+  test("disjoint partial channel writes both survive the upsert conflict", async () => {
+    const [inbox] = await db
+      .insert(schema.inboxModel)
+      .values({
+        workspaceId,
+        name: "ai-pause-partial-inbox",
+        channel: "messenger",
+        sourceId: `ai-pause-partial-inbox-${workspaceId}`,
+      })
+      .returning({ id: schema.inboxModel.id })
+
+    await aiPauseSettingsRepository.upsertChannel(
+      { workspaceId, inboxId: inbox.id, defaultMode: "paused" },
+      db,
+    )
+    await aiPauseSettingsRepository.upsertChannel(
+      { workspaceId, inboxId: inbox.id, staffReplyAutoPauseMinutes: 30 },
+      db,
+    )
+
+    const row = await aiPauseSettingsRepository.findChannel(
+      { workspaceId, inboxId: inbox.id },
+      db,
+    )
+    expect(row).toMatchObject({
+      defaultMode: "paused",
+      staffReplyAutoPauseMinutes: 30,
+      workingHoursId: null,
+    })
+  })
+
   test("the kill switch lives on the workspace row and creates it when missing", async () => {
     const enabledAt = new Date("2026-12-08T09:00:00.000Z")
 

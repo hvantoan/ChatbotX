@@ -103,6 +103,8 @@ const conversationRow = (input: {
     | "running_override"
     | null
   aiPausedUntil?: Date | null
+  assignedUserId?: string | null
+  assignedInboxTeamId?: string | null
   contactInboxes?: { id: string; inboxId: string; lastMessageAt: Date | null }[]
 }) => ({
   id: input.id,
@@ -110,6 +112,8 @@ const conversationRow = (input: {
   aiPausedUntil: input.aiPausedUntil ?? null,
   aiPausedAt: null,
   aiPausedByUserId: null,
+  assignedUserId: input.assignedUserId ?? null,
+  assignedInboxTeamId: input.assignedInboxTeamId ?? null,
   contactInboxes: input.contactInboxes ?? [
     {
       id: `ci-${input.id}`,
@@ -201,6 +205,34 @@ describe("resolveMany — bulk read", () => {
 
     expect(states).toHaveLength(2)
     expect(states[1]).toEqual({
+      paused: false,
+      reason: null,
+      resumeAt: null,
+      source: null,
+    })
+  })
+
+  test("an assigned-only member gets the neutral state for another member's conversation", async () => {
+    mocks.findConversationsByIds.mockResolvedValue([
+      conversationRow({
+        id: "conv-assigned",
+        aiPauseMode: "indefinite",
+        assignedUserId: "user-other",
+      }),
+    ])
+
+    const [state] = await aiPauseService.resolveMany({
+      workspaceId: WORKSPACE_ID,
+      conversationIds: ["conv-assigned"],
+      at: NOW,
+      accessScope: {
+        chatScope: "assigned",
+        teamIds: [],
+        userId: "user-me",
+      },
+    })
+
+    expect(state).toEqual({
       paused: false,
       reason: null,
       resumeAt: null,
@@ -517,6 +549,36 @@ describe("saveWorkspaceSettings", () => {
 
     expect(mocks.setKillSwitch).not.toHaveBeenCalled()
   })
+
+  test("saving unchanged settings is not audited as an update", async () => {
+    mocks.findWorkspaceSettings.mockResolvedValue(settingsRow(input))
+    mocks.upsertWorkspace.mockResolvedValue(settingsRow(input))
+
+    await aiPauseService.saveWorkspaceSettings(input)
+
+    expect(mocks.upsertWorkspace).toHaveBeenCalledTimes(1)
+    expect(mocks.dispatchAuditRecord).not.toHaveBeenCalled()
+  })
+
+  test("a row holding only kill switch state is not reported as configured", async () => {
+    mocks.findWorkspaceSettings.mockResolvedValue(
+      settingsRow({ killSwitchEnabled: true }),
+    )
+
+    const result = await aiPauseService.getWorkspaceSettings(WORKSPACE_ID)
+
+    expect(result.isConfigured).toBe(false)
+  })
+
+  test("one non-null setting is enough to report the workspace configured", async () => {
+    mocks.findWorkspaceSettings.mockResolvedValue(
+      settingsRow({ defaultMode: "paused" }),
+    )
+
+    const result = await aiPauseService.getWorkspaceSettings(WORKSPACE_ID)
+
+    expect(result.isConfigured).toBe(true)
+  })
 })
 
 describe("channel settings", () => {
@@ -583,16 +645,45 @@ describe("channel settings", () => {
     expect(mocks.upsertChannel).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       inboxId: INBOX_ID,
-      staffReplyAutoPauseEnabled: null,
-      staffReplyAutoPauseMinutes: 15,
       workingHoursId: null,
-      scheduleDirection: null,
-      defaultMode: "paused",
     })
     const [{ detail }] = mocks.dispatchAuditRecord.mock.calls[0] as [
       { detail: string },
     ]
     expect(detail).toContain('workingHoursId: "wh-1" -> null')
+  })
+
+  test("writing the value a field already has is not audited as a change", async () => {
+    mocks.findInbox.mockResolvedValue({ id: INBOX_ID })
+    mocks.findChannelSettings.mockResolvedValue(
+      settingsRow({
+        id: "aps-inbox-1",
+        inboxId: INBOX_ID,
+        defaultMode: "paused",
+      }),
+    )
+
+    mocks.upsertChannel.mockResolvedValue(
+      settingsRow({
+        id: "aps-inbox-1",
+        inboxId: INBOX_ID,
+        defaultMode: "paused",
+      }),
+    )
+
+    await aiPauseService.saveChannelSettings({
+      workspaceId: WORKSPACE_ID,
+      inboxId: INBOX_ID,
+      defaultMode: "paused",
+    })
+
+    expect(mocks.upsertChannel).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      inboxId: INBOX_ID,
+      defaultMode: "paused",
+    })
+    expect(mocks.invalidateCacheByTags).toHaveBeenCalledTimes(1)
+    expect(mocks.dispatchAuditRecord).not.toHaveBeenCalled()
   })
 
   test("clearing every override audits the reset and invalidates", async () => {

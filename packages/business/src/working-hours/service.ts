@@ -16,6 +16,7 @@ import {
 } from "@inboxos.io/database/repositories"
 import type { WorkingHoursDateOverrideModel } from "@inboxos.io/database/types"
 import { withCache } from "@inboxos.io/redis"
+import { aiPauseSettingsCacheTag } from "../ai-pause/cache-tag"
 import { BaseService } from "../base.service"
 import { notFoundException, validationException } from "../errors"
 import { workingHoursCacheTag } from "./cache-tag"
@@ -407,7 +408,13 @@ class WorkingHoursService extends BaseService {
     if (!deleted) {
       throw notFoundException("Working hours not found")
     }
-    await this.invalidate({ workspaceId })
+    // Deleting a schedule also nulls AI pause settings rows through the FK,
+    // so both caches must drop together: the settings cache otherwise keeps
+    // the stale workingHoursId and cannot fall back to the workspace schedule.
+    await this.invalidateCacheTags([
+      workingHoursCacheTag(workspaceId),
+      aiPauseSettingsCacheTag(workspaceId),
+    ])
     await this.audit(
       "delete",
       `deleted working hours "${current.name}" (#${workingHoursId})`,

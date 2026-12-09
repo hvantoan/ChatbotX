@@ -306,6 +306,7 @@ describe("workingHoursService writes", () => {
     expect(mocks.remove).toHaveBeenCalledWith({ workspaceId: WS, id: WH })
     expect(mocks.invalidateCacheByTags).toHaveBeenCalledWith([
       "working-hours:ws-1",
+      "ai-pause-settings:ws-1",
     ])
     expect(mocks.dispatchAuditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: "delete" }),

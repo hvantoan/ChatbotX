@@ -366,6 +366,56 @@ describe("permission matrix — inbox surfaces", () => {
     expect(aiPauseService.setConversationPause).not.toHaveBeenCalled()
   })
 
+  test("the bulk lookup passes the signed-in member's assignment scope to the service", async () => {
+    const accessScope = {
+      chatScope: "assigned",
+      teamIds: ["team-1"],
+      userId: "7",
+    }
+    conversationMemberScope.resolve.mockResolvedValue(accessScope)
+
+    await call(
+      aiPauseAuthenticatedAPI.listConversationStates,
+      { workspaceId: WORKSPACE_ID, conversationIds: ["5", "6"] },
+      contextFor({ permissions: { contacts: true } }),
+    )
+
+    expect(conversationMemberScope.resolve).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      userId: "7",
+      permissions: { contacts: true },
+    })
+    expect(aiPauseService.resolveMany).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      conversationIds: ["5", "6"],
+      accessScope,
+    })
+  })
+
+  test("resolving a draft passes the signed-in member's assignment scope to the service", async () => {
+    const accessScope = { chatScope: "assigned", teamIds: [], userId: "7" }
+    conversationMemberScope.resolve.mockResolvedValue(accessScope)
+
+    await call(
+      aiPauseAuthenticatedAPI.markDraft,
+      {
+        workspaceId: WORKSPACE_ID,
+        draftId: "11",
+        status: "used",
+        sentMessageId: "12",
+      },
+      contextFor({ permissions: { contacts: true } }),
+    )
+
+    expect(aiDraftService.mark).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: WORKSPACE_ID,
+        draftId: "11",
+        accessScope,
+      }),
+    )
+  })
+
   test("another workspace's conversation is not found, not forbidden", async () => {
     conversationService.findByOrFail.mockRejectedValue(
       Object.assign(new Error("Conversation not found"), { code: "notFound" }),

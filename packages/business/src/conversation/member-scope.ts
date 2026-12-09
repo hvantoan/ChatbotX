@@ -1,20 +1,13 @@
 import type { WorkspaceMemberPermissions } from "@inboxos.io/database/partials"
-import type { ConversationModel } from "@inboxos.io/database/types"
 import { inboxTeamService } from "../enterprise/inbox-team/service"
-import { notFoundException } from "../errors"
 import { hasContactsAccess } from "../workspace-member/permissions"
+import {
+  allowsConversationMemberScope,
+  type ConversationMemberScope,
+  conversationMemberScopeWhere,
+} from "./member-scope-policy"
 
-export type ConversationMemberScope = {
-  chatScope: "all" | "assigned" | "none"
-  /** Inbox teams the member belongs to; only populated for `assigned`. */
-  teamIds: string[]
-  userId: string
-}
-
-type ConversationAssignment = Pick<
-  ConversationModel,
-  "assignedUserId" | "assignedInboxTeamId"
->
+export type { ConversationMemberScope } from "./member-scope-policy"
 
 const resolve = async (input: {
   workspaceId: string
@@ -35,40 +28,8 @@ const resolve = async (input: {
   return { chatScope: "assigned", teamIds, userId }
 }
 
-const allows = (
-  scope: ConversationMemberScope | undefined,
-  conversation: ConversationAssignment,
-): boolean => {
-  if (!scope || scope.chatScope === "all") {
-    return true
-  }
-  if (scope.chatScope === "none") {
-    return false
-  }
-  return (
-    conversation.assignedUserId === scope.userId ||
-    (conversation.assignedInboxTeamId !== null &&
-      scope.teamIds.includes(conversation.assignedInboxTeamId))
-  )
+export const conversationMemberScope = {
+  allows: allowsConversationMemberScope,
+  resolve,
+  where: conversationMemberScopeWhere,
 }
-
-const where = (
-  scope: ConversationMemberScope | undefined,
-): Record<string, unknown> | undefined => {
-  if (!scope || scope.chatScope === "all") {
-    return
-  }
-  if (scope.chatScope === "none") {
-    throw notFoundException("Conversation not found")
-  }
-  return {
-    OR: [
-      { assignedUserId: scope.userId },
-      ...(scope.teamIds.length > 0
-        ? [{ assignedInboxTeamId: { in: scope.teamIds } }]
-        : []),
-    ],
-  }
-}
-
-export const conversationMemberScope = { allows, resolve, where }

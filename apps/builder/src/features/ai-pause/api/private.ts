@@ -1,6 +1,7 @@
 import {
   aiDraftService,
   aiPauseService,
+  conversationMemberScope,
   resolvePauseUntil,
 } from "@inboxos.io/business"
 import { validationException } from "@inboxos.io/business/errors"
@@ -9,6 +10,10 @@ import { zodBigintAsString } from "@inboxos.io/utils"
 import z from "zod"
 import { workspaceAuthorizedMidddleware } from "@/middlewares/auth"
 import { authorizedAPI } from "@/orpc"
+import {
+  AI_PAUSE_CONVERSATION_PRIVATE_PATH,
+  AI_PAUSE_STATES_PRIVATE_POST_PATH,
+} from "../lib/api-paths"
 import {
   assertConversationReplyAccess,
   assertInboxReplyAccess,
@@ -52,7 +57,7 @@ export const aiPauseAuthenticatedAPI = {
   getConversationState: authorizedAPI
     .route({
       method: "GET",
-      path: "/workspaces/{workspaceId}/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_PRIVATE_PATH,
       summary: "Get a conversation's AI pause state",
       tags: ["AI Pause"],
     })
@@ -70,7 +75,7 @@ export const aiPauseAuthenticatedAPI = {
   setConversationPause: authorizedAPI
     .route({
       method: "PUT",
-      path: "/workspaces/{workspaceId}/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_PRIVATE_PATH,
       summary: "Pause the AI on a conversation",
       tags: ["AI Pause"],
     })
@@ -129,7 +134,7 @@ export const aiPauseAuthenticatedAPI = {
   resumeConversation: authorizedAPI
     .route({
       method: "DELETE",
-      path: "/workspaces/{workspaceId}/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_PRIVATE_PATH,
       summary: "Resume the AI on a conversation",
       tags: ["AI Pause"],
     })
@@ -148,7 +153,7 @@ export const aiPauseAuthenticatedAPI = {
   listConversationStates: authorizedAPI
     .route({
       method: "POST",
-      path: "/workspaces/{workspaceId}/conversations/ai-pause/states",
+      path: AI_PAUSE_STATES_PRIVATE_POST_PATH,
       summary: "Resolve a page of conversations' AI pause states",
       tags: ["AI Pause"],
     })
@@ -157,9 +162,15 @@ export const aiPauseAuthenticatedAPI = {
     .output(z.object({ data: z.array(aiPauseStateSchema) }))
     .handler(async ({ input, context }) => {
       assertInboxReplyAccess(context)
+      const accessScope = await conversationMemberScope.resolve({
+        workspaceId: input.workspaceId,
+        userId: context.workspaceMember.userId,
+        permissions: context.workspaceMember.permissions,
+      })
       const states = await aiPauseService.resolveMany({
         workspaceId: input.workspaceId,
         conversationIds: input.conversationIds,
+        accessScope,
       })
       return { data: states }
     }),
@@ -382,6 +393,11 @@ export const aiPauseAuthenticatedAPI = {
     .output(aiDraftSchema)
     .handler(async ({ input, context }) => {
       assertInboxReplyAccess(context)
+      const accessScope = await conversationMemberScope.resolve({
+        workspaceId: input.workspaceId,
+        userId: context.workspaceMember.userId,
+        permissions: context.workspaceMember.permissions,
+      })
       return toAiDraftResource(
         await aiDraftService.mark({
           workspaceId: input.workspaceId,
@@ -389,6 +405,7 @@ export const aiPauseAuthenticatedAPI = {
           status: input.status,
           sentMessageId: input.sentMessageId ?? null,
           skipReason: input.skipReason ?? null,
+          accessScope,
         }),
       )
     }),

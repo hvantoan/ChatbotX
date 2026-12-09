@@ -2,7 +2,6 @@ import type { AiPauseScheduleDirection } from "@inboxos.io/database/partials"
 import { validationException } from "../errors"
 import {
   addWorkingLocalDays,
-  isWithinWorkingHours,
   type WorkingDateOverrides,
   type WorkingInterval,
   type WorkingLocalDate,
@@ -36,22 +35,55 @@ export type AiPauseScheduleInput = {
   direction: AiPauseScheduleDirection
 }
 
-const instantOf = (
-  date: WorkingLocalDate,
-  minute: number,
-  timezone: string,
-): Date =>
-  new Date(
-    minute >= MINUTES_PER_DAY
-      ? workingWallMinuteToInstant(addWorkingLocalDays(date, 1), 0, timezone)
-      : workingWallMinuteToInstant(date, minute, timezone),
-  )
+type RealTimeOpenRange = { startMs: number; endMs: number }
+
+/**
+ * One local date's wall-clock ranges as real-time intervals. The conversion is
+ * the working-hours DST policy (an ambiguous endpoint is its first occurrence,
+ * a nonexistent one the transition instant); a range entirely inside a spring
+ * gap collapses to zero length and never opens.
+ */
+const realTimeOpenRangesOnDate = (props: {
+  date: WorkingLocalDate
+  intervals: readonly WorkingInterval[]
+  timezone: string
+  dateOverrides?: WorkingDateOverrides
+}): RealTimeOpenRange[] => {
+  const { date, intervals, timezone, dateOverrides } = props
+  const nextDate = addWorkingLocalDays(date, 1)
+  return workingOpenRangesOnDate({ date, intervals, dateOverrides })
+    .map((range) => ({
+      startMs: workingWallMinuteToInstant(date, range.startMinute, timezone),
+      endMs:
+        range.endMinute >= MINUTES_PER_DAY
+          ? workingWallMinuteToInstant(nextDate, 0, timezone)
+          : workingWallMinuteToInstant(date, range.endMinute, timezone),
+    }))
+    .filter((range) => range.endMs > range.startMs)
+    .sort((a, b) => a.startMs - b.startMs)
+}
+
+const contains = (range: RealTimeOpenRange, instantMs: number): boolean =>
+  range.startMs <= instantMs && instantMs < range.endMs
+
+/** Whether the real-time open intervals cover `at`. */
+const isOpenAt = (input: AiPauseScheduleInput): boolean => {
+  const atMs = input.at.getTime()
+  return realTimeOpenRangesOnDate({
+    date: workingLocalDateAt(input.at, input.timezone),
+    intervals: input.intervals,
+    timezone: input.timezone,
+    dateOverrides: input.dateOverrides,
+  }).some((range) => contains(range, atMs))
+}
 
 /**
  * The first instant strictly after `at` at which the schedule is open
- * (`want === "open"`) or closed (`want === "closed"`), walking local dates so
- * the answer respects date overrides and DST. Boundaries are minute-aligned
- * because the intervals are; `null` when the scan window holds no such instant.
+ * (`want === "open"`) or the end of the contiguous open span `at` sits in
+ * (`want === "closed"`), walking local dates so the answer respects date
+ * overrides and DST. Touching ranges merge: 09:00–12:00 plus 12:00–17:00 is
+ * one open span, including across local midnight. `null` when the scan window
+ * holds no such instant (or the open span continues past it).
  *
  * Pure. Exported for the tests; the resolver is the only caller.
  */
@@ -76,25 +108,45 @@ export function findScheduleBoundary(props: {
   }
   const atMs = at.getTime()
   let date = workingLocalDateAt(at, timezone)
+  let activeEndMs: number | null = null
   for (let walked = 0; walked <= maxDays; walked++) {
     const nextDate = addWorkingLocalDays(date, 1)
-    for (const range of workingOpenRangesOnDate({
+    const dayEndMs = workingWallMinuteToInstant(nextDate, 0, timezone)
+    for (const range of realTimeOpenRangesOnDate({
       date,
       intervals,
+      timezone,
       dateOverrides,
     })) {
-      const startMs = instantOf(date, range.startMinute, timezone).getTime()
-      const endMs = instantOf(date, range.endMinute, timezone).getTime()
       if (want === "open") {
-        if (startMs > atMs) {
-          return new Date(startMs)
+        if (range.startMs > atMs) {
+          return new Date(range.startMs)
         }
         continue
       }
-      // `closed`: the end of the open window `at` currently sits in.
-      if (startMs <= atMs && atMs < endMs) {
-        return new Date(endMs)
+
+      if (activeEndMs !== null) {
+        // Overlapping or touching ranges are one continuous open span.
+        if (range.startMs <= activeEndMs) {
+          activeEndMs = Math.max(activeEndMs, range.endMs)
+          continue
+        }
+        return new Date(activeEndMs)
       }
+
+      if (contains(range, atMs)) {
+        activeEndMs = range.endMs
+        continue
+      }
+      if (range.startMs > atMs) {
+        return null
+      }
+    }
+
+    // Nothing later this local date can touch an end before midnight. An end
+    // exactly at midnight can still continue into the next date's first range.
+    if (activeEndMs !== null && activeEndMs < dayEndMs) {
+      return new Date(activeEndMs)
     }
     date = nextDate
   }
@@ -114,12 +166,7 @@ export function evaluateAiPauseSchedule(
   input: AiPauseScheduleInput,
 ): AiPauseScheduleDecision {
   const { at, intervals, timezone, dateOverrides, direction } = input
-  const openNow = isWithinWorkingHours({
-    at,
-    intervals,
-    timezone,
-    dateOverrides,
-  })
+  const openNow = isOpenAt(input)
   const pausing = direction === "pause_during_hours" ? openNow : !openNow
   if (!pausing) {
     return { pausing: false, resumeAt: null }

@@ -9,6 +9,7 @@ const SKIPPED_NEVER_SENT = /never sent/
 
 const mocks = vi.hoisted(() => ({
   listPending: vi.fn(),
+  findPendingById: vi.fn(),
   markStatus: vi.fn(),
   findConversationsByIds: vi.fn(),
 }))
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@inboxos.io/database/repositories", () => ({
   aiDraftRepository: {
     listPending: mocks.listPending,
+    findPendingById: mocks.findPendingById,
     markStatus: mocks.markStatus,
   },
 }))
@@ -215,6 +217,52 @@ describe("mark — status transitions", () => {
         skipReason: "dismissed",
       }),
     ).rejects.toThrowError(DRAFT_NOT_FOUND)
+  })
+
+  test("an assigned-only member can resolve their own conversation's draft", async () => {
+    mocks.findPendingById.mockResolvedValue(draftRow())
+    mocks.findConversationsByIds.mockResolvedValue([
+      {
+        id: CONVERSATION_ID,
+        assignedUserId: "user-me",
+        assignedInboxTeamId: null,
+      },
+    ])
+    mocks.markStatus.mockResolvedValue(
+      draftRow({ status: "used", sentMessageId: "msg-2" }),
+    )
+
+    await aiDraftService.mark({
+      workspaceId: WORKSPACE_ID,
+      draftId: "draft-1",
+      status: "used",
+      sentMessageId: "msg-2",
+      accessScope: { chatScope: "assigned", teamIds: [], userId: "user-me" },
+    })
+
+    expect(mocks.markStatus).toHaveBeenCalledTimes(1)
+  })
+
+  test("an assigned-only member cannot read or resolve another member's draft", async () => {
+    mocks.findPendingById.mockResolvedValue(draftRow())
+    mocks.findConversationsByIds.mockResolvedValue([
+      {
+        id: CONVERSATION_ID,
+        assignedUserId: "user-other",
+        assignedInboxTeamId: null,
+      },
+    ])
+
+    await expect(
+      aiDraftService.mark({
+        workspaceId: WORKSPACE_ID,
+        draftId: "draft-1",
+        status: "used",
+        sentMessageId: "msg-2",
+        accessScope: { chatScope: "assigned", teamIds: [], userId: "user-me" },
+      }),
+    ).rejects.toThrowError(DRAFT_NOT_FOUND)
+    expect(mocks.markStatus).not.toHaveBeenCalled()
   })
 
   test("a draft of another workspace is the same 404, never a permission error", async () => {

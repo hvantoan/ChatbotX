@@ -18,6 +18,10 @@ import type {
 import { withCache } from "@inboxos.io/redis"
 import { BaseService } from "../base.service"
 import { pickMostRecentContactInbox } from "../contact-inbox/service"
+import {
+  allowsConversationMemberScope,
+  type ConversationMemberScope,
+} from "../conversation/member-scope-policy"
 import { conversationService } from "../conversation/service"
 import { notFoundException, validationException } from "../errors"
 import { inboxService } from "../inbox/service"
@@ -133,7 +137,13 @@ export type SetAiPauseConversationInput = {
  */
 type AiPauseConversationRow = Pick<
   ConversationModel,
-  "id" | "aiPauseMode" | "aiPausedUntil" | "aiPausedAt" | "aiPausedByUserId"
+  | "id"
+  | "aiPauseMode"
+  | "aiPausedUntil"
+  | "aiPausedAt"
+  | "aiPausedByUserId"
+  | "assignedUserId"
+  | "assignedInboxTeamId"
 > & { contactInboxes: ContactInboxModel[] }
 
 /** One schedule configuration an inbox's effective settings point at. */
@@ -240,13 +250,16 @@ class AiPauseService extends BaseService {
    * The pause state of a page of conversations: at most one workspace-settings
    * read, one channel-settings read, one conversation-state read and one
    * working-hours read, however many ids are asked for. Order matches the
-   * input; an id that is not a conversation of the workspace yields an
-   * unpaused state with `source: null` rather than shifting the array.
+   * input; an id that is not a conversation of the workspace (or is outside
+   * the member scope passed by the session API) yields an unpaused state with
+   * `source: null` rather than shifting the array.
    */
   async resolveMany(input: {
     workspaceId: string
     conversationIds: string[]
     at?: Date
+    /** A signed-in member's conversation scope; omitted means workspace-level (token). */
+    accessScope?: ConversationMemberScope
   }): Promise<AiPauseState[]> {
     const { states } = await this.resolveWithRows(input)
     return states
@@ -261,6 +274,7 @@ class AiPauseService extends BaseService {
     workspaceId: string
     conversationIds: string[]
     at?: Date
+    accessScope?: ConversationMemberScope
   }): Promise<{
     states: AiPauseState[]
     conversations: Map<string, AiPauseConversationRow>
@@ -377,7 +391,11 @@ class AiPauseService extends BaseService {
 
     const stateFor = (conversationId: string): AiPauseState => {
       const conversation = conversationById.get(conversationId)
-      if (!conversation) {
+      if (
+        !conversation ||
+        (input.accessScope &&
+          !allowsConversationMemberScope(input.accessScope, conversation))
+      ) {
         return { paused: false, reason: null, resumeAt: null, source: null }
       }
       const inboxId = inboxIdFor(conversationId)
@@ -614,9 +632,13 @@ class AiPauseService extends BaseService {
     isConfigured: boolean
   }> {
     const { settings } = await this.loadWorkspaceSettings(workspaceId)
+    const values = settings ? settingsValues(settings) : null
     return {
-      settings: await this.findEffectiveSettings({ workspaceId }),
-      isConfigured: settings !== null,
+      settings: resolveEffectiveSettings({ workspace: values, channel: null })
+        .settings,
+      isConfigured:
+        values !== null &&
+        Object.values(values).some((value) => value !== null),
     }
   }
 
@@ -701,10 +723,13 @@ class AiPauseService extends BaseService {
       defaultMode: input.defaultMode,
     })
     await this.invalidateAfterWrite(workspaceId)
-    await this.audit(
-      "update",
-      `updated AI pause workspace settings (#${saved.id})${describeDiff(beforeValues, settingsValues(saved))}`,
-    )
+    const diff = describeDiff(beforeValues, settingsValues(saved))
+    if (diff) {
+      await this.audit(
+        "update",
+        `updated AI pause workspace settings (#${saved.id})${diff}`,
+      )
+    }
     // The row that was just written IS the answer: re-reading through the
     // (just invalidated) cache would add a round trip and could observe a
     // concurrent write instead of what this call stored.
@@ -740,49 +765,62 @@ class AiPauseService extends BaseService {
         }
       : nulls()
 
-    const next: AiPauseChannelOverrides = {
-      staffReplyAutoPauseEnabled:
-        input.staffReplyAutoPauseEnabled === undefined
-          ? beforeOverrides.staffReplyAutoPauseEnabled
-          : input.staffReplyAutoPauseEnabled,
-      staffReplyAutoPauseMinutes:
-        input.staffReplyAutoPauseMinutes === undefined
-          ? beforeOverrides.staffReplyAutoPauseMinutes
-          : input.staffReplyAutoPauseMinutes,
-      workingHoursId:
-        input.workingHoursId === undefined
-          ? beforeOverrides.workingHoursId
-          : input.workingHoursId,
-      scheduleDirection:
-        input.scheduleDirection === undefined
-          ? beforeOverrides.scheduleDirection
-          : input.scheduleDirection,
-      defaultMode:
-        input.defaultMode === undefined
-          ? beforeOverrides.defaultMode
-          : input.defaultMode,
+    // Every supplied field is written, even when it equals the value this
+    // fresh read saw: otherwise a caller's write could vanish behind a
+    // concurrent same-field update. Disjoint fields stay untouched, which is
+    // the partial-write race the repository must avoid.
+    const changes = {
+      ...(input.staffReplyAutoPauseEnabled !== undefined && {
+        staffReplyAutoPauseEnabled: input.staffReplyAutoPauseEnabled,
+      }),
+      ...(input.staffReplyAutoPauseMinutes !== undefined && {
+        staffReplyAutoPauseMinutes: input.staffReplyAutoPauseMinutes,
+      }),
+      ...(input.workingHoursId !== undefined && {
+        workingHoursId: input.workingHoursId,
+      }),
+      ...(input.scheduleDirection !== undefined && {
+        scheduleDirection: input.scheduleDirection,
+      }),
+      ...(input.defaultMode !== undefined && {
+        defaultMode: input.defaultMode,
+      }),
     }
-    if (next.staffReplyAutoPauseMinutes !== null) {
-      assertMinutes(next.staffReplyAutoPauseMinutes)
+    if (Object.keys(changes).length === 0) {
+      return this.getChannelSettings({ workspaceId, inboxId })
     }
-    if (next.workingHoursId) {
+    if (
+      changes.staffReplyAutoPauseMinutes !== undefined &&
+      changes.staffReplyAutoPauseMinutes !== null
+    ) {
+      assertMinutes(changes.staffReplyAutoPauseMinutes)
+    }
+    if (changes.workingHoursId) {
       await this.assertUsableSchedule({
         workspaceId,
-        workingHoursId: next.workingHoursId,
+        workingHoursId: changes.workingHoursId,
       })
     }
 
     const saved = await aiPauseSettingsRepository.upsertChannel({
       workspaceId,
       inboxId,
-      ...next,
+      ...changes,
     })
     await this.invalidateAfterWrite(workspaceId)
-    await this.audit(
-      "update",
-      `updated AI pause channel settings (#${saved.id})${describeDiff(beforeOverrides, next)}`,
-    )
-    return this.getChannelSettings({ workspaceId, inboxId })
+    const diff = describeDiff(beforeOverrides, settingsValues(saved))
+    if (diff) {
+      await this.audit(
+        "update",
+        `updated AI pause channel settings (#${saved.id})${diff}`,
+      )
+    }
+    const workspace = await this.loadWorkspaceSettings(workspaceId)
+    const { settings, channelOverrides } = resolveEffectiveSettings({
+      workspace: workspace.settings ? settingsValues(workspace.settings) : null,
+      channel: settingsValues(saved),
+    })
+    return { settings, source: "channel", overrides: channelOverrides }
   }
 
   /**
@@ -805,21 +843,24 @@ class AiPauseService extends BaseService {
     })
     if (cleared) {
       await this.invalidateAfterWrite(workspaceId)
-      await this.audit(
-        "update",
-        `cleared AI pause channel settings (#${cleared.id})${describeDiff(
-          before
-            ? {
-                staffReplyAutoPauseEnabled: before.staffReplyAutoPauseEnabled,
-                staffReplyAutoPauseMinutes: before.staffReplyAutoPauseMinutes,
-                workingHoursId: before.workingHoursId,
-                scheduleDirection: before.scheduleDirection,
-                defaultMode: before.defaultMode,
-              }
-            : nulls(),
-          nulls(),
-        )}`,
+      const diff = describeDiff(
+        before
+          ? {
+              staffReplyAutoPauseEnabled: before.staffReplyAutoPauseEnabled,
+              staffReplyAutoPauseMinutes: before.staffReplyAutoPauseMinutes,
+              workingHoursId: before.workingHoursId,
+              scheduleDirection: before.scheduleDirection,
+              defaultMode: before.defaultMode,
+            }
+          : nulls(),
+        nulls(),
       )
+      if (diff) {
+        await this.audit(
+          "update",
+          `cleared AI pause channel settings (#${cleared.id})${diff}`,
+        )
+      }
     }
     return this.getChannelSettings({ workspaceId, inboxId })
   }

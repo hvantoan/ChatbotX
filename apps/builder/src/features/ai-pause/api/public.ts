@@ -10,6 +10,10 @@ import {
   possibleErrorsOnMutatingResource,
 } from "@/lib/orpc/orpc-error-helper"
 import { workspaceTokenAuthAPIForScope } from "@/orpc"
+import {
+  AI_PAUSE_CONVERSATION_TOKEN_PATH,
+  AI_PAUSE_STATES_TOKEN_PATH,
+} from "../lib/api-paths"
 import { toAiDraftResource } from "../lib/to-resource"
 import {
   aiDraftSchema,
@@ -52,7 +56,7 @@ export const aiPausePublicRouter = {
   getConversationState: workspaceTokenAuthAPI
     .route({
       method: "GET",
-      path: "/v1/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_TOKEN_PATH,
       summary: "Get conversation AI pause state",
       description: `Returns whether the AI may reply to this conversation right now, which source decided it, and when the pause lifts on its own. ${AI_PAUSE_SEMANTICS}`,
       tags: ["AI Pause"],
@@ -70,7 +74,7 @@ export const aiPausePublicRouter = {
   setConversationPause: workspaceTokenAuthAPI
     .route({
       method: "PUT",
-      path: "/v1/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_TOKEN_PATH,
       summary: "Set conversation AI pause",
       description: `Pauses the AI on one conversation, indefinitely or until an instant you give as \`durationMinutes\`, \`pausedUntil\` or \`untilEndOfDay\` (23:59:59 in the workspace timezone). It leaves \`botEnabled\`/\`botResumeAt\` alone and does not hand the conversation to a human. ${AI_PAUSE_SEMANTICS}`,
       tags: ["AI Pause"],
@@ -102,7 +106,7 @@ export const aiPausePublicRouter = {
   resumeConversation: workspaceTokenAuthAPI
     .route({
       method: "DELETE",
-      path: "/v1/conversations/{conversationId}/ai-pause",
+      path: AI_PAUSE_CONVERSATION_TOKEN_PATH,
       summary: "Resume AI on conversation",
       description: `Clears the conversation's pause and marks it as explicitly resumed, so the AI answers again even when the channel or workspace default is \`paused\`. It still cannot answer while the workspace kill switch is on or a pause schedule is in force — those only ever pause. Pending drafts of the conversation are skipped with \`ai_resumed\`.`,
       tags: ["AI Pause"],
@@ -121,7 +125,7 @@ export const aiPausePublicRouter = {
   listConversationStates: workspaceTokenAuthAPI
     .route({
       method: "POST",
-      path: "/v1/conversations/ai-pause/states",
+      path: AI_PAUSE_STATES_TOKEN_PATH,
       summary: "List conversation AI pause states",
       description: `Resolves up to 100 conversations in one call, for an inbox page. The answer keeps the requested id order; an id that is not a conversation of this workspace comes back unpaused with \`source: null\`. ${AI_PAUSE_SEMANTICS}`,
       tags: ["AI Pause"],

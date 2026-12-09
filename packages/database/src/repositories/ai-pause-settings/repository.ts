@@ -21,9 +21,10 @@ export type UpsertAiPauseSettingsInput = {
   workspaceId: string
 } & AiPauseSettingValues
 
-export type UpsertChannelAiPauseSettingsInput = UpsertAiPauseSettingsInput & {
+export type UpsertChannelAiPauseSettingsInput = {
+  workspaceId: string
   inboxId: string
-}
+} & Partial<AiPauseSettingValues>
 
 export type SetAiKillSwitchInput = {
   workspaceId: string
@@ -123,18 +124,48 @@ export const aiPauseSettingsRepository = {
   },
 
   /**
-   * Create-or-replace one channel's overrides. The caller sends `null` for a
-   * field that must inherit again (see `clearChannelOverrides` for the bulk
-   * form); nothing here falls back to a workspace value on its own.
+   * Creates or partially updates one channel's overrides. On insert every
+   * omitted field is stored as `NULL` (inherit); on conflict only the fields
+   * the caller supplied are written, so one partial save cannot overwrite
+   * another field a concurrent request just changed. An explicit `null` is a
+   * supplied value and clears that field back to inherited.
    */
   async upsertChannel(
     input: UpsertChannelAiPauseSettingsInput,
     tx: DatabaseClient = db,
   ): Promise<AiPauseSettingsModel> {
-    const { workspaceId, inboxId, ...settings } = input
+    const { workspaceId, inboxId } = input
+    const settings = {
+      ...(input.staffReplyAutoPauseEnabled !== undefined && {
+        staffReplyAutoPauseEnabled: input.staffReplyAutoPauseEnabled,
+      }),
+      ...(input.staffReplyAutoPauseMinutes !== undefined && {
+        staffReplyAutoPauseMinutes: input.staffReplyAutoPauseMinutes,
+      }),
+      ...(input.workingHoursId !== undefined && {
+        workingHoursId: input.workingHoursId,
+      }),
+      ...(input.scheduleDirection !== undefined && {
+        scheduleDirection: input.scheduleDirection,
+      }),
+      ...(input.defaultMode !== undefined && {
+        defaultMode: input.defaultMode,
+      }),
+    }
+    if (Object.keys(settings).length === 0) {
+      throw new Error("A channel AI pause upsert needs at least one setting")
+    }
     const [row] = await tx
       .insert(aiPauseSettingsModel)
-      .values({ workspaceId, inboxId, ...settings })
+      .values({
+        workspaceId,
+        inboxId,
+        staffReplyAutoPauseEnabled: input.staffReplyAutoPauseEnabled ?? null,
+        staffReplyAutoPauseMinutes: input.staffReplyAutoPauseMinutes ?? null,
+        workingHoursId: input.workingHoursId ?? null,
+        scheduleDirection: input.scheduleDirection ?? null,
+        defaultMode: input.defaultMode ?? null,
+      })
       .onConflictDoUpdate({
         target: [
           aiPauseSettingsModel.workspaceId,

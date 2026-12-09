@@ -138,6 +138,118 @@ describe("evaluateAiPauseSchedule — date overrides and timezone", () => {
   })
 })
 
+describe("evaluateAiPauseSchedule — contiguous and DST-aware windows", () => {
+  test("touching shifts are one open span, so the join is not a resume time", () => {
+    const touching: WorkingInterval[] = [
+      { weekday: 1, startMinute: 9 * 60, endMinute: 12 * 60 },
+      { weekday: 1, startMinute: 12 * 60, endMinute: 17 * 60 },
+    ]
+
+    expect(
+      evaluate("2026-10-05T10:00:00Z", "pause_during_hours", {
+        intervals: touching,
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-10-05T17:00:00Z"),
+    })
+    expect(
+      evaluate("2026-10-05T12:00:00Z", "pause_during_hours", {
+        intervals: touching,
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-10-05T17:00:00Z"),
+    })
+  })
+
+  test("touching date-override ranges merge the same way", () => {
+    const override: WorkingDateOverrides = new Map([
+      [
+        "2026-10-05",
+        [
+          { startMinute: 9 * 60, endMinute: 12 * 60 },
+          { startMinute: 12 * 60, endMinute: 17 * 60 },
+        ],
+      ],
+    ])
+
+    expect(
+      evaluate("2026-10-05T10:00:00Z", "pause_during_hours", {
+        intervals: [],
+        dateOverrides: override,
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-10-05T17:00:00Z"),
+    })
+  })
+
+  test("a window ending at midnight continues into a next-day range starting at midnight", () => {
+    const overnightEdges: WorkingInterval[] = [
+      { weekday: 1, startMinute: 18 * 60, endMinute: 24 * 60 },
+      { weekday: 2, startMinute: 0, endMinute: 6 * 60 },
+    ]
+
+    expect(
+      evaluate("2026-10-05T20:00:00Z", "pause_during_hours", {
+        intervals: overnightEdges,
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-10-06T06:00:00Z"),
+    })
+  })
+
+  test("an ambiguous fall-back wall time opens only at its first occurrence", () => {
+    const ambiguous: WorkingInterval[] = [
+      { weekday: 0, startMinute: 60, endMinute: 90 },
+    ]
+
+    expect(
+      evaluate("2026-11-01T05:15:00Z", "pause_during_hours", {
+        intervals: ambiguous,
+        timezone: "America/New_York",
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-11-01T05:30:00Z"),
+    })
+    // The second 01:15 (06:15Z) is outside the real-time interval: the
+    // documented policy chooses the first occurrence of an ambiguous endpoint.
+    expect(
+      evaluate("2026-11-01T06:15:00Z", "pause_during_hours", {
+        intervals: ambiguous,
+        timezone: "America/New_York",
+      }),
+    ).toEqual({ pausing: false, resumeAt: null })
+  })
+
+  test("a range entirely inside a spring-forward gap never opens", () => {
+    const gap: WorkingInterval[] = [
+      { weekday: 0, startMinute: 2 * 60, endMinute: 3 * 60 },
+    ]
+
+    expect(
+      evaluate("2026-03-08T07:00:00Z", "pause_during_hours", {
+        intervals: gap,
+        timezone: "America/New_York",
+      }),
+    ).toEqual({ pausing: false, resumeAt: null })
+    // The zero-length occurrence is skipped; the next real opening is the
+    // following Sunday at 02:00 EDT (06:00Z).
+    expect(
+      evaluate("2026-03-08T07:00:00Z", "pause_outside_hours", {
+        intervals: gap,
+        timezone: "America/New_York",
+      }),
+    ).toEqual({
+      pausing: true,
+      resumeAt: new Date("2026-03-15T06:00:00Z"),
+    })
+  })
+})
+
 describe("evaluateAiPauseSchedule — degenerate schedules", () => {
   test("a schedule with no intervals never pauses during hours", () => {
     expect(
