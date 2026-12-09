@@ -43,6 +43,7 @@ vi.mock("@/features/conversations/hooks/use-thread-control-action", () => ({
 // The composer reads the query cache only to refresh the AI draft after a
 // send; this test is about the routing lock, so a stub client is enough.
 vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: undefined, isSuccess: false }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 vi.mock("@/features/messages/actions/create-message.action", () => ({
