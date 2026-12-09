@@ -47,6 +47,7 @@ export const ScheduleJobData = {
   purgeWorkspaces: "purgeWorkspaces",
   purgeDeletedUsers: "purgeDeletedUsers",
   clearExpiredSupportAccess: "clearExpiredSupportAccess",
+  resumeExpiredAiPauses: "resumeExpiredAiPauses",
   googleAdsHousekeeping: "googleAdsHousekeeping",
   googleAdsSyncSetups: "googleAdsSyncSetups",
   purgeExpiredOAuthTokens: "purgeExpiredOAuthTokens",
@@ -330,6 +331,11 @@ export type ScheduleJobClearExpiredSupportAccess = {
   data: Record<string, never>
 }
 
+export type ScheduleJobResumeExpiredAiPauses = {
+  type: typeof ScheduleJobData.resumeExpiredAiPauses
+  data: Record<string, never>
+}
+
 export type ScheduleJobGoogleAdsHousekeeping = {
   type: typeof ScheduleJobData.googleAdsHousekeeping
   data: Record<string, never>
@@ -483,6 +489,7 @@ export type ScheduleJobData =
   | ScheduleJobPurgeWorkspaces
   | ScheduleJobPurgeDeletedUsers
   | ScheduleJobClearExpiredSupportAccess
+  | ScheduleJobResumeExpiredAiPauses
   | ScheduleJobGoogleAdsHousekeeping
   | ScheduleJobGoogleAdsSyncSetups
   | ScheduleJobDispatchProfileSnapshots

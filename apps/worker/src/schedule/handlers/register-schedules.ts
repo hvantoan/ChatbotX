@@ -42,6 +42,10 @@ const EVERY_MINUTE_SECOND_OFFSETS = {
   // lets a fast step land first; no ordering is required or guaranteed.
   dispatchMarketingMessages: 8,
   scanAbandonedCarts: 16,
+  // Deadline-driven like the two above: an expired `timed`/`staff_reply` AI
+  // pause must flip (and update the inbox badge) on time, so it runs a few
+  // seconds after the minute rather than waiting for the next inbound message.
+  resumeExpiredAiPauses: 12,
   reconcileBroadcasts: 20,
   dispatchProfileSnapshots: 24,
   scanCoexistRuns: 28,
@@ -85,6 +89,20 @@ export const registerSchedules = async () => {
       name: ScheduleJobData.scanAbandonedCarts,
       data: {
         type: ScheduleJobData.scanAbandonedCarts,
+        data: {},
+      },
+    },
+  )
+
+  await scheduleQueue.upsertJobScheduler(
+    ScheduleJobData.resumeExpiredAiPauses,
+    {
+      pattern: everyMinuteAtOffset(ScheduleJobData.resumeExpiredAiPauses),
+    },
+    {
+      name: ScheduleJobData.resumeExpiredAiPauses,
+      data: {
+        type: ScheduleJobData.resumeExpiredAiPauses,
         data: {},
       },
     },

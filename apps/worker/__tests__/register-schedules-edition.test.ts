@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const { mockUpsertJobScheduler, mockRemoveJobScheduler, envState } = vi.hoisted(
   () => ({
-    mockUpsertJobScheduler: vi.fn(async () => undefined),
+    mockUpsertJobScheduler: vi.fn<
+      (name: string, repeat?: unknown, job?: unknown) => Promise<undefined>
+    >(async () => undefined),
     mockRemoveJobScheduler: vi.fn(async () => undefined),
     envState: {
       LICENSE_REFRESH_ENABLED: false,
@@ -34,6 +36,7 @@ vi.mock("@inboxos.io/worker-config", () => ({
     scanContactScans: "scanContactScans",
     scanAiHandoverBulkRuns: "scanAiHandoverBulkRuns",
     clearExpiredSupportAccess: "clearExpiredSupportAccess",
+    resumeExpiredAiPauses: "resumeExpiredAiPauses",
     purgeCommentAutomationEvents: "purgeCommentAutomationEvents",
     purgeErrorLogs: "purgeErrorLogs",
     purgeExpiredCallRecordings: "purgeExpiredCallRecordings",
@@ -245,6 +248,7 @@ describe("registerSchedules — every-minute cadence", () => {
   // Scanners and finalizers with no wall-clock dependency: spread over the minute.
   const SPREAD_OVER_THE_MINUTE = [
     "expireUnpaidOrders",
+    "resumeExpiredAiPauses",
     "finishOverdueLeaderboards",
     "dispatchMarketingMessages",
     "scanAbandonedCarts",
