@@ -5,6 +5,7 @@ import { z } from "zod"
 import { zodGuestConversationId } from "@/features/integration-webchat/lib/guest-conversation-id"
 
 const MAX_FILE_SIZE = 5 * 1000 * 1000
+export const MESSAGE_TEXT_MAX_LENGTH = 1000
 
 const mediaLibraryFileRequest = z.object({
   path: z
@@ -50,7 +51,12 @@ export const createMessageRequest = z
       ),
     }),
     z.object({
-      text: z.string().trim().min(1).max(1000).describe("Message text."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MESSAGE_TEXT_MAX_LENGTH)
+        .describe("Message text."),
       files: z
         .array(
           z.instanceof(File).refine((file) => file.size <= MAX_FILE_SIZE, {
@@ -61,7 +67,12 @@ export const createMessageRequest = z
         .describe("Media files to attach, up to 5MB each."),
     }),
     z.object({
-      text: z.string().trim().min(1).max(1000).describe("Message text."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MESSAGE_TEXT_MAX_LENGTH)
+        .describe("Message text."),
       mediaFile: mediaLibraryFileRequest.describe(
         "Media library file reference to attach.",
       ),
@@ -71,7 +82,12 @@ export const createMessageRequest = z
     // the text-only branch matched first, mediaFileId would be silently
     // dropped and the message would send as plain text.
     z.object({
-      text: z.string().trim().min(1).max(1000).describe("Message text."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MESSAGE_TEXT_MAX_LENGTH)
+        .describe("Message text."),
       mediaFileId: zodBigintAsString().describe(
         "Media library file id (numeric string) to attach.",
       ),
@@ -79,7 +95,12 @@ export const createMessageRequest = z
     // Multi-select Media Library variant — several images sent as one
     // message. Same union-ordering constraint as mediaFileId above.
     z.object({
-      text: z.string().trim().min(1).max(1000).describe("Message text."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MESSAGE_TEXT_MAX_LENGTH)
+        .describe("Message text."),
       mediaFileIds: z
         .array(zodBigintAsString())
         .min(1)
@@ -89,7 +110,12 @@ export const createMessageRequest = z
         ),
     }),
     z.object({
-      text: z.string().trim().min(1).max(1000).describe("Message text."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .max(MESSAGE_TEXT_MAX_LENGTH)
+        .describe("Message text."),
     }),
     z.object({
       files: z
@@ -192,7 +218,7 @@ export type CreateMessageWithRoutingBypassRequest = z.infer<
 export const createWebchatMessageRequest = z
   .union([
     z.object({
-      text: z.string().trim().min(1).max(1000),
+      text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX_LENGTH),
       postback: z.string().trim().optional(),
     }),
     z.object({

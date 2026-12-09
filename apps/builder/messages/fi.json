@@ -4701,7 +4701,8 @@
       "continue": "Jatka lähettämistä",
       "discard": "Hylkää jonossa olevat viestit",
       "dismiss": "Hylkää"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "instagram": {
     "description": "Tämän integraation avulla voit luoda Instagram-botteja.",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

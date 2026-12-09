@@ -5383,7 +5383,8 @@
       "continue": "Göndərməyə davam et",
       "discard": "Növbədəki mesajları sil",
       "dismiss": "Bağla"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "instagram": {
     "description": "Bu inteqrasiya Instagram botları yaratmağa imkan verir.",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

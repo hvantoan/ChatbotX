@@ -4701,7 +4701,8 @@
       "continue": "Continuă trimiterea",
       "discard": "Renunță la mesajele din coadă",
       "dismiss": "Închide"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "instagram": {
     "description": "Această integrare îți permite să creezi boți Instagram.",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

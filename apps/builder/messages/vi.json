@@ -4743,7 +4743,8 @@
       "continue": "Tiếp tục gửi",
       "discard": "Hủy các tin đang chờ",
       "dismiss": "Bỏ qua"
-    }
+    },
+    "textTooLong": "Nội dung tin nhắn tối đa {max} ký tự. Hãy rút ngắn trước khi gửi."
   },
   "instagram": {
     "description": "Tích hợp này cho phép bạn tạo bot Instagram.",
@@ -12355,7 +12356,8 @@
       "use": "Dùng",
       "dismiss": "Bỏ qua",
       "showMore": "Xem thêm",
-      "showLess": "Thu gọn"
+      "showLess": "Thu gọn",
+      "replacedComposerText": "Gợi ý AI đã thay thế nội dung trả lời chưa gửi."
     },
     "killSwitch": {
       "title": "AI đang tắt trên toàn workspace",

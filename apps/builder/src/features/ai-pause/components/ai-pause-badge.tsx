@@ -158,7 +158,16 @@ export function AiPauseBadge({
   const resumeMutation = useMutation({
     mutationFn: () =>
       client.aiPauseAPIs.resumeConversation({ workspaceId, conversationId }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      // Resume resolves every pending draft server-side. Update the shared
+      // latest-draft cache before the invalidation round-trip so text already
+      // sitting in the composer immediately drops its draft attribution.
+      const latestDraftQueryKey = orpc.aiPauseAPIs.getLatestDraft.queryOptions({
+        input: { workspaceId, conversationId },
+      }).queryKey
+      queryClient.setQueryData(latestDraftQueryKey, { draft: null })
+      invalidate()
+    },
     onError: onActionError,
   })
 

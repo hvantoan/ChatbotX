@@ -16,7 +16,7 @@ import {
   resolveInboxReplyKind,
 } from "@inboxos.io/utils/inbox-image-support"
 import { useHookFormAction } from "@next-safe-action/adapter-react-hook-form/hooks"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   HandIcon,
   ImageIcon,
@@ -55,7 +55,10 @@ import {
   isSendQueueLocked,
   resumeSendQueue,
 } from "../lib/send-queue"
-import { createMessageWithRoutingBypassRequest } from "../schema/mutation"
+import {
+  createMessageWithRoutingBypassRequest,
+  MESSAGE_TEXT_MAX_LENGTH,
+} from "../schema/mutation"
 import type { MessageResource } from "../schema/resource"
 import { FileUploadPreview } from "./file-upload"
 import { InputMenu } from "./input-menu"
@@ -122,6 +125,12 @@ export const MessageInput = () => {
     updateSendQueue,
   } = useChatStore((state) => state)
 
+  const activeConversationIdRef = useRef(activeConversationId)
+  const previousConversationIdRef = useRef(activeConversationId)
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId
+  }, [activeConversationId])
+
   const lastContactComment = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]
@@ -145,6 +154,22 @@ export const MessageInput = () => {
 
   const channel = conversation?.contactInboxes[0]?.channel
   const threadControl = useThreadControl(conversation, channel)
+
+  // Keep validating the draft while it sits in the composer. Resume, a newer
+  // customer turn or another member's dismissal all resolve it server-side;
+  // once that answer arrives the text may still be sent, but as a normal
+  // staff reply rather than with a stale attribution the API would reject.
+  const usedAiDraftQuery = useQuery(
+    orpc.aiPauseAPIs.getLatestDraft.queryOptions({
+      input: {
+        workspaceId: conversation?.workspaceId ?? "",
+        conversationId: conversation?.id ?? "",
+      },
+      enabled: Boolean(conversation && usedAiDraft),
+      refetchInterval: 15_000,
+      retry: false,
+    }),
+  )
 
   // A send with a reply target (picked, or the last contact comment that
   // `sendMessage` falls back to) goes out as a comment reply, which carries
@@ -592,10 +617,36 @@ export const MessageInput = () => {
     }
   }, [composerText, usedAiDraft])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on conversation switch
+  const latestPendingDraftId = usedAiDraftQuery.isSuccess
+    ? (usedAiDraftQuery.data?.draft?.id ?? null)
+    : undefined
   useEffect(() => {
+    if (
+      usedAiDraft &&
+      latestPendingDraftId !== undefined &&
+      latestPendingDraftId !== usedAiDraft.id
+    ) {
+      setUsedAiDraft(null)
+    }
+  }, [latestPendingDraftId, usedAiDraft])
+
+  // The desktop thread keeps this composer mounted across selections. Text
+  // that came from another conversation's AI suggestion must never be offered
+  // to the newly selected contact; ordinary manually typed text keeps its
+  // existing behavior.
+  useEffect(() => {
+    if (previousConversationIdRef.current === activeConversationId) {
+      return
+    }
+    previousConversationIdRef.current = activeConversationId
+    if (usedAiDraft) {
+      form.setValue("text", "")
+    }
     setUsedAiDraft(null)
-  }, [activeConversationId])
+  }, [activeConversationId, form, usedAiDraft])
+
+  const composerTextTooLong =
+    (composerText?.trim().length ?? 0) > MESSAGE_TEXT_MAX_LENGTH
   const hasFiles =
     selectedMediaFiles.length > 0 || (Array.isArray(files) && files.length > 0)
 
@@ -659,9 +710,30 @@ export const MessageInput = () => {
         <AiDraftPanel
           conversationId={conversation.id}
           onUse={(text, draftId) => {
+            const previousText = form.getValues("text") ?? ""
+            const sourceConversationId = conversation.id
             setContent(text)
             setUsedAiDraft({ id: draftId, content: text })
             textareaRef.current?.focus()
+            if (previousText.trim() && previousText !== text) {
+              toast.success(t("aiPause.draft.replacedComposerText"), {
+                action: {
+                  label: t("actions.undo"),
+                  onClick: () => {
+                    if (
+                      activeConversationIdRef.current !== sourceConversationId
+                    ) {
+                      return
+                    }
+                    form.setValue("text", previousText, {
+                      shouldValidate: true,
+                    })
+                    setUsedAiDraft(null)
+                    textareaRef.current?.focus()
+                  },
+                },
+              })
+            }
           }}
           suppressed={usedAiDraft !== null}
           workspaceId={conversation.workspaceId}
@@ -750,6 +822,7 @@ export const MessageInput = () => {
                       enterKeyHint={isTouchDevice ? "enter" : "send"}
                       placeholder={t("actions.messagePlaceholder")}
                       {...field}
+                      aria-invalid={composerTextTooLong || undefined}
                       onKeyDown={onKeyDown}
                       ref={textareaRef}
                     />
@@ -757,6 +830,13 @@ export const MessageInput = () => {
                 )}
               />
             </div>
+            {composerTextTooLong && (
+              <p className="mx-2.5 mb-1 text-destructive text-sm">
+                {t("messages.textTooLong", {
+                  max: MESSAGE_TEXT_MAX_LENGTH,
+                })}
+              </p>
+            )}
             {!isInstagramPostComment && (
               <div className="px-2">
                 <FileUploadPreview ref={fileUploadRef} />

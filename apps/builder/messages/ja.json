@@ -4678,7 +4678,8 @@
       "continue": "送信を続ける",
       "discard": "待機中のメッセージを破棄",
       "dismiss": "閉じる"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "instagram": {
     "description": "この連携を使用すると、Instagramボットを作成できます。",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

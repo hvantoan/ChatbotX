@@ -34,7 +34,17 @@ const createMediaQueryList = (
 
 const ids = vi.hoisted(() => ({ next: 1 }))
 const disableBotExecute = vi.hoisted(() => vi.fn())
-const toast = vi.hoisted(() => ({ error: vi.fn() }))
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
+const draftQuery = vi.hoisted(() => ({
+  data: undefined as unknown,
+  isSuccess: false,
+}))
+const aiDraftPanel = vi.hoisted(() => ({
+  props: null as null | {
+    onUse: (text: string, draftId: string) => void
+  },
+}))
+
 const action = vi.hoisted(() => {
   const resolveRequests: Array<
     (result: {
@@ -104,9 +114,13 @@ vi.mock("@/features/conversations/hooks/use-thread-control", () => ({
 // The AI draft panel and the cache it lives in are unrelated to client-id
 // de-duplication; a stub keeps this test provider-free.
 vi.mock("@/features/ai-pause/components/ai-draft-panel", () => ({
-  AiDraftPanel: () => null,
+  AiDraftPanel: (props: { onUse: (text: string, draftId: string) => void }) => {
+    aiDraftPanel.props = props
+    return null
+  },
 }))
 vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({ data: draftQuery.data, isSuccess: draftQuery.isSuccess }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 // The queue runner calls the action directly; the form only `.bind()`s it.
@@ -215,6 +229,13 @@ const inboxStore = {
       sourceId: null,
       workspaceId: "1",
     },
+    {
+      botEnabled: true,
+      contactInboxes: [{ channel: "webchat" }],
+      id: "conversation-2",
+      sourceId: null,
+      workspaceId: "1",
+    },
   ],
   isPrivateReply: false,
   markMessageFailed: vi.fn(),
@@ -316,6 +337,18 @@ describe("message composers", () => {
     return textarea
   }
 
+  const useAiDraft = (text: string, draftId: string) => {
+    const textarea = container.querySelector("textarea")
+    if (!textarea) {
+      throw new Error("Message composer did not render a textarea")
+    }
+    expect(aiDraftPanel.props).not.toBeNull()
+    act(() => {
+      aiDraftPanel.props?.onUse(text, draftId)
+    })
+    return textarea
+  }
+
   const getSubmittedMessage = (input: unknown) => {
     if (
       typeof input !== "object" ||
@@ -398,6 +431,11 @@ describe("message composers", () => {
     inboxStore.replyToMessage = null
     inboxStore.isPrivateReply = false
     inboxStore.sendQueues = {}
+    inboxStore.activeConversationId = "conversation-1"
+    draftQuery.data = undefined
+    draftQuery.isSuccess = false
+    aiDraftPanel.props = null
+    toast.success.mockClear()
     ids.next = 1
     container = document.createElement("div")
     document.body.appendChild(container)
@@ -605,6 +643,81 @@ describe("message composers", () => {
 
     expect(inboxStore.sendQueues["conversation-1"]?.waiting).toHaveLength(1)
     inboxStore.activeConversationId = "conversation-1"
+  })
+
+  test("clears AI suggestion text when switching conversations", () => {
+    act(() => root.render(<InboxComposer />))
+    const textarea = useAiDraft("AI reply", "draft-1")
+    expect(textarea.value).toBe("AI reply")
+
+    inboxStore.activeConversationId = "conversation-2"
+    act(() => notifyStore())
+
+    expect(textarea.value).toBe("")
+  })
+
+  test("sends draft text without stale attribution after the draft disappears", async () => {
+    draftQuery.data = { draft: { id: "draft-1" } }
+    draftQuery.isSuccess = true
+    act(() => root.render(<InboxComposer />))
+    const textarea = useAiDraft("AI reply", "draft-1")
+
+    draftQuery.data = { draft: null }
+    await act(async () => {
+      root.render(<InboxComposer />)
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      textarea.dispatchEvent(createEnterKeyDownEvent())
+      await Promise.resolve()
+    })
+
+    expect(action.executeAsync).toHaveBeenCalledTimes(1)
+    const input = getSubmittedMessage(action.executeAsync.mock.calls[0]?.[0])
+    expect(input.text).toBe("AI reply")
+    expect(
+      (input as { aiDraftResolution?: unknown }).aiDraftResolution,
+    ).toBeUndefined()
+  })
+
+  test("undo restores the reply an AI suggestion replaced", async () => {
+    act(() => root.render(<InboxComposer />))
+    const textarea = container.querySelector("textarea")
+    if (!textarea) {
+      throw new Error("Message composer did not render a textarea")
+    }
+    await act(async () => {
+      setTextareaValue(textarea, "manual reply")
+      await Promise.resolve()
+    })
+
+    act(() => {
+      aiDraftPanel.props?.onUse("AI reply", "draft-1")
+    })
+
+    expect(textarea.value).toBe("AI reply")
+    expect(toast.success).toHaveBeenCalledWith(
+      "aiPause.draft.replacedComposerText",
+      expect.objectContaining({
+        action: expect.objectContaining({ label: "actions.undo" }),
+      }),
+    )
+    const options = toast.success.mock.calls[0]?.[1] as {
+      action: { onClick: () => void }
+    }
+    act(() => options.action.onClick())
+
+    expect(textarea.value).toBe("manual reply")
+  })
+
+  test("explains the message length limit for a long AI suggestion", () => {
+    act(() => root.render(<InboxComposer />))
+    const textarea = useAiDraft("a".repeat(1001), "draft-1")
+
+    expect(textarea.value).toHaveLength(1001)
+    expect(textarea.getAttribute("aria-invalid")).toBe("true")
+    expect(container.textContent).toContain("messages.textTooLong")
   })
 
   test("submits every rapid webchat message independently", async () => {

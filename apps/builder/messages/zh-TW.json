@@ -1965,7 +1965,8 @@
       "continue": "繼續傳送",
       "discard": "捨棄佇列中的訊息",
       "dismiss": "忽略"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "productCategories": {
     "deleteDescription": "{count, plural, =0 {此分類尚未指派任何商品。} one {# 項商品將移至未分類。} other {# 項商品將移至未分類。}}",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

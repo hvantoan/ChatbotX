@@ -4701,7 +4701,8 @@
       "continue": "Fortsæt med at sende",
       "discard": "Kassér beskeder i kø",
       "dismiss": "Afvis"
-    }
+    },
+    "textTooLong": "Message text must be {max} characters or fewer. Shorten it before sending."
   },
   "instagram": {
     "description": "Denne integration lets du opret Instagram bots.",
@@ -12355,7 +12356,8 @@
       "use": "Use",
       "dismiss": "Dismiss",
       "showMore": "Show more",
-      "showLess": "Show less"
+      "showLess": "Show less",
+      "replacedComposerText": "AI suggestion replaced your unsent reply."
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",

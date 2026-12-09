@@ -16,12 +16,16 @@ import messages from "../messages/en.json"
 const state = vi.hoisted(() => ({
   conversationState: null as unknown,
   invalidateQueries: vi.fn(),
+  setQueryData: vi.fn(),
   mutationFn: null as ((input?: unknown) => unknown) | null,
 }))
 
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: state.conversationState }),
-  useQueryClient: () => ({ invalidateQueries: state.invalidateQueries }),
+  useQueryClient: () => ({
+    invalidateQueries: state.invalidateQueries,
+    setQueryData: state.setQueryData,
+  }),
   useMutation: (options: {
     mutationFn: (input?: unknown) => unknown
     onSuccess?: () => void
@@ -55,6 +59,9 @@ vi.mock("@/lib/orpc/query", () => ({
       key: () => ["aiPause"],
       getConversationState: {
         queryOptions: queryOptions("conversationState"),
+      },
+      getLatestDraft: {
+        queryOptions: queryOptions("latestDraft"),
       },
     },
   },
@@ -126,6 +133,7 @@ describe("AiPauseBadge", () => {
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     state.invalidateQueries.mockClear()
+    state.setQueryData.mockClear()
     state.mutationFn = null
     clientMocks.setConversationPause.mockClear()
     clientMocks.resumeConversation.mockClear()
@@ -217,6 +225,9 @@ describe("AiPauseBadge", () => {
     expect(clientMocks.resumeConversation).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       conversationId: "conv-1",
+    })
+    expect(state.setQueryData).toHaveBeenCalledWith(["latestDraft"], {
+      draft: null,
     })
   })
 
