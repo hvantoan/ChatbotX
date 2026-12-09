@@ -16,6 +16,12 @@ vi.mock("@/features/messages/components/send-queue-runner", () => ({
   SendQueueRunner: () => null,
 }))
 
+// The kill-switch banner is query-driven and workspace-wide; these tests are
+// about pane layout, so it is stubbed to keep them provider-free.
+vi.mock("@/features/ai-pause/components/ai-kill-switch-banner", () => ({
+  AiKillSwitchBanner: () => null,
+}))
+
 const { mockMobileState } = vi.hoisted(() => ({
   mockMobileState: {
     isOverridden: false,

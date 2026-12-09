@@ -40,8 +40,18 @@ vi.mock("@/features/conversations/hooks/use-thread-control-action", () => ({
     isNotEscalation: false,
   }),
 }))
+// The composer reads the query cache only to refresh the AI draft after a
+// send; this test is about the routing lock, so a stub client is enough.
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
 vi.mock("@/features/messages/actions/create-message.action", () => ({
   createMessageAction: { bind: () => "create-message" },
+}))
+// The AI draft panel is a query-driven sibling of the composer; this test is
+// about the routing lock, so it is stubbed rather than given a QueryClient.
+vi.mock("@/features/ai-pause/components/ai-draft-panel", () => ({
+  AiDraftPanel: () => null,
 }))
 vi.mock("@/features/messages/components/input-menu", () => ({
   InputMenu: () => null,

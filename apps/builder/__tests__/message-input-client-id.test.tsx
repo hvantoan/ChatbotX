@@ -101,6 +101,14 @@ vi.mock("@/features/conversations/actions/disable-bot.action", () => ({
 vi.mock("@/features/conversations/hooks/use-thread-control", () => ({
   useThreadControl: () => null,
 }))
+// The AI draft panel and the cache it lives in are unrelated to client-id
+// de-duplication; a stub keeps this test provider-free.
+vi.mock("@/features/ai-pause/components/ai-draft-panel", () => ({
+  AiDraftPanel: () => null,
+}))
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
 // The queue runner calls the action directly; the form only `.bind()`s it.
 vi.mock("@/features/messages/actions/create-message.action", () => ({
   createMessageAction: Object.assign(
