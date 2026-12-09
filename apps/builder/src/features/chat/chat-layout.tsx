@@ -17,6 +17,7 @@ import { useIsMobileState } from "@inboxos.io/ui/hooks/use-mobile"
 import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useEffect, useState } from "react"
+import { AiKillSwitchBanner } from "@/features/ai-pause/components/ai-kill-switch-banner"
 import { SendQueueRunner } from "@/features/messages/components/send-queue-runner"
 import { useConversationIdParam } from "../conversations/hooks/use-conversation-id-param"
 import type { ConversationResource } from "../conversations/schema/resource"
@@ -32,6 +33,8 @@ import { useChatStore } from "./store/chat-store-provider"
 
 type ChatLayoutProps = {
   canViewEmailAndPhone?: boolean
+  /** Owner/admin: may read the AI kill switch and turn it off (CB-71 R4). */
+  canManageAiPause?: boolean
   workspaceId: string
   layout?: [number, number, number]
 }
@@ -40,6 +43,7 @@ export const ChatLayout = (props: ChatLayoutProps) => {
   const t = useTranslations()
   const {
     canViewEmailAndPhone = true,
+    canManageAiPause = false,
     workspaceId,
     layout = [25, 50, 25],
   } = props
@@ -129,6 +133,15 @@ export const ChatLayout = (props: ChatLayoutProps) => {
       */}
       <ChatRealtime />
       <SendQueueRunner />
+      {/*
+        Workspace-wide, above the panes: the AI being stopped applies to every
+        conversation, so it is shown once and never hidden behind the thread.
+      */}
+      <AiKillSwitchBanner
+        canManage={canManageAiPause}
+        conversationId={activeConversationId}
+        workspaceId={workspaceId}
+      />
       {/*
         The VoIP provider (single `useWhatsappVoipCall` peer/hook instance),
         the call panel and `WhatsappCallInfoSheet` now
