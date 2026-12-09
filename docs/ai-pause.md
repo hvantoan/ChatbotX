@@ -216,7 +216,11 @@ pushing the instant forward again, and skip the turn's unrelated pending drafts 
 `staff_replied`. The guarded write never replaces an indefinite pause and never shortens a later
 active timed pause. When the send explicitly attributes a pending draft (`aiDraftResolution` with
 `used` or `edited`), that draft is first resolved with the actual sent message id, so the
-staff-reply skip only retires the other pending drafts:
+staff-reply skip only retires the other pending drafts. Because a message row can live on a
+different shard from the draft table, attribution cannot always share one transaction: the send
+re-checks the draft after slow attachment work, and if supersession still wins after the row is
+created it aborts before queueing and marks that row as a failed send instead of leaving an
+apparently successful unsent message.
 
 - a message sent from the inbox, recorded once in `recordAgentReply` (so both the text and the
   inbox "send flow" branches are covered);

@@ -185,6 +185,82 @@ describe("messageService.createOutgoing", () => {
     )
   })
 
+  test("marks the created row failed when a newer draft supersedes the selected draft during sending", async () => {
+    const failure = new Error("AI draft not found")
+    mockMarkDraft.mockRejectedValueOnce(failure)
+
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: contactInbox as never,
+        input: {
+          text: "Use this answer",
+          clientId: "client-1",
+          aiDraftResolution: { draftId: "draft-1", status: "used" },
+        },
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toBe(failure)
+
+    expect(mockUpdateSendError).toHaveBeenCalledWith(
+      "msg-1",
+      "Could not send the attributed AI draft",
+      "ws-1",
+      expect.any(Date),
+    )
+    expect(mockQueueWorkspaceRealtimeEvent).toHaveBeenCalledWith("ws-1", {
+      eventType: "messageFailed",
+      data: {
+        messageId: "msg-1",
+        clientId: "client-1",
+        error: "Could not send the attributed AI draft",
+      },
+      route: { assignedTeamIds: [], assignedUserIds: [] },
+    })
+    expect(mockQueueMessageCreatedEvent).not.toHaveBeenCalled()
+    expect(mockChatQueueAdd).not.toHaveBeenCalled()
+  })
+
+  test("failed draft-resolution bookkeeping never replaces the resolution error", async () => {
+    const failure = new Error("AI draft not found")
+    mockMarkDraft.mockRejectedValueOnce(failure)
+    mockUpdateSendError.mockRejectedValueOnce(new Error("db down"))
+
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: contactInbox as never,
+        input: {
+          text: "Use this answer",
+          aiDraftResolution: { draftId: "draft-1", status: "used" },
+        },
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toBe(failure)
+  })
+
+  test("a draft already superseded before creation leaves no outgoing row", async () => {
+    mockRequirePendingDraft.mockRejectedValueOnce(
+      new Error("AI draft not found"),
+    )
+
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: contactInbox as never,
+        input: {
+          text: "Use this answer",
+          aiDraftResolution: { draftId: "draft-1", status: "used" },
+        },
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toThrow("AI draft not found")
+
+    expect(mockRepositoryCreate).not.toHaveBeenCalled()
+    expect(mockUpdateSendError).not.toHaveBeenCalled()
+    expect(mockChatQueueAdd).not.toHaveBeenCalled()
+  })
+
   test("refuses draft attribution on a non-text send before queueing anything", async () => {
     await expect(
       createOutgoing({
