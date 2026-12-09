@@ -1,5 +1,6 @@
 import type { ContactInboxModel } from "@inboxos.io/database/types"
 import { emit } from "@inboxos.io/event-bus"
+import { aiPauseService } from "../ai-pause/service"
 import { conversationService } from "../conversation/service"
 import { logger } from "../logger"
 import { workspaceService } from "../workspace/service"
@@ -15,6 +16,11 @@ type ReplySender = { kind: "agent"; userId: string } | { kind: "other" }
  * enqueued, and for a human agent emits `agent:replied` with the measured
  * seconds (plan D8). Channel-agnostic. Never rejects: the message is already
  * queued, so a failure here is logged (`err`) and the send still succeeds.
+ *
+ * A reply by a workspace member also pauses the AI agent for the configured
+ * window (and skips the turn's pending draft) — this is the inbox-send side of
+ * the staff-reply rule; the channel-echo side lives in the worker's
+ * `received-message` handler. A bot/AI send never reaches it (`sender.kind`).
  */
 export async function recordAgentReply(props: {
   conversationId: string
@@ -27,6 +33,17 @@ export async function recordAgentReply(props: {
   const { conversationId, workspaceId, contactInbox, at, sender, eventId } =
     props
   try {
+    // Before the awaiting-window claim below, which returns early when the
+    // window was not open: the AI pause does not depend on that window.
+    if (sender.kind === "agent") {
+      await aiPauseService.recordStaffReply({
+        workspaceId,
+        conversationId,
+        pausedByUserId: sender.userId,
+        at,
+      })
+    }
+
     const claim = await conversationService.markAgentReplied({
       id: conversationId,
       workspaceId,

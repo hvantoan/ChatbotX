@@ -12,6 +12,7 @@ const mockWorkspaceFind = vi.fn()
 const mockEmit = vi.fn()
 const mockLoggerError = vi.fn()
 const mockQueueMessageCreatedEvent = vi.fn()
+const mockRecordStaffReply = vi.fn()
 
 vi.mock("@inboxos.io/database/repositories", () => ({
   createMessageRepository: async () => ({
@@ -80,6 +81,10 @@ vi.mock("../src/platform/settings", () => ({
   resolveTenantSettings: async () => ({ storageUrl: "https://s.example.com" }),
 }))
 
+vi.mock("../src/ai-pause/service", () => ({
+  aiPauseService: { recordStaffReply: mockRecordStaffReply },
+}))
+
 vi.mock("../src/platform/realtime-broadcast", () => ({
   publishToWorkspaceParty: vi.fn(),
   queueMessageCreatedEvent: mockQueueMessageCreatedEvent,
@@ -131,6 +136,35 @@ describe("createOutgoing agent:replied", () => {
     mockMarkAgentReplied.mockResolvedValue(claim)
     mockFindForAgent.mockResolvedValue(null)
     mockWorkspaceFind.mockResolvedValue({ id: "ws-1", timezone: "UTC" })
+    mockRecordStaffReply.mockResolvedValue(undefined)
+  })
+
+  test("an inbox-sent reply pauses the AI for the configured window", async () => {
+    await sendText()
+
+    expect(mockRecordStaffReply).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      conversationId: "conv-1",
+      pausedByUserId: "user-1",
+      at: new Date("2026-10-19T02:05:00.000Z"),
+    })
+  })
+
+  test("the AI pause does not depend on the awaiting window being open", async () => {
+    mockMarkAgentReplied.mockResolvedValue({
+      ...claim,
+      closedAwaitingSince: null,
+    })
+
+    await sendText()
+
+    expect(mockRecordStaffReply).toHaveBeenCalledTimes(1)
+  })
+
+  test("a workspace-token send (no member) is not a staff reply", async () => {
+    await sendText(false)
+
+    expect(mockRecordStaffReply).not.toHaveBeenCalled()
   })
 
   test("emits once with seconds computed from the customer message", async () => {

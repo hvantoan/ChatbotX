@@ -1,4 +1,5 @@
 import type {
+  AiDraftReason,
   AiDraftSkipReason,
   AiDraftStatus,
 } from "@inboxos.io/database/partials"
@@ -66,6 +67,53 @@ class AiDraftService extends BaseService {
   }): Promise<AiDraftModel | null> {
     const [latest] = await this.listPending({ ...input, limit: 1 })
     return latest ?? null
+  }
+
+  /**
+   * The draft of one customer turn, whatever its status. The worker reads this
+   * before composing: a turn that already has a row must not cost a second
+   * model call when the same job is delivered twice, and a terminal row can
+   * never be rewritten (so there is nothing to compose either).
+   */
+  async findByTrigger(input: {
+    workspaceId: string
+    conversationId: string
+    triggerMessageId: string
+  }): Promise<AiDraftModel | null> {
+    return await aiDraftRepository.findByTriggerMessageId(input)
+  }
+
+  /**
+   * Stores a composed suggestion, keyed by the customer turn it answers: a
+   * retried worker updates the same row instead of stacking a duplicate.
+   * `null` when that turn already reached a terminal status.
+   */
+  async record(input: {
+    workspaceId: string
+    conversationId: string
+    triggerMessageId: string
+    content: string
+    reason: AiDraftReason
+    aiAgentId?: string | null
+  }): Promise<AiDraftModel | null> {
+    return await aiDraftRepository.upsert(input)
+  }
+
+  /**
+   * A newer customer message supersedes the drafts of the turns before it: only
+   * the latest turn is answered, so the older suggestions can never be sent.
+   * The draft of `exceptTriggerMessageId` is kept `pending`.
+   */
+  async skipSuperseded(input: {
+    workspaceId: string
+    conversationId: string
+    exceptTriggerMessageId: string
+    resolvedAt?: Date
+  }): Promise<number> {
+    return await aiDraftRepository.markPendingSkippedExcept({
+      ...input,
+      skipReason: "new_customer_message",
+    })
   }
 
   /**
