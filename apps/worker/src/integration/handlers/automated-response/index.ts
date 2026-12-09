@@ -273,10 +273,7 @@ export async function processAutomatedResponse(
       triggerMessageId: messageId,
       pausedReason,
       draftable: isDraftableTurn(triggerMessage, triggerAttachments.length),
-      buildMessages: async (models) => {
-        const context = await buildTurnContext(models)
-        return context.messages
-      },
+      buildMessages: async (models) => await buildTurnContext(models),
     })
   }
 

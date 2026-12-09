@@ -200,21 +200,30 @@ disables tools — a draft can never call `sendMessage`, a flow, a handoff or an
 turn: a redelivered job finds the existing row (any status) and composes nothing, so a retry costs
 no second model call. When a newer customer turn gets its suggestion, the conversation's older
 `pending` drafts are marked `skipped` with `new_customer_message`, so only the latest turn stays
-pending (a failed composition never drops the older suggestion).
+pending (a failed composition never drops the older suggestion). The supersede check and write
+commit in one per-conversation locked transaction ordered by the customer trigger turn, so a late
+completion for an older turn cannot retire a newer turn's pending draft.
 
 **`bot_off`.** A conversation with `botEnabled = false` keeps today's behavior — the whole chain
 (Flows, keywords, default reply, AI) stays stopped — but the turn still gets a draft with
-`reason = bot_off` (PO decision 2026-12-08, option A). The kill switch still suppresses it.
+`reason = bot_off` (PO decision 2026-12-08, option A). The handoff re-entry job forwards the turn
+even when it does not re-enable the bot; the forwarded job enters the draft-only `bot_off` branch
+rather than the automation chain. The kill switch still suppresses it.
 
 **A staff reply pauses the AI.** Both staff paths write `staff_reply` +
 `aiPausedUntil = now + staffReplyAutoPauseMinutes` (`0` minutes → `indefinite`), each message
-pushing the instant forward again, and skip the turn's pending draft with `staff_replied`:
+pushing the instant forward again, and skip the turn's unrelated pending drafts with
+`staff_replied`. The guarded write never replaces an indefinite pause and never shortens a later
+active timed pause. When the send explicitly attributes a pending draft (`aiDraftResolution` with
+`used` or `edited`), that draft is first resolved with the actual sent message id, so the
+staff-reply skip only retires the other pending drafts:
 
 - a message sent from the inbox, recorded once in `recordAgentReply` (so both the text and the
   inbox "send flow" branches are covered);
 - a channel echo of a reply sent from the channel's own UI, decided by origin — an echo of one of
-  our own sends (bot/AI or an inbox send already recorded) and a third-party/Business-AI echo never
-  count (`shouldPauseAiForStaffEcho` in `apps/worker/src/integration/handlers/staff-echo.ts`).
+  our own sends (bot/AI or an inbox send already recorded), a third-party/Business-AI echo, and an
+  imported historical outgoing message never count (`shouldPauseAiForStaffEcho` in
+  `apps/worker/src/integration/handlers/staff-echo.ts`).
 
 The write is best effort (a failure is logged, the send still succeeds), never touches
 `botEnabled`/`botResumeAt`, never sets `awaitingHumanReplySince`, never emits

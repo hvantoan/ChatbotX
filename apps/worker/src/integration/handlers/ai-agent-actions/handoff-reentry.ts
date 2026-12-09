@@ -241,6 +241,10 @@ export async function processHandoffReentry(
       }
       const rules = parsedRules.success ? eligibleRules(parsedRules.data) : []
       if (rules.length === 0) {
+        // Re-entry has no rule to evaluate, but the customer turn still gets
+        // its bot_off suggestion: the forwarded automated-response job stops
+        // before keywords/flows/AI sends while `botEnabled` remains false.
+        await forwardTriggerMessage()
         await completeOutcome({
           ...attribution,
           agentId: aiAgent.id,
@@ -320,6 +324,7 @@ export async function processHandoffReentry(
               selection.returnToBotEvidence,
             )
           if (!(selectedRule && evidenceIsValid)) {
+            await forwardTriggerMessage()
             await completeOutcome({
               ...attribution,
               agentId: aiAgent.id,
@@ -371,9 +376,10 @@ export async function processHandoffReentry(
           const outcome: HandoffReentryOutcome = enabledConversation?.botEnabled
             ? "executed"
             : "no_match"
-          if (outcome === "executed") {
-            await forwardTriggerMessage()
-          }
+          // Both ends of the decision forward the same turn: `executed`
+          // resumes the normal chain, while `no_match` lets the bot_off
+          // branch compose the draft without running that chain.
+          await forwardTriggerMessage()
           await completeOutcome({
             ...attribution,
             agentId: aiAgent.id,
@@ -403,6 +409,7 @@ export async function processHandoffReentry(
         }
       }
 
+      await forwardTriggerMessage()
       await completeOutcome({
         ...attribution,
         agentId: aiAgent.id,

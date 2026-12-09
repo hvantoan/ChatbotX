@@ -199,6 +199,8 @@ export type GenerateAIReplyProps = {
   contactInbox: ContactInboxModel
   messages: ModelMessage[]
   aiAgent: AIAgentModel
+  /** Rolling conversation context used by the live DM reply path. */
+  summary?: string
   /**
    * The provider list to try, when the caller has already resolved it the way
    * the DM reply path does (an agent's own list, else the workspace default).
@@ -270,7 +272,7 @@ export function createGuardedCommentInputMessage(props: {
 export async function generateAIReplyText(
   props: GenerateAIReplyProps,
 ): Promise<GeneratedAIReply | null> {
-  const { conversation, contactInbox, messages, aiAgent } = props
+  const { conversation, contactInbox, messages, aiAgent, summary } = props
   const providers = props.providers ?? (aiAgent.models as AIAgentProviderModels)
 
   const controller = new AbortController()
@@ -282,12 +284,15 @@ export async function generateAIReplyText(
       contactInbox,
       conversation,
     })
-    const systemPrompt = aiAgent.prompt
+    const baseSystemPrompt = aiAgent.prompt
       ? await contactVariableService.replaceAll({
           text: aiAgent.prompt,
           variables,
         })
       : ""
+    const systemPrompt = summary
+      ? `Conversation Context: ${summary}\n\n${baseSystemPrompt}`
+      : baseSystemPrompt
     const guardedSystemPrompt =
       buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
 
