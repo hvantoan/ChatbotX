@@ -36,6 +36,10 @@ export function SettingsTab({
         value: "ai-providers",
       },
       {
+        label: t("aiPause.settings.title"),
+        value: "ai-pause",
+      },
+      {
         label: t("masterAgent.title"),
         value: "master-agent",
       },
