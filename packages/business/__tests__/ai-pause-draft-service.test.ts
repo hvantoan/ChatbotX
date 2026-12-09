@@ -12,13 +12,30 @@ const mocks = vi.hoisted(() => ({
   findPendingById: vi.fn(),
   markStatus: vi.fn(),
   findConversationsByIds: vi.fn(),
+  transaction: vi.fn(),
+  txExecute: vi.fn(),
+  findByTriggerMessageId: vi.fn(),
+  hasNewerThan: vi.fn(),
+  markPendingSkippedExcept: vi.fn(),
+  upsert: vi.fn(),
 }))
 
+vi.mock("@inboxos.io/database/client", () => ({
+  db: { transaction: mocks.transaction },
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+    strings,
+    values,
+  }),
+}))
 vi.mock("@inboxos.io/database/repositories", () => ({
   aiDraftRepository: {
     listPending: mocks.listPending,
     findPendingById: mocks.findPendingById,
     markStatus: mocks.markStatus,
+    findByTriggerMessageId: mocks.findByTriggerMessageId,
+    hasNewerThan: mocks.hasNewerThan,
+    markPendingSkippedExcept: mocks.markPendingSkippedExcept,
+    upsert: mocks.upsert,
   },
 }))
 vi.mock("../src/conversation/service", () => ({
@@ -51,6 +68,15 @@ const draftRow = (overrides: Partial<AiDraftModel> = {}): AiDraftModel => ({
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.findConversationsByIds.mockResolvedValue([{ id: CONVERSATION_ID }])
+  mocks.transaction.mockImplementation(
+    async (fn: (tx: { execute: typeof mocks.txExecute }) => unknown) =>
+      await fn({ execute: mocks.txExecute }),
+  )
+  mocks.txExecute.mockResolvedValue({ rows: [] })
+  mocks.findByTriggerMessageId.mockResolvedValue(null)
+  mocks.hasNewerThan.mockResolvedValue(false)
+  mocks.markPendingSkippedExcept.mockResolvedValue(0)
+  mocks.upsert.mockResolvedValue(draftRow())
 })
 
 describe("listPending", () => {
@@ -279,5 +305,62 @@ describe("mark — status transitions", () => {
     expect(mocks.markStatus).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: "ws-other" }),
     )
+  })
+})
+
+describe("recordLatest", () => {
+  const input = {
+    workspaceId: WORKSPACE_ID,
+    conversationId: CONVERSATION_ID,
+    triggerMessageId: "2000",
+    content: "Newer suggestion",
+    reason: "ai_paused" as const,
+  }
+
+  test("skips only older pending turns and stores the new draft in one locked transaction", async () => {
+    mocks.markPendingSkippedExcept.mockResolvedValue(1)
+
+    const result = await aiDraftService.recordLatest(input)
+
+    expect(mocks.transaction).toHaveBeenCalledTimes(1)
+    expect(mocks.txExecute).toHaveBeenCalledTimes(1)
+    expect(mocks.markPendingSkippedExcept).toHaveBeenCalledWith(
+      expect.objectContaining({
+        exceptTriggerMessageId: "2000",
+        skipReason: "new_customer_message",
+      }),
+      expect.objectContaining({ execute: mocks.txExecute }),
+    )
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining({ execute: mocks.txExecute }),
+    )
+    expect(result).toEqual({
+      status: "recorded",
+      draft: draftRow(),
+      superseded: 1,
+    })
+  })
+
+  test("a newer draft row wins even when the older generation finishes later", async () => {
+    mocks.hasNewerThan.mockResolvedValue(true)
+
+    await expect(aiDraftService.recordLatest(input)).resolves.toEqual({
+      status: "superseded",
+    })
+
+    expect(mocks.markPendingSkippedExcept).not.toHaveBeenCalled()
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  test("an existing row of the same turn is not rewritten", async () => {
+    mocks.findByTriggerMessageId.mockResolvedValue(draftRow())
+
+    await expect(aiDraftService.recordLatest(input)).resolves.toEqual({
+      status: "already_exists",
+    })
+
+    expect(mocks.hasNewerThan).not.toHaveBeenCalled()
+    expect(mocks.upsert).not.toHaveBeenCalled()
   })
 })

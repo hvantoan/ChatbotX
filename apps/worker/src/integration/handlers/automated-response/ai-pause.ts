@@ -30,6 +30,7 @@ export type PausedDraftSkipCode =
   | "no_agent"
   | "not_a_customer_turn"
   | "quota_reached"
+  | "superseded"
   | "failed"
 
 export type PausedDraftOutcome =
@@ -80,7 +81,9 @@ export async function composePausedDraft(input: {
    * Builds the model messages for this turn exactly as the reply path would,
    * from the agent's resolved model list (the AI context is model-bound).
    */
-  buildMessages: (models: AIAgentModelConfig[]) => Promise<ModelMessage[]>
+  buildMessages: (
+    models: AIAgentModelConfig[],
+  ) => Promise<{ messages: ModelMessage[]; summary?: string }>
   /** True for a turn a suggestion may answer at all (customer message with content). */
   draftable: boolean
 }): Promise<PausedDraftOutcome> {
@@ -125,12 +128,13 @@ export async function composePausedDraft(input: {
       kind: "llm",
       override: aiAgentProviderModels.parse(aiAgent.models),
     })
-    const messages = await input.buildMessages(models)
+    const context = await input.buildMessages(models)
 
     const generated = await generateAIReplyText({
       conversation,
       contactInbox: input.contactInbox,
-      messages,
+      messages: context.messages,
+      summary: context.summary,
       aiAgent,
       providers: models,
     })
@@ -142,16 +146,11 @@ export async function composePausedDraft(input: {
       return { status: "skipped", code: "empty_completion" }
     }
 
-    // Only the latest turn is answered: the suggestions of the turns this one
-    // superseded can never be sent, so they are closed. Done only once a new
-    // suggestion exists, so a failed composition never drops the older one.
-    const superseded = await aiDraftService.skipSuperseded({
-      workspaceId,
-      conversationId,
-      exceptTriggerMessageId: triggerMessageId,
-    })
-
-    const draft = await aiDraftService.record({
+    // Only the latest customer turn keeps a pending suggestion. The check,
+    // the supersede transition and this turn's upsert commit in one locked
+    // transaction, so completion order cannot let an older job retire a newer
+    // draft; a failed composition still never drops the older one.
+    const stored = await aiDraftService.recordLatest({
       workspaceId,
       conversationId,
       triggerMessageId,
@@ -159,10 +158,13 @@ export async function composePausedDraft(input: {
       reason,
       aiAgentId: aiAgent.id,
     })
-    if (!draft) {
-      // The row reached a terminal status between the read and the upsert.
+    if (stored.status === "already_exists") {
       return { status: "skipped", code: "already_drafted" }
     }
+    if (stored.status === "superseded") {
+      return { status: "skipped", code: "superseded" }
+    }
+    const { draft, superseded } = stored
 
     logger.info(
       {

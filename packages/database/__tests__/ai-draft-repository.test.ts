@@ -159,3 +159,49 @@ describe("aiDraftRepository.markPendingSkipped", () => {
     ).resolves.toBe(2)
   })
 })
+
+describe("aiDraftRepository.markPendingSkippedExcept", () => {
+  test("skips only turns older than the trigger being recorded", async () => {
+    const { tx, where } = buildUpdateTx([{ id: "draft-1" }])
+
+    await expect(
+      aiDraftRepository.markPendingSkippedExcept(
+        {
+          ...SCOPE,
+          exceptTriggerMessageId: "2000",
+          skipReason: "new_customer_message",
+        },
+        tx,
+      ),
+    ).resolves.toBe(1)
+
+    const query = dialect.sqlToQuery(
+      where.mock.calls[0]?.[0] as Parameters<typeof dialect.sqlToQuery>[0],
+    )
+    expect(query.sql).toContain('"triggerMessageId" < $')
+    expect(query.sql).not.toContain('"triggerMessageId" <> $')
+  })
+})
+
+describe("aiDraftRepository.hasNewerThan", () => {
+  test("counts a newer draft row even after it left pending", async () => {
+    const limit = vi.fn().mockResolvedValue([{ id: "draft-newer" }])
+    const where = vi.fn().mockReturnValue({ limit })
+    const from = vi.fn().mockReturnValue({ where })
+    const select = vi.fn().mockReturnValue({ from })
+    const tx = { select } as unknown as DatabaseClient
+
+    await expect(
+      aiDraftRepository.hasNewerThan(
+        { ...SCOPE, triggerMessageId: "1000" },
+        tx,
+      ),
+    ).resolves.toBe(true)
+
+    const query = dialect.sqlToQuery(
+      where.mock.calls[0]?.[0] as Parameters<typeof dialect.sqlToQuery>[0],
+    )
+    expect(query.sql).toContain('"triggerMessageId" > $')
+    expect(query.sql).not.toContain('"status"')
+  })
+})

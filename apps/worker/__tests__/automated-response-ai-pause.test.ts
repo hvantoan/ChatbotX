@@ -35,8 +35,7 @@ const mocks = vi.hoisted(() => ({
   replyWithMatchingProducts: vi.fn(async () => false),
   recordStaffReply: vi.fn(async () => undefined),
   findByTrigger: vi.fn(),
-  skipSuperseded: vi.fn(),
-  recordDraft: vi.fn(),
+  recordLatestDraft: vi.fn(),
   listPending: vi.fn(),
   markDraft: vi.fn(),
   isBotMessageQuotaReached: vi.fn(async () => false),
@@ -85,8 +84,7 @@ vi.mock("@inboxos.io/business", () => ({
     findByTrigger: mocks.findByTrigger,
     listPending: mocks.listPending,
     mark: mocks.markDraft,
-    record: mocks.recordDraft,
-    skipSuperseded: mocks.skipSuperseded,
+    recordLatest: mocks.recordLatestDraft,
   },
   getContactInputAttachments: () => [],
   workspaceService: {
@@ -235,6 +233,7 @@ beforeEach(() => {
   // `vi.clearAllMocks()` clears calls, not a `mockResolvedValue` override set by
   // an earlier test, so every default a test can change is restored here.
   mocks.isBotMessageQuotaReached.mockResolvedValue(false)
+  mocks.getOrInitContext.mockResolvedValue(null)
   mocks.replyWithMatchingProducts.mockResolvedValue(false)
   mocks.findDefaultAgent.mockResolvedValue({
     id: "agent-1",
@@ -281,49 +280,51 @@ beforeEach(() => {
     async (input: { triggerMessageId: string }) =>
       mocks.drafts.get(draftKey(input.triggerMessageId)) ?? null,
   )
-  mocks.skipSuperseded.mockImplementation(
-    (input: {
-      exceptTriggerMessageId: string
-      resolvedAt?: Date
-    }): Promise<number> => {
-      let skipped = 0
-      for (const [key, draft] of mocks.drafts) {
-        if (key === draftKey(input.exceptTriggerMessageId)) {
-          continue
-        }
-        if (draft.status !== "pending") {
-          continue
-        }
-        mocks.drafts.set(key, {
-          ...draft,
-          status: "skipped",
-          skipReason: "new_customer_message",
-        })
-        skipped += 1
-      }
-      return skipped
-    },
-  )
-  mocks.recordDraft.mockImplementation(
+  mocks.recordLatestDraft.mockImplementation(
     (input: {
       triggerMessageId: string
       content: string
       reason: string
-    }): Promise<DraftRow | null> => {
+    }): Promise<
+      | { status: "recorded"; draft: DraftRow; superseded: number }
+      | { status: "already_exists" }
+      | { status: "superseded" }
+    > => {
       const key = draftKey(input.triggerMessageId)
-      const existing = mocks.drafts.get(key)
-      if (existing && existing.status !== "pending") {
-        return null
+      if (mocks.drafts.has(key)) {
+        return { status: "already_exists" }
+      }
+      if (
+        [...mocks.drafts.values()].some(
+          (draft) => draft.triggerMessageId > input.triggerMessageId,
+        )
+      ) {
+        return { status: "superseded" }
+      }
+      let superseded = 0
+      for (const [draftKeyValue, draft] of mocks.drafts) {
+        if (
+          draft.status !== "pending" ||
+          draft.triggerMessageId >= input.triggerMessageId
+        ) {
+          continue
+        }
+        mocks.drafts.set(draftKeyValue, {
+          ...draft,
+          status: "skipped",
+          skipReason: "new_customer_message",
+        })
+        superseded += 1
       }
       const row: DraftRow = {
-        id: existing?.id ?? `draft-${mocks.nextDraftId++}`,
+        id: `draft-${mocks.nextDraftId++}`,
         triggerMessageId: input.triggerMessageId,
         content: input.content,
         reason: input.reason,
         status: "pending",
       }
       mocks.drafts.set(key, row)
-      return row
+      return { status: "recorded", draft: row, superseded }
     },
   )
 })
@@ -345,8 +346,8 @@ describe("AC-01: a paused conversation calls no model at either AI call site", (
 
     expect(mocks.replyByAI).not.toHaveBeenCalled()
     expect(mocks.generateAIReplyText).toHaveBeenCalledTimes(1)
-    expect(mocks.recordDraft).toHaveBeenCalledTimes(1)
-    expect(mocks.recordDraft).toHaveBeenCalledWith(
+    expect(mocks.recordLatestDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.recordLatestDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         reason: "ai_paused",
         triggerMessageId: triggerMessage.id,
@@ -355,6 +356,28 @@ describe("AC-01: a paused conversation calls no model at either AI call site", (
     )
     expect(pendingDrafts()).toHaveLength(1)
     expect(pendingDrafts()[0]?.reason).toBe("ai_paused")
+  })
+
+  test("passes the rolling conversation summary to the generate-only prompt", async () => {
+    mocks.getOrInitContext.mockResolvedValue({
+      markerMessageId: null,
+      history: [{ role: "user", content: "Earlier turn" }],
+      summary: "The customer is choosing an appointment time.",
+    })
+    mocks.resolveAiPause.mockResolvedValue({
+      paused: true,
+      reason: "conversation",
+      resumeAt: null,
+      source: null,
+    })
+
+    await runJob()
+
+    expect(mocks.generateAIReplyText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: "The customer is choosing an appointment time.",
+      }),
+    )
   })
 
   test("the Global Router path is never reached while paused", async () => {
@@ -492,7 +515,7 @@ describe("AC-03: the same job delivered twice answers one turn once", () => {
     expect(mocks.drafts.size).toBe(1)
     expect(pendingDrafts()).toHaveLength(1)
     expect(mocks.generateAIReplyText).toHaveBeenCalledTimes(1)
-    expect(mocks.recordDraft).toHaveBeenCalledTimes(1)
+    expect(mocks.recordLatestDraft).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -514,8 +537,8 @@ describe("AC-04: only the latest customer turn keeps a pending draft", () => {
 
     await runJob()
 
-    expect(mocks.skipSuperseded).toHaveBeenCalledWith(
-      expect.objectContaining({ exceptTriggerMessageId: triggerMessage.id }),
+    expect(mocks.recordLatestDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ triggerMessageId: triggerMessage.id }),
     )
     expect(pendingDrafts()).toHaveLength(1)
     expect(pendingDrafts()[0]?.triggerMessageId).toBe(triggerMessage.id)
@@ -526,6 +549,29 @@ describe("AC-04: only the latest customer turn keeps a pending draft", () => {
       }),
     )
     expect(mocks.generateAIReplyText).toHaveBeenCalledTimes(1)
+  })
+
+  test("a pending newer turn is never skipped when the older generation finishes later", async () => {
+    mocks.drafts.set("message-4", {
+      id: "draft-newer",
+      triggerMessageId: "message-4",
+      content: "newer suggestion",
+      reason: "ai_paused",
+      status: "pending",
+    })
+    mocks.resolveAiPause.mockResolvedValue({
+      paused: true,
+      reason: "conversation",
+      resumeAt: null,
+      source: null,
+    })
+
+    await runJob()
+
+    expect(mocks.drafts.get("message-4")).toEqual(
+      expect.objectContaining({ status: "pending" }),
+    )
+    expect(mocks.drafts.has(triggerMessage.id)).toBe(false)
   })
 
   test("a terminal draft of the same turn is never regenerated", async () => {

@@ -3,8 +3,9 @@ import {
   type DatabaseClient,
   db,
   eq,
+  gt,
   inArray,
-  ne,
+  lt,
   sql,
 } from "../../client"
 import type {
@@ -30,6 +31,8 @@ export type MarkAiDraftTerminalStatus = Exclude<AiDraftStatus, "pending">
 export type MarkAiDraftStatusInput = {
   workspaceId: string
   draftId: string
+  /** Optional owning-conversation guard for send-time draft attribution. */
+  conversationId?: string
   status: MarkAiDraftTerminalStatus
   /** Required for `skipped`, must stay unset otherwise. */
   skipReason?: AiDraftSkipReason | null
@@ -39,10 +42,17 @@ export type MarkAiDraftStatusInput = {
   resolvedAt?: Date
 }
 
-const draftScope = (input: { workspaceId: string; draftId: string }) =>
+const draftScope = (input: {
+  workspaceId: string
+  draftId: string
+  conversationId?: string
+}) =>
   and(
     eq(aiDraftModel.workspaceId, input.workspaceId),
     eq(aiDraftModel.id, input.draftId),
+    input.conversationId
+      ? eq(aiDraftModel.conversationId, input.conversationId)
+      : undefined,
   )
 
 /**
@@ -227,9 +237,10 @@ export const aiDraftRepository = {
   },
 
   /**
-   * Skips every pending draft of the conversation except the turn named, e.g.
-   * when a newer customer message takes over the reply. Returns how many were
-   * skipped.
+   * Skips the pending drafts of turns older than the turn named. Trigger
+   * message ids are snowflakes, so this compares the customer-turn order rather
+   * than the order in which concurrent generation jobs happened to finish.
+   * Returns how many were skipped.
    */
   async markPendingSkippedExcept(
     input: {
@@ -252,12 +263,35 @@ export const aiDraftRepository = {
         and(
           eq(aiDraftModel.workspaceId, input.workspaceId),
           eq(aiDraftModel.conversationId, input.conversationId),
-          ne(aiDraftModel.triggerMessageId, input.exceptTriggerMessageId),
+          lt(aiDraftModel.triggerMessageId, input.exceptTriggerMessageId),
           eq(aiDraftModel.status, "pending"),
         ),
       )
       .returning({ id: aiDraftModel.id })
     return rows.length
+  },
+
+  /** True when a newer customer turn already has a draft row of any status. */
+  async hasNewerThan(
+    input: {
+      workspaceId: string
+      conversationId: string
+      triggerMessageId: string
+    },
+    tx: DatabaseClient = db,
+  ): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: aiDraftModel.id })
+      .from(aiDraftModel)
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          eq(aiDraftModel.conversationId, input.conversationId),
+          gt(aiDraftModel.triggerMessageId, input.triggerMessageId),
+        ),
+      )
+      .limit(1)
+    return Boolean(row)
   },
 
   /**

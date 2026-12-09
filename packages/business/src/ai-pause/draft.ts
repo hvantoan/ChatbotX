@@ -1,3 +1,4 @@
+import { db, sql } from "@inboxos.io/database/client"
 import type {
   AiDraftReason,
   AiDraftSkipReason,
@@ -25,11 +26,18 @@ export type MarkAiDraftInput = {
   /** Why a `skipped` draft never went out (required for `skipped`). */
   skipReason?: AiDraftSkipReason | null
   resolvedAt?: Date
+  /** Optional owning-conversation guard, used when a send attributes the draft. */
+  conversationId?: string
   /** A signed-in member's conversation scope; omitted means workspace-level (token). */
   accessScope?: ConversationMemberScope
 }
 
 const DEFAULT_PENDING_LIMIT = 20
+
+export type RecordLatestAiDraftResult =
+  | { status: "recorded"; draft: AiDraftModel; superseded: number }
+  | { status: "already_exists" }
+  | { status: "superseded" }
 
 /**
  * The suggestions the AI produced while it was not allowed to answer, and their
@@ -84,36 +92,65 @@ class AiDraftService extends BaseService {
   }
 
   /**
-   * Stores a composed suggestion, keyed by the customer turn it answers: a
-   * retried worker updates the same row instead of stacking a duplicate.
-   * `null` when that turn already reached a terminal status.
+   * Stores the draft of the newest completed turn atomically with the supersede
+   * transition. The per-conversation advisory lock serializes concurrent
+   * generation finishes; inside it, any newer draft row means this older turn
+   * lost regardless of which model call finished first, and only strictly older
+   * pending turns are skipped. A failed newer composition never reaches this
+   * method, so it still never drops the older suggestion.
    */
-  async record(input: {
+  async recordLatest(input: {
     workspaceId: string
     conversationId: string
     triggerMessageId: string
     content: string
     reason: AiDraftReason
     aiAgentId?: string | null
-  }): Promise<AiDraftModel | null> {
-    return await aiDraftRepository.upsert(input)
+    resolvedAt?: Date
+  }): Promise<RecordLatestAiDraftResult> {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`ai-draft-turns:${input.workspaceId}:${input.conversationId}`}, 0))`,
+      )
+      const existing = await aiDraftRepository.findByTriggerMessageId(input, tx)
+      if (existing) {
+        return { status: "already_exists" }
+      }
+      if (await aiDraftRepository.hasNewerThan(input, tx)) {
+        return { status: "superseded" }
+      }
+      const superseded = await aiDraftRepository.markPendingSkippedExcept(
+        {
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+          exceptTriggerMessageId: input.triggerMessageId,
+          skipReason: "new_customer_message",
+          resolvedAt: input.resolvedAt,
+        },
+        tx,
+      )
+      const draft = await aiDraftRepository.upsert(input, tx)
+      if (!draft) {
+        return { status: "already_exists" }
+      }
+      return { status: "recorded", draft, superseded }
+    })
   }
 
-  /**
-   * A newer customer message supersedes the drafts of the turns before it: only
-   * the latest turn is answered, so the older suggestions can never be sent.
-   * The draft of `exceptTriggerMessageId` is kept `pending`.
-   */
-  async skipSuperseded(input: {
+  /** Requires a pending draft of this conversation before a send creates its message. */
+  async requirePending(input: {
     workspaceId: string
     conversationId: string
-    exceptTriggerMessageId: string
-    resolvedAt?: Date
-  }): Promise<number> {
-    return await aiDraftRepository.markPendingSkippedExcept({
-      ...input,
-      skipReason: "new_customer_message",
+    draftId: string
+  }): Promise<AiDraftModel> {
+    const draft = await aiDraftRepository.findPendingById({
+      workspaceId: input.workspaceId,
+      draftId: input.draftId,
     })
+    if (!draft || draft.conversationId !== input.conversationId) {
+      throw notFoundException("AI draft not found")
+    }
+    return draft
   }
 
   /**
@@ -169,6 +206,7 @@ class AiDraftService extends BaseService {
     const row = await aiDraftRepository.markStatus({
       workspaceId: input.workspaceId,
       draftId: input.draftId,
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       status,
       skipReason: status === "skipped" ? (input.skipReason ?? null) : null,
       sentMessageId:
