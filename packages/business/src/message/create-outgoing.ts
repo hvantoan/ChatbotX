@@ -121,6 +121,27 @@ type CopyableMediaLibraryFile = {
   size: number
 }
 
+/**
+ * Deletes only objects created for this send. Media Library sources are never
+ * passed here: `uploadedFiles` contains either device uploads or their
+ * conversation-scoped copies.
+ */
+const deleteUploadedFilesBestEffort = async (
+  uploadedFiles: UploadedFile[],
+): Promise<void> => {
+  const results = await Promise.allSettled(
+    uploadedFiles.map((file) => uploader.deleteObject(file.originPath)),
+  )
+  for (const result of results) {
+    if (result.status === "rejected") {
+      logger.warn(
+        { err: result.reason },
+        "Failed to delete an orphaned outgoing-message attachment",
+      )
+    }
+  }
+}
+
 const copyMediaLibraryFileToConversationAttachment = async (props: {
   mediaLibraryFile: CopyableMediaLibraryFile
   workspaceId: string
@@ -420,6 +441,17 @@ export const createOutgoing = async (props: {
       })
     : conversation
 
+  if (parsedInput.aiDraftResolution) {
+    // Cheap precheck before storage work: an already-stale draft must not make
+    // orphaned uploads or Media Library copies. The post-upload check below is
+    // still required because the turn can be superseded while files copy.
+    await aiDraftService.requirePending({
+      workspaceId: conversation.workspaceId,
+      conversationId: targetConversation.id,
+      draftId: parsedInput.aiDraftResolution.draftId,
+    })
+  }
+
   let uploadedFiles: UploadedFile[] = []
   if (
     "files" in parsedInput &&
@@ -443,14 +475,20 @@ export const createOutgoing = async (props: {
   }
 
   if (parsedInput.aiDraftResolution) {
-    // Re-check only after slow attachment work: a draft superseded meanwhile
-    // is rejected before any outgoing row exists. The tiny remaining race with
-    // creation is compensated below.
-    await aiDraftService.requirePending({
-      workspaceId: conversation.workspaceId,
-      conversationId: targetConversation.id,
-      draftId: parsedInput.aiDraftResolution.draftId,
-    })
+    // Re-check after slow attachment work: a draft superseded meanwhile is
+    // rejected before any outgoing row exists, and only this send's new
+    // objects are removed. The tiny remaining race with creation is
+    // compensated below.
+    try {
+      await aiDraftService.requirePending({
+        workspaceId: conversation.workspaceId,
+        conversationId: targetConversation.id,
+        draftId: parsedInput.aiDraftResolution.draftId,
+      })
+    } catch (error) {
+      await deleteUploadedFilesBestEffort(uploadedFiles)
+      throw error
+    }
   }
 
   const repository = await createMessageRepository()

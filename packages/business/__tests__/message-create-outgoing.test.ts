@@ -13,6 +13,8 @@ const mockFindOrCreate = vi.fn()
 const mockPrepareProductMessage = vi.fn()
 const mockFindMediaFilesByIds = vi.fn()
 const mockCopyObject = vi.fn()
+const mockDeleteObject = vi.fn()
+const mockUploadMultipleFiles = vi.fn(async () => [])
 const mockQueueMessageCreatedEvent = vi.fn()
 const mockQueueWorkspaceRealtimeEvent = vi.fn()
 const mockUpdateSendError = vi.fn()
@@ -32,8 +34,12 @@ vi.mock("@inboxos.io/database/repositories", () => ({
 vi.mock("@inboxos.io/filesystem", () => ({
   guessFileTypeFromMimeType: vi.fn(() => "image"),
   pathJoin: (...parts: string[]) => parts.join("/"),
-  uploader: { copyObject: mockCopyObject, getPresignedDownload: vi.fn() },
-  uploadMultipleFiles: vi.fn(async () => []),
+  uploader: {
+    copyObject: mockCopyObject,
+    deleteObject: mockDeleteObject,
+    getPresignedDownload: vi.fn(),
+  },
+  uploadMultipleFiles: mockUploadMultipleFiles,
 }))
 
 vi.mock("@inboxos.io/realtime-protocol", () => ({
@@ -153,6 +159,7 @@ describe("messageService.createOutgoing", () => {
     mockChatQueueAdd.mockResolvedValue(undefined)
     mockQueueMessageCreatedEvent.mockResolvedValue(undefined)
     mockQueueWorkspaceRealtimeEvent.mockResolvedValue(undefined)
+    mockDeleteObject.mockResolvedValue(undefined)
   })
 
   test("resolves an attributed AI draft with the sent message before the staff-reply hook", async () => {
@@ -239,7 +246,16 @@ describe("messageService.createOutgoing", () => {
     ).rejects.toBe(failure)
   })
 
-  test("a draft already superseded before creation leaves no outgoing row", async () => {
+  test("an already-stale draft is rejected before copying attachments", async () => {
+    mockFindMediaFilesByIds.mockResolvedValue([
+      {
+        id: "media-1",
+        path: "library/original.jpg",
+        name: "photo.jpg",
+        mimeType: "image/jpeg",
+        size: 10,
+      },
+    ])
     mockRequirePendingDraft.mockRejectedValueOnce(
       new Error("AI draft not found"),
     )
@@ -250,12 +266,54 @@ describe("messageService.createOutgoing", () => {
         contactInbox: contactInbox as never,
         input: {
           text: "Use this answer",
+          mediaFileId: "media-1",
           aiDraftResolution: { draftId: "draft-1", status: "used" },
-        },
+        } as never,
         user: { id: "user-1" } as never,
       }),
     ).rejects.toThrow("AI draft not found")
 
+    expect(mockCopyObject).not.toHaveBeenCalled()
+    expect(mockDeleteObject).not.toHaveBeenCalled()
+    expect(mockRepositoryCreate).not.toHaveBeenCalled()
+    expect(mockUpdateSendError).not.toHaveBeenCalled()
+    expect(mockChatQueueAdd).not.toHaveBeenCalled()
+  })
+
+  test("a draft superseded during attachment copy deletes only the new object", async () => {
+    mockFindMediaFilesByIds.mockResolvedValue([
+      {
+        id: "media-1",
+        path: "library/original.jpg",
+        name: "photo.jpg",
+        mimeType: "image/jpeg",
+        size: 10,
+      },
+    ])
+    mockRequirePendingDraft
+      .mockResolvedValueOnce({ id: "draft-1" })
+      .mockRejectedValueOnce(new Error("AI draft not found"))
+
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: contactInbox as never,
+        input: {
+          text: "Use this answer",
+          mediaFileId: "media-1",
+          aiDraftResolution: { draftId: "draft-1", status: "used" },
+        } as never,
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toThrow("AI draft not found")
+
+    const copiedPath = "public/space/ws-1/conversations/conv-1/generated-id"
+    expect(mockCopyObject).toHaveBeenCalledWith(
+      "library/original.jpg",
+      copiedPath,
+    )
+    expect(mockDeleteObject).toHaveBeenCalledWith(copiedPath)
+    expect(mockDeleteObject).not.toHaveBeenCalledWith("library/original.jpg")
     expect(mockRepositoryCreate).not.toHaveBeenCalled()
     expect(mockUpdateSendError).not.toHaveBeenCalled()
     expect(mockChatQueueAdd).not.toHaveBeenCalled()
