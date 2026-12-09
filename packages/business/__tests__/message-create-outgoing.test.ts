@@ -16,6 +16,8 @@ const mockCopyObject = vi.fn()
 const mockQueueMessageCreatedEvent = vi.fn()
 const mockQueueWorkspaceRealtimeEvent = vi.fn()
 const mockUpdateSendError = vi.fn()
+const mockRequirePendingDraft = vi.fn()
+const mockMarkDraft = vi.fn()
 
 vi.mock("@inboxos.io/database/repositories", () => ({
   createMessageRepository: mockCreateMessageRepository,
@@ -58,6 +60,13 @@ vi.mock("@inboxos.io/worker-config", () => ({
   chatQueue: { add: mockChatQueueAdd },
   IntegrationJobAction: { sendFlow: "sendFlow" },
   integrationQueue: { add: mockIntegrationQueueAdd },
+}))
+
+vi.mock("../src/ai-pause/draft", () => ({
+  aiDraftService: {
+    requirePending: mockRequirePendingDraft,
+    mark: mockMarkDraft,
+  },
 }))
 
 vi.mock("../src/contact-inbox/service", () => ({
@@ -139,9 +148,58 @@ describe("messageService.createOutgoing", () => {
       updateSendError: mockUpdateSendError,
     })
     mockUpdateSendError.mockResolvedValue({ id: "msg-1" })
+    mockRequirePendingDraft.mockResolvedValue({ id: "draft-1" })
+    mockMarkDraft.mockResolvedValue({ id: "draft-1", status: "used" })
     mockChatQueueAdd.mockResolvedValue(undefined)
     mockQueueMessageCreatedEvent.mockResolvedValue(undefined)
     mockQueueWorkspaceRealtimeEvent.mockResolvedValue(undefined)
+  })
+
+  test("resolves an attributed AI draft with the sent message before the staff-reply hook", async () => {
+    await createOutgoing({
+      conversation: conversation as never,
+      contactInbox: contactInbox as never,
+      input: {
+        text: "Use this answer",
+        aiDraftResolution: { draftId: "draft-1", status: "edited" },
+      },
+      user: { id: "user-1" } as never,
+    })
+
+    expect(mockRequirePendingDraft).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      conversationId: "conv-1",
+      draftId: "draft-1",
+    })
+    expect(mockMarkDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        conversationId: "conv-1",
+        draftId: "draft-1",
+        status: "edited",
+        sentMessageId: "msg-1",
+      }),
+    )
+    expect(mockMarkDraft.mock.invocationCallOrder[0]).toBeLessThan(
+      mockMarkAgentReplied.mock.invocationCallOrder[0] ?? 0,
+    )
+  })
+
+  test("refuses draft attribution on a non-text send before queueing anything", async () => {
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: contactInbox as never,
+        input: {
+          flowId: "flow-1",
+          aiDraftResolution: { draftId: "draft-1", status: "used" },
+        } as never,
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toThrow("outgoing text message")
+
+    expect(mockFlowExists).not.toHaveBeenCalled()
+    expect(mockIntegrationQueueAdd).not.toHaveBeenCalled()
   })
 
   test("uses one shared timestamp for the message and conversation agent-replied fields", async () => {

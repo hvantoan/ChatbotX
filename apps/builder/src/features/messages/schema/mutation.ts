@@ -157,6 +157,21 @@ export const createMessageRequest = z
         .describe(
           "When true, sends as a comment-anchored private reply DM instead of a public comment reply.",
         ),
+      aiDraftResolution: z
+        .object({
+          draftId: zodBigintAsString().describe(
+            "Pending AI draft id (numeric string) this outgoing text realizes, from aiPause.listDrafts.",
+          ),
+          status: z
+            .enum(["used", "edited"])
+            .describe(
+              "Use `used` when the draft text is sent unchanged, or `edited` when the member changed it first.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Optional explicit attribution for an AI draft sent as this text message. The draft is resolved with the created message id before staff auto-pause skips unrelated pending drafts.",
+        ),
     }),
   )
 export type CreateMessageRequest = z.infer<typeof createMessageRequest>

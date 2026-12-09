@@ -37,6 +37,7 @@ import {
   IntegrationJobAction,
   integrationQueue,
 } from "@inboxos.io/worker-config"
+import { aiDraftService } from "../ai-pause/draft"
 import { contactInboxService } from "../contact-inbox/service"
 import { conversationService } from "../conversation/service"
 import {
@@ -88,6 +89,16 @@ type CreateOutgoingInput = (
    * handler). Overrides the `isPrivateReply`-derived default when set.
    */
   contentAttributes?: Record<string, unknown> | null
+  /**
+   * The pending AI suggestion this outgoing text realizes. `used` means the
+   * suggestion went out unchanged, `edited` means the member changed it first.
+   * It is resolved with this message id before the staff-reply auto-pause can
+   * skip the conversation's other pending drafts.
+   */
+  aiDraftResolution?: {
+    draftId: string
+    status: "edited" | "used"
+  }
   /**
    * Buttons sent with the text, the same shape a flow's button message uses.
    * Pair them with a `contentAttributes` button template so the row (inbox
@@ -303,6 +314,16 @@ export const createOutgoing = async (props: {
     ? ({ kind: "agent", userId: user.id } as const)
     : ({ kind: "other" } as const)
 
+  if (
+    parsedInput.aiDraftResolution &&
+    !("text" in parsedInput && parsedInput.text)
+  ) {
+    throw validationException(
+      "aiDraftResolution",
+      "An AI draft can only be attributed to an outgoing text message",
+    )
+  }
+
   if ("flowId" in parsedInput) {
     // The worker resolves the flow inside the conversation's workspace and
     // fails asynchronously when it is missing; reject it here so the caller
@@ -396,6 +417,14 @@ export const createOutgoing = async (props: {
       })
     : conversation
 
+  if (parsedInput.aiDraftResolution) {
+    await aiDraftService.requirePending({
+      workspaceId: conversation.workspaceId,
+      conversationId: targetConversation.id,
+      draftId: parsedInput.aiDraftResolution.draftId,
+    })
+  }
+
   let uploadedFiles: UploadedFile[] = []
   if (
     "files" in parsedInput &&
@@ -482,6 +511,20 @@ export const createOutgoing = async (props: {
       ...attachment,
       url: getPublicFileUrl(attachment.originPath, storageUrl),
     })),
+  }
+
+  if (parsedInput.aiDraftResolution) {
+    // The draft has become this outgoing row. Resolve it before
+    // `recordAgentReply` below: that staff-reply hook skips only the other,
+    // still-pending drafts instead of rewriting this terminal row.
+    await aiDraftService.mark({
+      workspaceId: conversation.workspaceId,
+      conversationId: targetConversation.id,
+      draftId: parsedInput.aiDraftResolution.draftId,
+      status: parsedInput.aiDraftResolution.status,
+      sentMessageId: message.id,
+      resolvedAt: now,
+    })
   }
 
   await queueMessageCreatedEvent(
