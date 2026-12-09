@@ -16,6 +16,7 @@ import {
   resolveInboxReplyKind,
 } from "@inboxos.io/utils/inbox-image-support"
 import { useHookFormAction } from "@next-safe-action/adapter-react-hook-form/hooks"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   HandIcon,
   ImageIcon,
@@ -36,6 +37,7 @@ import {
 } from "react"
 import { Controller, useWatch } from "react-hook-form"
 import { toast } from "sonner"
+import { AiDraftPanel } from "@/features/ai-pause/components/ai-draft-panel"
 import { useThreadControl } from "@/features/conversations/hooks/use-thread-control"
 import { InboxIcon } from "@/features/inboxes/components/inbox-icon"
 import { MediaLibraryTrigger } from "@/features/media-library/components/media-library-trigger"
@@ -44,6 +46,7 @@ import { QuickRepliesPopover } from "@/features/saved-replies/quick-replies-popo
 import type { SavedReplyResource } from "@/features/saved-replies/schema/resource"
 import { authClient } from "@/lib/auth/auth-client"
 import { shouldSendOnEnter } from "@/lib/keyboard/should-send-on-enter"
+import { orpc } from "@/lib/orpc/query"
 import { useChatStore } from "../../chat/store/chat-store-provider"
 import { createMessageAction } from "../actions/create-message.action"
 import {
@@ -90,6 +93,7 @@ type SelectedMediaFile = Pick<
 export const MessageInput = () => {
   const t = useTranslations()
   const session = authClient.useSession()
+  const queryClient = useQueryClient()
 
   const isTouchDevice = useIsTouchDevice()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -97,6 +101,12 @@ export const MessageInput = () => {
   const [selectedMediaFiles, setSelectedMediaFiles] = useState<
     SelectedMediaFile[]
   >([])
+  // The AI draft the agent chose to use. Kept until the text is sent (or the
+  // composer is emptied) so a send can attribute the draft as used/edited.
+  const [usedAiDraft, setUsedAiDraft] = useState<{
+    id: string
+    content: string
+  } | null>(null)
 
   const {
     appendMessage,
@@ -396,10 +406,24 @@ export const MessageInput = () => {
     }
 
     const replyTarget = replyToMessage ?? lastContactComment
+    // The draft the agent chose to use rides along with the message that
+    // realizes it, so the worker attributes it instead of skipping it as an
+    // unrelated staff reply. Changed text makes it `edited`, not `used`.
+    const aiDraftResolution =
+      usedAiDraft && form.getValues("text")
+        ? {
+            draftId: usedAiDraft.id,
+            status:
+              form.getValues("text") === usedAiDraft.content
+                ? ("used" as const)
+                : ("edited" as const),
+          }
+        : undefined
     const values = {
       ...form.getValues(),
       clientId: createId(),
       bypassThreadControlLock,
+      aiDraftResolution,
       replyToMessageId: replyTarget?.id,
       replyToMessageCreatedAt: replyTarget?.createdAt ?? undefined,
       isPrivateReply: replyToMessage ? isPrivateReply : undefined,
@@ -430,6 +454,10 @@ export const MessageInput = () => {
     form.setValue("mediaFileIds", [])
     setSelectedMediaFiles([])
     setReplyToMessage(null)
+    if (aiDraftResolution) {
+      setUsedAiDraft(null)
+      queryClient.invalidateQueries({ queryKey: orpc.aiPauseAPIs.key() })
+    }
     textareaRef.current?.focus()
   }, [
     appendOptimistic,
@@ -441,11 +469,13 @@ export const MessageInput = () => {
     isPrivateReply,
     isSendLocked,
     lastContactComment,
+    queryClient,
     replyToMessage,
     replyKind,
     selectedMediaFiles,
     setReplyToMessage,
     updateSendQueue,
+    usedAiDraft,
   ])
 
   // Memoize keyboard handler
@@ -551,6 +581,21 @@ export const MessageInput = () => {
     control: form.control,
     name: "files",
   })
+  const composerText = useWatch({ control: form.control, name: "text" })
+
+  // A used draft is only "in the composer" while its text is: clearing the
+  // textarea brings the panel back, so the suggestion is never lost by
+  // accident.
+  useEffect(() => {
+    if (usedAiDraft && !composerText?.trim()) {
+      setUsedAiDraft(null)
+    }
+  }, [composerText, usedAiDraft])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on conversation switch
+  useEffect(() => {
+    setUsedAiDraft(null)
+  }, [activeConversationId])
   const hasFiles =
     selectedMediaFiles.length > 0 || (Array.isArray(files) && files.length > 0)
 
@@ -605,208 +650,228 @@ export const MessageInput = () => {
   }
 
   return (
-    <div className="m-3 shrink-0 rounded-xl border pt-2">
-      <Form {...form}>
-        <form
-          aria-label="Message input form"
-          className="flex w-full flex-col"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            await sendMessage()
+    <>
+      {/*
+        Above the composer, never inside it: the draft is the AI's suggestion
+        (worker-produced) and only becomes a message when the agent sends it.
+      */}
+      {conversation && (
+        <AiDraftPanel
+          conversationId={conversation.id}
+          onUse={(text, draftId) => {
+            setContent(text)
+            setUsedAiDraft({ id: draftId, content: text })
+            textareaRef.current?.focus()
           }}
-        >
-          {takeOverOnSend && (
-            <p className="mx-2.5 mb-1 flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 font-semibold text-primary text-sm">
-              <HandIcon aria-hidden className="size-4 shrink-0" />
-              {t("conversationRouting.composer.aiStandbyHint")}
-            </p>
-          )}
-          {sendQueue && isSendLocked && activeConversationId && (
-            <SendQueueNotice
-              heldCount={sendQueue.waiting.length}
-              onContinue={() =>
-                updateSendQueue(activeConversationId, (queue) =>
-                  resumeSendQueue(queue, Date.now()),
-                )
-              }
-              onDiscard={() => {
-                // The rows shown for the dropped messages must go too, or they
-                // would sit in the thread looking sent.
-                markMessagesDeleted(
-                  sendQueue.waiting.flatMap((item) =>
-                    item.optimisticMessageId ? [item.optimisticMessageId] : [],
-                  ),
-                )
-                updateSendQueue(activeConversationId, discardHeldSends)
-              }}
-              reason={sendQueue.holdReason}
-            />
-          )}
-          {replyToMessage && (
-            <div className="mx-2.5 mb-1 flex items-start gap-2 rounded-lg border-primary bg-muted px-3 py-2 text-sm">
-              {isPrivateReply ? (
-                <LockIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
-              ) : (
-                <ReplyIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
-              )}
-              <span className="flex-1 truncate text-muted-foreground">
-                {isPrivateReply && (
-                  <span className="me-1 font-medium text-foreground">
-                    {t("messages.privateReply")}:
-                  </span>
-                )}
-                {replyToMessage.text || t("messages.facebookComment")}
-              </span>
-              <Button
-                aria-label="Clear reply"
-                className="size-4 shrink-0 p-0"
-                onClick={() => setReplyToMessage(null)}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                <XIcon className="size-4" />
-              </Button>
-            </div>
-          )}
-          <div className="mb-1 w-full px-2.5 py-1">
-            <Controller
-              control={form.control}
-              name="text"
-              render={({ field }) => (
-                <QuickRepliesPopover
-                  imageLimit={imageLimit}
-                  inputValue={field.value ?? ""}
-                  onSelect={applySavedReply}
-                >
-                  <Textarea
-                    aria-label={t("actions.typeMessage")}
-                    autoComplete="off"
-                    className="h-16 resize-none border-0 px-1.5 py-1 shadow-none focus:ring-0 focus-visible:ring-0 dark:bg-neutral-900"
-                    enterKeyHint={isTouchDevice ? "enter" : "send"}
-                    placeholder={t("actions.messagePlaceholder")}
-                    {...field}
-                    onKeyDown={onKeyDown}
-                    ref={textareaRef}
-                  />
-                </QuickRepliesPopover>
-              )}
-            />
-          </div>
-          {!isInstagramPostComment && (
-            <div className="px-2">
-              <FileUploadPreview ref={fileUploadRef} />
-              {selectedMediaFiles.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {selectedMediaFiles.map((mediaFile) => (
-                    <MediaFilePreview
-                      key={mediaFile.id}
-                      mediaFile={mediaFile}
-                      onRemove={() => {
-                        setSelectedMediaFiles((current) => {
-                          const next = current.filter(
-                            (f) => f.id !== mediaFile.id,
-                          )
-                          if (next.length > 0) {
-                            form.setValue(
-                              "mediaFileIds",
-                              next.map((f) => f.id),
-                              { shouldValidate: true },
-                            )
-                          } else {
-                            form.resetField("mediaFileIds")
-                          }
-                          return next
-                        })
-                      }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="scrollbar-hide flex w-full items-center gap-2 overflow-x-auto ps-2.5">
-            <div className="min-w-0 flex-1">
-              <InboxIcon
-                channel={
-                  (conversation?.contactInboxes[0]?.channel ??
-                    "webchat") as ChannelType
+          suppressed={usedAiDraft !== null}
+          workspaceId={conversation.workspaceId}
+        />
+      )}
+      <div className="m-3 shrink-0 rounded-xl border pt-2">
+        <Form {...form}>
+          <form
+            aria-label="Message input form"
+            className="flex w-full flex-col"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              await sendMessage()
+            }}
+          >
+            {takeOverOnSend && (
+              <p className="mx-2.5 mb-1 flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 font-semibold text-primary text-sm">
+                <HandIcon aria-hidden className="size-4 shrink-0" />
+                {t("conversationRouting.composer.aiStandbyHint")}
+              </p>
+            )}
+            {sendQueue && isSendLocked && activeConversationId && (
+              <SendQueueNotice
+                heldCount={sendQueue.waiting.length}
+                onContinue={() =>
+                  updateSendQueue(activeConversationId, (queue) =>
+                    resumeSendQueue(queue, Date.now()),
+                  )
                 }
+                onDiscard={() => {
+                  // The rows shown for the dropped messages must go too, or they
+                  // would sit in the thread looking sent.
+                  markMessagesDeleted(
+                    sendQueue.waiting.flatMap((item) =>
+                      item.optimisticMessageId
+                        ? [item.optimisticMessageId]
+                        : [],
+                    ),
+                  )
+                  updateSendQueue(activeConversationId, discardHeldSends)
+                }}
+                reason={sendQueue.holdReason}
+              />
+            )}
+            {replyToMessage && (
+              <div className="mx-2.5 mb-1 flex items-start gap-2 rounded-lg border-primary bg-muted px-3 py-2 text-sm">
+                {isPrivateReply ? (
+                  <LockIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                ) : (
+                  <ReplyIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                )}
+                <span className="flex-1 truncate text-muted-foreground">
+                  {isPrivateReply && (
+                    <span className="me-1 font-medium text-foreground">
+                      {t("messages.privateReply")}:
+                    </span>
+                  )}
+                  {replyToMessage.text || t("messages.facebookComment")}
+                </span>
+                <Button
+                  aria-label="Clear reply"
+                  className="size-4 shrink-0 p-0"
+                  onClick={() => setReplyToMessage(null)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <XIcon className="size-4" />
+                </Button>
+              </div>
+            )}
+            <div className="mb-1 w-full px-2.5 py-1">
+              <Controller
+                control={form.control}
+                name="text"
+                render={({ field }) => (
+                  <QuickRepliesPopover
+                    imageLimit={imageLimit}
+                    inputValue={field.value ?? ""}
+                    onSelect={applySavedReply}
+                  >
+                    <Textarea
+                      aria-label={t("actions.typeMessage")}
+                      autoComplete="off"
+                      className="h-16 resize-none border-0 px-1.5 py-1 shadow-none focus:ring-0 focus-visible:ring-0 dark:bg-neutral-900"
+                      enterKeyHint={isTouchDevice ? "enter" : "send"}
+                      placeholder={t("actions.messagePlaceholder")}
+                      {...field}
+                      onKeyDown={onKeyDown}
+                      ref={textareaRef}
+                    />
+                  </QuickRepliesPopover>
+                )}
               />
             </div>
-
-            <div className="message-toolbar flex shrink-0 items-center gap-2">
-              {!hasFiles && (
-                <InputMenu
-                  bypassThreadControlLock={bypassThreadControlLock}
-                  contactInbox={conversation?.contactInboxes[0]}
-                  onSelectSavedReply={applySavedReply}
-                  setContent={setContent}
+            {!isInstagramPostComment && (
+              <div className="px-2">
+                <FileUploadPreview ref={fileUploadRef} />
+                {selectedMediaFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedMediaFiles.map((mediaFile) => (
+                      <MediaFilePreview
+                        key={mediaFile.id}
+                        mediaFile={mediaFile}
+                        onRemove={() => {
+                          setSelectedMediaFiles((current) => {
+                            const next = current.filter(
+                              (f) => f.id !== mediaFile.id,
+                            )
+                            if (next.length > 0) {
+                              form.setValue(
+                                "mediaFileIds",
+                                next.map((f) => f.id),
+                                { shouldValidate: true },
+                              )
+                            } else {
+                              form.resetField("mediaFileIds")
+                            }
+                            return next
+                          })
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="scrollbar-hide flex w-full items-center gap-2 overflow-x-auto ps-2.5">
+              <div className="min-w-0 flex-1">
+                <InboxIcon
+                  channel={
+                    (conversation?.contactInboxes[0]?.channel ??
+                      "webchat") as ChannelType
+                  }
                 />
-              )}
-              {!isInstagramPostComment && (
-                <>
-                  <Button
-                    aria-label="Attach file"
-                    className="px-2 py-1.5 [&_svg]:size-5"
-                    disabled={selectedMediaFiles.length > 0}
-                    onClick={onClickAttachment}
-                    type="button"
-                    variant="ghost"
-                  >
-                    <PaperclipIcon aria-hidden="true" />
-                  </Button>
-                  <MediaLibraryTrigger
-                    multiple={true}
-                    onSelect={(file) => {
-                      setSelectedMediaFiles([file])
-                      form.setValue("mediaFileIds", [file.id], {
-                        shouldValidate: true,
-                      })
-                    }}
-                    onSelectMultiple={(pickedFiles) => {
-                      setSelectedMediaFiles(pickedFiles)
-                      form.setValue(
-                        "mediaFileIds",
-                        pickedFiles.map((file) => file.id),
-                        { shouldValidate: true },
-                      )
-                    }}
-                    workspaceId={conversation?.workspaceId ?? ""}
-                  >
+              </div>
+
+              <div className="message-toolbar flex shrink-0 items-center gap-2">
+                {!hasFiles && (
+                  <InputMenu
+                    bypassThreadControlLock={bypassThreadControlLock}
+                    contactInbox={conversation?.contactInboxes[0]}
+                    onSelectSavedReply={applySavedReply}
+                    setContent={setContent}
+                  />
+                )}
+                {!isInstagramPostComment && (
+                  <>
                     <Button
-                      aria-label={t("mediaLibrary.openMediaLibrary")}
+                      aria-label="Attach file"
                       className="px-2 py-1.5 [&_svg]:size-5"
-                      disabled={Array.isArray(files) && files.length > 0}
+                      disabled={selectedMediaFiles.length > 0}
+                      onClick={onClickAttachment}
                       type="button"
                       variant="ghost"
                     >
-                      <ImageIcon aria-hidden="true" />
+                      <PaperclipIcon aria-hidden="true" />
                     </Button>
-                  </MediaLibraryTrigger>
-                </>
-              )}
-              <Button
-                aria-label="Send message"
-                className="px-2 py-1.5 [&_svg]:size-5"
-                disabled={
-                  !form.formState.isValid ||
-                  form.formState.isSubmitting ||
-                  isSendLocked
-                }
-                type="submit"
-                variant="ghost"
-              >
-                <SendHorizonalIcon
-                  aria-hidden="true"
-                  height="32px"
-                  width="32px"
-                />
-              </Button>
+                    <MediaLibraryTrigger
+                      multiple={true}
+                      onSelect={(file) => {
+                        setSelectedMediaFiles([file])
+                        form.setValue("mediaFileIds", [file.id], {
+                          shouldValidate: true,
+                        })
+                      }}
+                      onSelectMultiple={(pickedFiles) => {
+                        setSelectedMediaFiles(pickedFiles)
+                        form.setValue(
+                          "mediaFileIds",
+                          pickedFiles.map((file) => file.id),
+                          { shouldValidate: true },
+                        )
+                      }}
+                      workspaceId={conversation?.workspaceId ?? ""}
+                    >
+                      <Button
+                        aria-label={t("mediaLibrary.openMediaLibrary")}
+                        className="px-2 py-1.5 [&_svg]:size-5"
+                        disabled={Array.isArray(files) && files.length > 0}
+                        type="button"
+                        variant="ghost"
+                      >
+                        <ImageIcon aria-hidden="true" />
+                      </Button>
+                    </MediaLibraryTrigger>
+                  </>
+                )}
+                <Button
+                  aria-label="Send message"
+                  className="px-2 py-1.5 [&_svg]:size-5"
+                  disabled={
+                    !form.formState.isValid ||
+                    form.formState.isSubmitting ||
+                    isSendLocked
+                  }
+                  type="submit"
+                  variant="ghost"
+                >
+                  <SendHorizonalIcon
+                    aria-hidden="true"
+                    height="32px"
+                    width="32px"
+                  />
+                </Button>
+              </div>
             </div>
-          </div>
-        </form>
-      </Form>
-    </div>
+          </form>
+        </Form>
+      </div>
+    </>
   )
 }
