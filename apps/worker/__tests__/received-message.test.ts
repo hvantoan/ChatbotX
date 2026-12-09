@@ -274,6 +274,7 @@ const mockReserveLiveCommentWindow = vi.hoisted(() => vi.fn())
 const mockPersistNewContactGoogleClick = vi.hoisted(() =>
   vi.fn(async () => undefined),
 )
+const mockRecordStaffReply = vi.hoisted(() => vi.fn(async () => undefined))
 const mockLookupAndPersistGoogleClick = vi.hoisted(() =>
   vi.fn(async () => undefined),
 )
@@ -296,6 +297,9 @@ const mockFindMessageWithAttachments = vi.hoisted(() =>
 )
 
 vi.mock("@inboxos.io/business", () => ({
+  // A staff-reply echo pauses the AI; this suite only needs the seam to be
+  // callable (its behavior is covered by the ai-pause suites).
+  aiPauseService: { recordStaffReply: mockRecordStaffReply },
   productMessageService: {
     resolveInboundProducts: mockResolveInboundProducts,
   },

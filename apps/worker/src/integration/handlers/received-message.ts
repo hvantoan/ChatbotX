@@ -1,5 +1,6 @@
 import { automatedResponseService } from "@inboxos.io/automated-response"
 import {
+  aiPauseService,
   appointmentService,
   buildContext,
   type ContactInboxTrackingData,
@@ -172,6 +173,7 @@ import {
   awardInboundMessageLeaderboard,
   awardReactionLeaderboard,
 } from "./leaderboard-sources"
+import { isHumanNativeAppEcho, shouldPauseAiForStaffEcho } from "./staff-echo"
 import {
   syncAdLabelsIfAdReferred,
   tagAdReferralOnlyContact,
@@ -1516,6 +1518,28 @@ const persistMessage = async (
   if (isNew && !isOwnSendEcho) {
     await persistNewMessageSideEffects({ ...props, message })
 
+    // A channel echo of a reply a workspace member sent through the channel's
+    // own UI (Meta Business Suite, …) is a staff reply too: it pauses the AI
+    // for the configured window, exactly like a send from the inbox. An echo of
+    // one of OUR sends never gets here (`isOwnSendEcho` above), which is what
+    // keeps a bot/AI send from counting as a staff reply, and a third-party or
+    // Business-AI echo is not the page owner's agent (`isHumanNativeAppEcho`).
+    if (
+      shouldPauseAiForStaffEcho({
+        inbound,
+        isOwnSendEcho,
+        incomingMessage,
+        keepUnread: props.keepUnread,
+        echoOrigin: props.echoOrigin,
+      })
+    ) {
+      await aiPauseService.recordStaffReply({
+        workspaceId: inbox.workspaceId,
+        conversationId: conversation.id,
+        at: message.createdAt,
+      })
+    }
+
     if (isOutgoingDirectMessageEcho && canMarkReadByEcho && !props.keepUnread) {
       const markReadProps = {
         workspaceId: inbox.workspaceId,
@@ -1606,20 +1630,6 @@ export const saveAndBroadcastMessage = async (
     return await persistMessage(props)
   }
 }
-
-/**
- * Only a first-party/unclassified native-app echo is a human reply that closes
- * the waiting window. Third-party app echoes and Business-AI (Meta AI) standby
- * echoes (`keepUnread`) are not the page owner's human agent answering.
- */
-const isHumanNativeAppEcho = (props: {
-  incomingMessage: IncomingMessage
-  keepUnread?: boolean
-  echoOrigin?: EchoOrigin | null
-}): boolean =>
-  props.incomingMessage.messageType === "outgoing" &&
-  !props.keepUnread &&
-  props.echoOrigin !== echoOrigins.enum.thirdParty
 
 const persistNewMessageSideEffects = async (props: {
   inbox: InboxModel

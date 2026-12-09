@@ -1,0 +1,195 @@
+import {
+  aiAgentService,
+  aiDefaultsService,
+  aiDraftService,
+  aiPauseService,
+} from "@inboxos.io/business"
+import {
+  type AIAgentModelConfig,
+  type AiDraftReason,
+  aiAgentProviderModels,
+} from "@inboxos.io/database/partials"
+import type {
+  ContactInboxModel,
+  ConversationModel,
+} from "@inboxos.io/database/types"
+import type { ModelMessage } from "ai"
+import { normalizeError } from "universal-error-normalizer"
+import { isBotMessageQuotaReached } from "../../../lib/is-bot-message-quota-reached"
+import { logger } from "../../../lib/logger"
+import { generateAIReplyText } from "./replies"
+
+/**
+ * Why a paused turn produced no suggestion. Logged, never stored: the draft row
+ * only ever carries `ai_paused` or `bot_off` as its `reason`.
+ */
+export type PausedDraftSkipCode =
+  | "already_drafted"
+  | "empty_completion"
+  | "kill_switch"
+  | "no_agent"
+  | "not_a_customer_turn"
+  | "quota_reached"
+  | "failed"
+
+export type PausedDraftOutcome =
+  | { status: "drafted"; draftId: string; superseded: number }
+  | { status: "skipped"; code: PausedDraftSkipCode }
+
+/**
+ * Whether the AI agent may reply on this conversation right now, and why not.
+ *
+ * Wraps the cached resolver so both AI call sites (the legacy default agent and
+ * the Global Router dispatch) read exactly one decision per inbound job. The
+ * resolver caches the workspace/channel settings for 5 minutes and reads the
+ * conversation row behind its partial index, so this is cheap on the inbound
+ * path.
+ */
+export function resolveConversationAiPause(
+  conversation: Pick<ConversationModel, "id" | "workspaceId">,
+) {
+  return aiPauseService.resolve({
+    workspaceId: conversation.workspaceId,
+    conversationId: conversation.id,
+  })
+}
+
+/**
+ * The AI produced a suggestion instead of a reply: compose one for the customer
+ * turn being answered, store it, and never send it.
+ *
+ * Mirrors the reply path where it matters — same default agent resolution, same
+ * workspace model inheritance, same conversation history/summary (the caller
+ * passes the builder the reply path uses) and the agent's own prompt — but runs
+ * with tools disabled ({@link generateAIReplyText}), so a suggestion can never
+ * call `sendMessage`, a flow, a handoff or an MCP tool on its own.
+ *
+ * Bounded and fail-soft by contract: this runs inside a job that also delivers
+ * flows, keyword replies and trigger side effects, so a drafting failure is
+ * logged and swallowed rather than retried at the cost of those.
+ */
+export async function composePausedDraft(input: {
+  /** `bot_off` when the conversation's bot switch is off, `ai_paused` otherwise. */
+  reason: AiDraftReason
+  conversation: ConversationModel
+  contactInbox: ContactInboxModel
+  triggerMessageId: string
+  /** `kill_switch` and every other reason that forbids drafting at all. */
+  pausedReason: Awaited<ReturnType<typeof resolveConversationAiPause>>["reason"]
+  /**
+   * Builds the model messages for this turn exactly as the reply path would,
+   * from the agent's resolved model list (the AI context is model-bound).
+   */
+  buildMessages: (models: AIAgentModelConfig[]) => Promise<ModelMessage[]>
+  /** True for a turn a suggestion may answer at all (customer message with content). */
+  draftable: boolean
+}): Promise<PausedDraftOutcome> {
+  const { conversation, reason, triggerMessageId } = input
+  const workspaceId = conversation.workspaceId
+  const conversationId = conversation.id
+
+  if (!input.draftable) {
+    return { status: "skipped", code: "not_a_customer_turn" }
+  }
+  // The workspace kill switch stops the AI entirely — a suggestion would be a
+  // model call the switch is there to prevent.
+  if (input.pausedReason === "kill_switch") {
+    return { status: "skipped", code: "kill_switch" }
+  }
+
+  try {
+    const aiAgent = await aiAgentService.findDefault(workspaceId)
+    if (!aiAgent) {
+      return { status: "skipped", code: "no_agent" }
+    }
+    // Same gate the bot-send queue applies: a workspace that cannot send a bot
+    // message must not spend a model call composing one.
+    if (await isBotMessageQuotaReached(workspaceId)) {
+      return { status: "skipped", code: "quota_reached" }
+    }
+
+    // A redelivered job (or a coalesced one) answers a turn that already has a
+    // row: composing again would be a second model call for the same turn, and
+    // a terminal row can never be rewritten anyway.
+    const existing = await aiDraftService.findByTrigger({
+      workspaceId,
+      conversationId,
+      triggerMessageId,
+    })
+    if (existing) {
+      return { status: "skipped", code: "already_drafted" }
+    }
+
+    const models = await aiDefaultsService.resolveModels({
+      workspaceId,
+      kind: "llm",
+      override: aiAgentProviderModels.parse(aiAgent.models),
+    })
+    const messages = await input.buildMessages(models)
+
+    const generated = await generateAIReplyText({
+      conversation,
+      contactInbox: input.contactInbox,
+      messages,
+      aiAgent,
+      providers: models,
+    })
+    if (!generated) {
+      logger.info(
+        { conversationId, workspaceId, triggerMessageId, reason },
+        "[ai-pause] no suggestion composed: every provider returned no text",
+      )
+      return { status: "skipped", code: "empty_completion" }
+    }
+
+    // Only the latest turn is answered: the suggestions of the turns this one
+    // superseded can never be sent, so they are closed. Done only once a new
+    // suggestion exists, so a failed composition never drops the older one.
+    const superseded = await aiDraftService.skipSuperseded({
+      workspaceId,
+      conversationId,
+      exceptTriggerMessageId: triggerMessageId,
+    })
+
+    const draft = await aiDraftService.record({
+      workspaceId,
+      conversationId,
+      triggerMessageId,
+      content: generated.text,
+      reason,
+      aiAgentId: aiAgent.id,
+    })
+    if (!draft) {
+      // The row reached a terminal status between the read and the upsert.
+      return { status: "skipped", code: "already_drafted" }
+    }
+
+    logger.info(
+      {
+        conversationId,
+        workspaceId,
+        triggerMessageId,
+        draftId: draft.id,
+        aiAgentId: aiAgent.id,
+        provider: generated.provider,
+        modelId: generated.modelId,
+        reason,
+        superseded,
+      },
+      "[ai-pause] suggestion stored instead of an AI reply",
+    )
+    return { status: "drafted", draftId: draft.id, superseded }
+  } catch (err) {
+    logger.error(
+      {
+        err: normalizeError(err),
+        conversationId,
+        workspaceId,
+        triggerMessageId,
+        reason,
+      },
+      "[ai-pause] composing the paused reply suggestion failed",
+    )
+    return { status: "skipped", code: "failed" }
+  }
+}

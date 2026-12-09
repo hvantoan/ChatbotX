@@ -199,6 +199,12 @@ export type GenerateAIReplyProps = {
   contactInbox: ContactInboxModel
   messages: ModelMessage[]
   aiAgent: AIAgentModel
+  /**
+   * The provider list to try, when the caller has already resolved it the way
+   * the DM reply path does (an agent's own list, else the workspace default).
+   * Omitted by the comment/story callers, which use the agent's own list.
+   */
+  providers?: AIAgentModelConfig[]
 }
 
 export type GeneratedAIReply = {
@@ -265,7 +271,7 @@ export async function generateAIReplyText(
   props: GenerateAIReplyProps,
 ): Promise<GeneratedAIReply | null> {
   const { conversation, contactInbox, messages, aiAgent } = props
-  const providers = aiAgent.models as AIAgentProviderModels
+  const providers = props.providers ?? (aiAgent.models as AIAgentProviderModels)
 
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
