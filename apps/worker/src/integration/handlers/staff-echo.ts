@@ -33,8 +33,10 @@ export const shouldPauseAiForStaffEcho = (props: {
   incomingMessage: IncomingMessage
   keepUnread?: boolean
   echoOrigin?: EchoOrigin | null
+  /** A bulk-imported historical message is evidence, not a live staff reply. */
+  isHistoryIngest?: boolean
 }): boolean =>
-  !(props.inbound || props.isOwnSendEcho) &&
+  !(props.inbound || props.isOwnSendEcho || props.isHistoryIngest) &&
   isHumanNativeAppEcho({
     incomingMessage: props.incomingMessage,
     keepUnread: props.keepUnread,

@@ -49,6 +49,18 @@ describe("shouldPauseAiForStaffEcho (AC-05)", () => {
     ).toBe(false)
   })
 
+  test("an imported historical outgoing message is not a live staff reply", () => {
+    expect(
+      shouldPauseAiForStaffEcho({
+        inbound: false,
+        isOwnSendEcho: false,
+        incomingMessage: outgoing as never,
+        echoOrigin: "nativeApp",
+        isHistoryIngest: true,
+      }),
+    ).toBe(false)
+  })
+
   test("an inbound contact message is never a staff reply", () => {
     expect(
       shouldPauseAiForStaffEcho({
