@@ -17,6 +17,7 @@ import type {
   ConversationSalesState,
 } from "@inboxos.io/database/partials"
 import {
+  aiDraftRepository,
   assignTargetIfUnassigned,
   assignUserIfUnassigned,
   closeHumanReplyWindow,
@@ -1124,6 +1125,27 @@ class ConversationService extends BaseService {
         ),
       )
     await this.invalidate({ workspaceId, ids })
+
+    if (archivedAt) {
+      // An archived conversation answers no turn: the AI suggestions still
+      // pending on it can never be sent, so they are skipped rather than left
+      // looking actionable in an inbox that no longer lists the thread. Best
+      // effort — the archive is already written, and a failure here must not
+      // fail the caller's archive.
+      try {
+        await aiDraftRepository.markPendingSkippedMany({
+          workspaceId,
+          conversationIds: ids,
+          skipReason: "conversation_closed",
+          resolvedAt: archivedAt,
+        })
+      } catch (err) {
+        logger.warn(
+          { err, workspaceId, conversationIds: ids },
+          "Unable to skip pending AI drafts after archiving conversations",
+        )
+      }
+    }
 
     const eventType = archivedAt
       ? "conversation:archived"

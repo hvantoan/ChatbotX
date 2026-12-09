@@ -295,7 +295,8 @@ inboxos contacts message get <identifier> <messageId>
 inboxos contacts message send <identifier>          # [--text --files --mediaFile --mediaFileId --mediaFileIds
                                                      #  --products (JSON catalog products; ids from `products sendable`)
                                                      #  --flowId --nodeId --inboxId --clientId
-                                                     #  --replyToMessageId --replyToMessageCreatedAt --isPrivateReply]
+                                                     #  --replyToMessageId --replyToMessageCreatedAt --isPrivateReply
+                                                     #  --aiDraftResolution '{"draftId":"<id>","status":"used"}']
 inboxos contacts flow add <identifier> --flowId <flowId>  # [--inboxId]
 inboxos contacts auto-replie add <identifier> --keyword <keyword>  # [--inboxId] (group name is singular — CLI-generated, not a typo)
 
@@ -331,7 +332,8 @@ inboxos conversations flow-response get <conversationId> <messageId> --createdAt
 inboxos conversations message send <conversationId>   # [--text --files --mediaFile --mediaFileId --mediaFileIds
                                                      #  --products (JSON catalog products; ids from `products sendable`)
                                                      #  --flowId --nodeId --inboxId --clientId
-                                                     #  --replyToMessageId --replyToMessageCreatedAt --isPrivateReply]
+                                                     #  --replyToMessageId --replyToMessageCreatedAt --isPrivateReply
+                                                     #  --aiDraftResolution '{"draftId":"<id>","status":"used"}']
 inboxos conversations messages update <conversationId> <messageId> --createdAt <createdAt> --newText <newText>
                                                      # [--newAttachmentPath --newAttachmentPublicUrl --newAttachmentMimeType
                                                      #  --newAttachmentName --newAttachmentSize --removeAttachment]
@@ -1183,6 +1185,8 @@ inboxos ai-drafts latest --conversationId <id>
 inboxos ai-drafts update <draftId> --status used --sentMessageId <messageId>
 inboxos ai-drafts update <draftId> --status edited --sentMessageId <messageId>
 inboxos ai-drafts update <draftId> --status skipped --skipReason dismissed
+# Prefer `--aiDraftResolution` on `conversations message send` / `contacts message send`
+# when sending a draft: it links the created message id atomically before staff-reply skipping.
 ```
 
 ### `workspace` settings (scope `settings`)

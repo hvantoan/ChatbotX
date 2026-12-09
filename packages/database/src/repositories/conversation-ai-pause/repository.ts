@@ -5,15 +5,23 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   lte,
+  ne,
+  or,
   sql,
 } from "../../client"
 import type { AiPauseMode } from "../../partials"
 import { conversationModel } from "../../schema"
 
-/** The pause columns of one conversation, cheap enough to read in bulk. */
+/**
+ * The pause columns of one conversation, cheap enough to read in bulk. Carries
+ * `workspaceId` so the cross-workspace resume scan can still write each settled
+ * row with a workspace-scoped update.
+ */
 export type ConversationAiPauseState = {
   id: string
+  workspaceId: string
   aiPauseMode: AiPauseMode | null
   aiPausedUntil: Date | null
   aiPausedAt: Date | null
@@ -37,6 +45,7 @@ export type SetConversationAiPauseInput = {
 
 const pauseColumns = {
   id: conversationModel.id,
+  workspaceId: conversationModel.workspaceId,
   aiPauseMode: conversationModel.aiPauseMode,
   aiPausedUntil: conversationModel.aiPausedUntil,
   aiPausedAt: conversationModel.aiPausedAt,
@@ -45,6 +54,9 @@ const pauseColumns = {
 
 const isTimedMode = (mode: AiPauseMode): boolean =>
   mode === "timed" || mode === "staff_reply"
+
+/** Modes an expired instant may settle; the others never end on their own. */
+const settleableModes: AiPauseMode[] = ["timed", "staff_reply"]
 
 /**
  * The AI agent's own pause state on a conversation — deliberately separate from
@@ -80,6 +92,59 @@ export const conversationAiPauseRepository = {
         and(
           eq(conversationModel.workspaceId, input.workspaceId),
           eq(conversationModel.id, input.conversationId),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
+  },
+
+  /**
+   * Writes a staff-reply pause without shortening a stronger one already on the
+   * row: an explicit indefinite pause always wins, and a later active timed
+   * instant is never moved earlier. A zero-minute staff auto-pause is stored as
+   * `indefinite`, which extends every finite timed state. `null` means either
+   * the conversation is outside the workspace or the existing state won.
+   */
+  async extendStaffReplyPause(
+    input: SetConversationAiPauseInput & {
+      mode: "indefinite" | "staff_reply"
+    },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    if (input.mode === "staff_reply" && !input.pausedUntil) {
+      throw new Error("A staff_reply AI pause needs a pause end instant")
+    }
+    const pausedUntil = input.pausedUntil ?? new Date(0)
+    const canWrite =
+      input.mode === "indefinite"
+        ? or(
+            isNull(conversationModel.aiPauseMode),
+            ne(conversationModel.aiPauseMode, "indefinite"),
+          )
+        : or(
+            isNull(conversationModel.aiPauseMode),
+            and(
+              ne(conversationModel.aiPauseMode, "indefinite"),
+              or(
+                isNull(conversationModel.aiPausedUntil),
+                lte(conversationModel.aiPausedUntil, pausedUntil),
+              ),
+            ),
+          )
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: input.mode,
+        aiPausedUntil:
+          input.mode === "staff_reply" ? (input.pausedUntil ?? null) : null,
+        aiPausedAt: input.pausedAt ?? new Date(),
+        aiPausedByUserId: input.pausedByUserId ?? null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+          canWrite,
         ),
       )
       .returning(pauseColumns)
@@ -133,6 +198,39 @@ export const conversationAiPauseRepository = {
           inArray(conversationModel.id, input.conversationIds),
         ),
       )
+  },
+
+  /**
+   * Settles one expired pause: drops the conversation's own state so the
+   * resolver falls back to its channel/workspace default. Guarded on the mode
+   * and the instant, so running it twice (or after a staff message pushed the
+   * instant forward) changes nothing and reports `null` — the resume job is
+   * idempotent and never shortens a pause that was extended after it was read.
+   * `indefinite` and `running_override` are never matched.
+   */
+  async settleExpiredPause(
+    input: { workspaceId: string; conversationId: string; until: Date },
+    tx: DatabaseClient = db,
+  ): Promise<ConversationAiPauseState | null> {
+    const [row] = await tx
+      .update(conversationModel)
+      .set({
+        aiPauseMode: null,
+        aiPausedUntil: null,
+        aiPausedAt: null,
+        aiPausedByUserId: null,
+      })
+      .where(
+        and(
+          eq(conversationModel.workspaceId, input.workspaceId),
+          eq(conversationModel.id, input.conversationId),
+          inArray(conversationModel.aiPauseMode, settleableModes),
+          isNotNull(conversationModel.aiPausedUntil),
+          lte(conversationModel.aiPausedUntil, input.until),
+        ),
+      )
+      .returning(pauseColumns)
+    return row ?? null
   },
 
   /**

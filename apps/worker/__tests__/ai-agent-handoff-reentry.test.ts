@@ -202,7 +202,9 @@ describe("processHandoffReentry", () => {
 
     await processHandoffReentry(data)
 
-    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "message-1" }),
+    )
     expect(mocks.emit).toHaveBeenCalledOnce()
     expect(mocks.emit).toHaveBeenCalledWith(
       "analytics:dashboard",
@@ -241,7 +243,9 @@ describe("processHandoffReentry", () => {
     await processHandoffReentry(data)
 
     expect(mocks.actionExecutor).not.toHaveBeenCalled()
-    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "message-1" }),
+    )
     expect(mocks.loggerInfo).toHaveBeenCalledWith(
       expect.objectContaining({
         outcome: "no_match",
@@ -272,7 +276,9 @@ describe("processHandoffReentry", () => {
     await processHandoffReentry(data)
 
     expect(mocks.actionExecutor).not.toHaveBeenCalled()
-    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "message-1" }),
+    )
   })
 
   test("does not call a model when the workspace is inactive", async () => {
@@ -310,5 +316,8 @@ describe("processHandoffReentry", () => {
     expect(mocks.createReplyModel).not.toHaveBeenCalled()
     expect(mocks.streamText).not.toHaveBeenCalled()
     expect(mocks.actionExecutor).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "message-1" }),
+    )
   })
 })

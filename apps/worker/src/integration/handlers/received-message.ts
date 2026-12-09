@@ -1,5 +1,6 @@
 import { automatedResponseService } from "@inboxos.io/automated-response"
 import {
+  aiPauseService,
   appointmentService,
   buildContext,
   type ContactInboxTrackingData,
@@ -172,6 +173,7 @@ import {
   awardInboundMessageLeaderboard,
   awardReactionLeaderboard,
 } from "./leaderboard-sources"
+import { isHumanNativeAppEcho, shouldPauseAiForStaffEcho } from "./staff-echo"
 import {
   syncAdLabelsIfAdReferred,
   tagAdReferralOnlyContact,
@@ -397,13 +399,15 @@ export const receiveMessage = async (
   // in every automation branch below).
   const threadControl = parsedMessage.threadControl
   // Two distinct store-only signals feed `suppressAutomation`: a standby
-  // (listen-only) delivery arrives via `threadControl`, while a bulk history
-  // import carries `suppressAutomation` on the parse result itself. Keep the
-  // history flag separate: it must also skip contact-state mutations and
-  // contact-created triggers, none of which standby should lose.
-  const isHistoryIngest = parsedMessage.suppressAutomation === true
+  // (listen-only) delivery arrives via `threadControl`, while history imports
+  // and live self echoes arrive with parser-level suppression. `isHistoryIngest`
+  // marks only the import: every parser-suppressed echo stays automation-silent
+  // and contact-event-silent as before, but only historical evidence is excluded
+  // from staff-reply pause detection.
+  const suppressParserAutomation = parsedMessage.suppressAutomation === true
+  const isHistoryIngest = parsedMessage.isHistoryIngest === true
   const suppressAutomation =
-    threadControl?.delivery === "standby" || isHistoryIngest
+    threadControl?.delivery === "standby" || suppressParserAutomation
   const canAutomate = isWorkspaceActive && !suppressAutomation
   const appointmentCancelToken = suppressAutomation
     ? null
@@ -487,7 +491,7 @@ export const receiveMessage = async (
       existingContactMatch,
       // History creating a contact must not fire `newContact` triggers
       // (a welcome flow would greet an imported conversation's owner).
-      suppressContactEvents: isHistoryIngest,
+      suppressContactEvents: suppressParserAutomation,
     }),
     resolvePostbackButtonLabel({
       postbackAction,
@@ -559,7 +563,7 @@ export const receiveMessage = async (
   if (
     incomingMessage?.text &&
     incomingMessage.messageType !== "outgoing" &&
-    !isHistoryIngest
+    !suppressParserAutomation
   ) {
     try {
       await updateContactFromMessage({
@@ -580,7 +584,7 @@ export const receiveMessage = async (
   if (
     incomingMessage &&
     incomingMessage.messageType !== "outgoing" &&
-    !isHistoryIngest
+    !suppressParserAutomation
   ) {
     try {
       await contactService.unblockIfBlocked(
@@ -639,6 +643,7 @@ export const receiveMessage = async (
         // unread so a human agent monitors the AI (Integration Guide §5.3).
         keepUnread: threadControl?.ownerRole === "ai_agent",
         echoOrigin: parsedMessage.echoOrigin,
+        isHistoryIngest,
         ...systemFieldUpdates,
       })
 
@@ -673,7 +678,7 @@ export const receiveMessage = async (
     // Skipped on history ingest: a per-message profile lookup during a bulk
     // import both spams the channel API and lets stale channel data write
     // over current contact state.
-    const profileRefreshSource = isHistoryIngest
+    const profileRefreshSource = suppressParserAutomation
       ? null
       : getProfileRefreshSource({
           channel: inbox.channel as ChannelType,
@@ -1269,6 +1274,8 @@ export type SaveAndBroadcastMessageProps = {
   keepUnread?: boolean
   /** Channel-parser classification of an outgoing echo (who sent it). */
   echoOrigin?: EchoOrigin | null
+  /** True for a bulk history import: store the row, never treat it as a live reply. */
+  isHistoryIngest?: boolean
 }
 
 type MessageInput = CreateMessageInput & {
@@ -1516,6 +1523,29 @@ const persistMessage = async (
   if (isNew && !isOwnSendEcho) {
     await persistNewMessageSideEffects({ ...props, message })
 
+    // A channel echo of a reply a workspace member sent through the channel's
+    // own UI (Meta Business Suite, …) is a staff reply too: it pauses the AI
+    // for the configured window, exactly like a send from the inbox. An echo of
+    // one of OUR sends never gets here (`isOwnSendEcho` above), which is what
+    // keeps a bot/AI send from counting as a staff reply, and a third-party or
+    // Business-AI echo is not the page owner's agent (`isHumanNativeAppEcho`).
+    if (
+      shouldPauseAiForStaffEcho({
+        inbound,
+        isOwnSendEcho,
+        incomingMessage,
+        keepUnread: props.keepUnread,
+        echoOrigin: props.echoOrigin,
+        isHistoryIngest: props.isHistoryIngest,
+      })
+    ) {
+      await aiPauseService.recordStaffReply({
+        workspaceId: inbox.workspaceId,
+        conversationId: conversation.id,
+        at: message.createdAt,
+      })
+    }
+
     if (isOutgoingDirectMessageEcho && canMarkReadByEcho && !props.keepUnread) {
       const markReadProps = {
         workspaceId: inbox.workspaceId,
@@ -1606,20 +1636,6 @@ export const saveAndBroadcastMessage = async (
     return await persistMessage(props)
   }
 }
-
-/**
- * Only a first-party/unclassified native-app echo is a human reply that closes
- * the waiting window. Third-party app echoes and Business-AI (Meta AI) standby
- * echoes (`keepUnread`) are not the page owner's human agent answering.
- */
-const isHumanNativeAppEcho = (props: {
-  incomingMessage: IncomingMessage
-  keepUnread?: boolean
-  echoOrigin?: EchoOrigin | null
-}): boolean =>
-  props.incomingMessage.messageType === "outgoing" &&
-  !props.keepUnread &&
-  props.echoOrigin !== echoOrigins.enum.thirdParty
 
 const persistNewMessageSideEffects = async (props: {
   inbox: InboxModel

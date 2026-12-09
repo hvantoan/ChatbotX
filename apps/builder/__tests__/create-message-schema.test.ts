@@ -121,6 +121,24 @@ describe("createMessageRequest", () => {
     }
   })
 
+  test("parses explicit AI draft attribution beside plain text", () => {
+    const result = createMessageRequest.safeParse({
+      text: "Edited answer",
+      aiDraftResolution: { draftId: "12345678901234567", status: "edited" },
+    })
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data).toMatchObject({
+        text: "Edited answer",
+        aiDraftResolution: {
+          draftId: "12345678901234567",
+          status: "edited",
+        },
+      })
+    }
+  })
+
   describe("products", () => {
     const products = {
       display: "products",

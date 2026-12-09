@@ -169,8 +169,102 @@ Audited through the shared audit service and actor context: the kill switch on/o
 and settings changes (field diff, including clearing a channel override back to inherited). A
 refused or no-op write produces no entry.
 
-## Out of scope (for CB-69)
+## Worker behavior
 
-Draft generation itself, the worker's AI call sites, the auto-resume job for expired `timed`
-pauses, UI components, learning a staff style from drafts, per-contact pauses, push notifications,
-and overnight (cross-midnight) schedules.
+The running worker obeys the resolved state on the inbound path
+(`apps/worker/src/integration/handlers/automated-response/index.ts`, gate + draft in
+`.../automated-response/ai-pause.ts`).
+
+**Both AI call sites are gated.** The legacy default agent (`aiAgentService.findDefault` →
+`runAgentReply`) and the Global Router dispatch (`globalRouterService` → destination agent) read
+one decision per inbound job, taken after Keywords, Search Products and the automated-response
+chain and before either of them. While `paused` is true and `botEnabled` is true:
+
+- nothing reaches a model, and no AI message is sent;
+- one draft is composed for the customer turn (`reason = ai_paused`);
+- the Workspace's default reply flow still fires for the turn the AI did not answer, exactly as
+  it does when the agent fails (`bot_response_default_reply_flow_ai_paused`, fallback event
+  `bot_response_fallback_ai_paused`).
+
+Keyword replies, automated-response flows, product replies, trigger actions, webhooks and
+analytics are untouched: they run *before* the gate, and a turn they handled produces no draft.
+Because the Global Router is itself a model call, a paused conversation is never routed by it —
+its Flow/handoff destinations do not fire either while the pause holds.
+
+**When a draft is produced.** Only for a customer (`contact`) turn that carries text or an
+attachment, and only when the workspace has a resolvable default AI agent, the kill switch is off
+and the owner's bot-message quota is not exhausted; those three cases log a reason and call no
+model. The suggestion reuses the reply path's context (same AI context, history, summary and
+file-only prompt) and the agent's resolved model list, but runs through `generateAIReplyText`, which
+disables tools — a draft can never call `sendMessage`, a flow, a handoff or an MCP tool. One row per
+turn: a redelivered job finds the existing row (any status) and composes nothing, so a retry costs
+no second model call. When a newer customer turn gets its suggestion, the conversation's older
+`pending` drafts are marked `skipped` with `new_customer_message`, so only the latest turn stays
+pending (a failed composition never drops the older suggestion). The supersede check and write
+commit in one per-conversation locked transaction ordered by the customer trigger turn, so a late
+completion for an older turn cannot retire a newer turn's pending draft.
+
+**`bot_off`.** A conversation with `botEnabled = false` keeps today's behavior — the whole chain
+(Flows, keywords, default reply, AI) stays stopped — but the turn still gets a draft with
+`reason = bot_off` (PO decision 2026-12-08, option A). The handoff re-entry job forwards the turn
+even when it does not re-enable the bot; the forwarded job enters the draft-only `bot_off` branch
+rather than the automation chain. The kill switch still suppresses it.
+
+**A staff reply pauses the AI.** Both staff paths write `staff_reply` +
+`aiPausedUntil = now + staffReplyAutoPauseMinutes` (`0` minutes → `indefinite`), each message
+pushing the instant forward again, and skip the turn's unrelated pending drafts with
+`staff_replied`. The guarded write never replaces an indefinite pause and never shortens a later
+active timed pause. When the send explicitly attributes a pending draft (`aiDraftResolution` with
+`used` or `edited`), that draft is first resolved with the actual sent message id, so the
+staff-reply skip only retires the other pending drafts. Because a message row can live on a
+different shard from the draft table, attribution cannot always share one transaction: the send
+validates the draft before storage work, re-checks it after slow attachment work and deletes only
+the new upload/copy objects if that second check rejects. If supersession still wins after the row
+is created it aborts before queueing and marks that row as a failed send instead of leaving an
+apparently successful unsent message.
+
+- a message sent from the inbox, recorded once in `recordAgentReply` (so both the text and the
+  inbox "send flow" branches are covered);
+- a channel echo of a reply sent from the channel's own UI, decided by origin — an echo of one of
+  our own sends (bot/AI or an inbox send already recorded), a third-party/Business-AI echo, and an
+  imported historical outgoing message never count (`shouldPauseAiForStaffEcho` in
+  `apps/worker/src/integration/handlers/staff-echo.ts`).
+
+The write is best effort (a failure is logged, the send still succeeds), never touches
+`botEnabled`/`botResumeAt`, never sets `awaitingHumanReplySince`, never emits
+`conversation:transferred_to_human`, and is skipped when `staffReplyAutoPauseEnabled` is false.
+
+**Auto-resume.** The `resumeExpiredAiPauses` schedule job (`apps/worker/src/schedule/handlers/`)
+runs **every minute at :12** and calls `aiPauseService.settleExpiredPauses`. It pages
+`conversationAiPauseRepository.listDueResumes` oldest-instant-first, reading
+`AI_PAUSE_RESUME_BATCH_SIZE` (200) rows per page for at most `AI_PAUSE_RESUME_MAX_BATCHES` (5)
+pages per run (1000 rows), and settles each row with a guarded update scoped by its own
+`workspaceId` (mode is still `timed`/`staff_reply` **and** the instant is still `<= now`).
+
+- Idempotent: a settled row no longer matches, so a second run is a no-op, and a pause a staff
+  message pushed forward between the read and the write is never shortened.
+- `indefinite` and `running_override` are never resumed by the job — only a human lifts those.
+- No message is sent; past the batch cap the remaining backlog drains on the next runs.
+- Logs one line only when `settled > 0`; a run holding the distributed lock skips with a warning.
+
+After settlement the conversation has no state of its own, so `aiPauseService.resolve` returns
+`paused: false` (or the channel/workspace default) and the inbox badge flips without waiting for
+the next inbound message.
+
+**Draft lifecycle on the turn boundary.** `pending` drafts become `skipped` with `staff_replied`
+(staff replied), `new_customer_message` (a newer customer turn took over), `conversation_closed`
+(the conversation was archived) or `ai_resumed` (the API resume path). A terminal draft is never
+re-marked or resurrected.
+
+## Out of scope (for CB-70)
+
+UI components (CB-71/72), learning a staff style from drafts, per-contact pauses, draft
+statistics, push notifications, and overnight (cross-midnight) schedules.
+
+## Known trade-offs
+
+The draft runs with tools disabled, so a suggestion cannot use a knowledge-base, product or MCP
+tool the way a sent reply would; it is grounded on the agent prompt, the conversation history and
+any context already in the prompt. A pause also stops the Global Router from evaluating the turn,
+because that evaluation is itself a model call — its Flow/handoff destinations therefore do not
+fire while the pause holds.

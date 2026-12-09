@@ -39,6 +39,7 @@ import {
   resolveAiPause,
   resolveConversationPause,
   resolveEffectiveSettings,
+  resolveStaffReplyPause,
 } from "./policy"
 import {
   AI_PAUSE_SCHEDULE_SCAN_DAYS,
@@ -78,6 +79,19 @@ const channelSettingsCacheKey = (workspaceId: string) =>
 /** Wrapped because `withCache` skips a `null`/`undefined` result. */
 type CachedWorkspaceSettings = { settings: AiPauseSettingsModel | null }
 type CachedChannelSettings = { channels: AiPauseSettingsModel[] }
+
+/**
+ * How many expired pauses the resume job reads per page. Kept small so one run
+ * never holds a long transaction or scans the whole partial index.
+ */
+export const AI_PAUSE_RESUME_BATCH_SIZE = 200
+
+/**
+ * Per-run cap on those pages (at most `AI_PAUSE_RESUME_BATCH_SIZE * this` rows
+ * settled in one run). The job runs every minute, so a backlog drains over a
+ * few runs instead of one unbounded pass.
+ */
+export const AI_PAUSE_RESUME_MAX_BATCHES = 5
 
 const MS_PER_DAY = 86_400_000
 
@@ -592,6 +606,122 @@ class AiPauseService extends BaseService {
       resolvedAt: input.at ?? new Date(),
     })
     return resolution
+  }
+
+  /**
+   * A human replied on the conversation: hold the AI for the configured window.
+   *
+   * Called from BOTH staff paths — a message sent from the inbox (through
+   * `createOutgoing`) and a channel echo of one sent elsewhere — so the pause
+   * cannot depend on which client delivered the reply. Each message pushes the
+   * instant forward again; `0` minutes stores `indefinite` (a human resumes).
+   *
+   * Deliberately best-effort: the reply has already been stored and queued, so
+   * a failure here is logged instead of turning a successful send into an
+   * error. `botEnabled`/`botResumeAt` are never touched, no handoff event is
+   * emitted, and the conversation's pending drafts are skipped with
+   * `staff_replied` — the human answered that turn themselves.
+   */
+  async recordStaffReply(input: {
+    workspaceId: string
+    conversationId: string
+    pausedByUserId?: string | null
+    at?: Date
+  }): Promise<void> {
+    const { workspaceId, conversationId } = input
+    const at = input.at ?? new Date()
+    try {
+      const [conversation] = await conversationService.findManyByIds({
+        workspaceId,
+        ids: [conversationId],
+        with: { contactInboxes: true },
+      })
+      if (!conversation) {
+        return
+      }
+      const inboxId =
+        pickMostRecentContactInbox(conversation.contactInboxes)?.inboxId ?? null
+      const effective = await this.findEffectiveSettings({
+        workspaceId,
+        inboxId,
+      })
+      const write = resolveStaffReplyPause({
+        enabled: effective.staffReplyAutoPauseEnabled,
+        minutes: effective.staffReplyAutoPauseMinutes,
+        from: at,
+      })
+      if (!write) {
+        return
+      }
+      await conversationAiPauseRepository.extendStaffReplyPause({
+        workspaceId,
+        conversationId,
+        mode: write.mode,
+        pausedUntil: write.pausedUntil,
+        pausedAt: at,
+        pausedByUserId: input.pausedByUserId ?? null,
+      })
+      await aiDraftRepository.markPendingSkipped({
+        workspaceId,
+        conversationId,
+        skipReason: "staff_replied",
+        resolvedAt: at,
+      })
+    } catch (err) {
+      logger.warn(
+        { err, workspaceId, conversationId },
+        "Unable to record the staff-reply AI pause",
+      )
+    }
+  }
+
+  // ─── Expired pauses (auto-resume job) ───────────────────────────────────
+  /**
+   * Settles every `timed`/`staff_reply` pause whose instant has passed, so the
+   * resolved state (and the inbox badge that reads it) flips without waiting
+   * for the next inbound message.
+   *
+   * Bounded per run: at most {@link AI_PAUSE_RESUME_MAX_BATCHES} pages of
+   * {@link AI_PAUSE_RESUME_BATCH_SIZE}, oldest instant first. Every write is
+   * guarded on the mode and the instant it read, so a second run over the same
+   * rows is a no-op and a pause a staff message pushed forward in between is
+   * never shortened. `indefinite` and `running_override` are never resumed here
+   * (only a human lifts those), and no message is sent.
+   */
+  async settleExpiredPauses(input?: {
+    at?: Date
+    batchSize?: number
+    maxBatches?: number
+  }): Promise<{ settled: number; batches: number }> {
+    const at = input?.at ?? new Date()
+    const batchSize = input?.batchSize ?? AI_PAUSE_RESUME_BATCH_SIZE
+    const maxBatches = input?.maxBatches ?? AI_PAUSE_RESUME_MAX_BATCHES
+    let settled = 0
+    let batches = 0
+    while (batches < maxBatches) {
+      const due = await conversationAiPauseRepository.listDueResumes({
+        until: at,
+        limit: batchSize,
+      })
+      if (due.length === 0) {
+        break
+      }
+      batches += 1
+      for (const row of due) {
+        const cleared = await conversationAiPauseRepository.settleExpiredPause({
+          workspaceId: row.workspaceId,
+          conversationId: row.id,
+          until: at,
+        })
+        if (cleared) {
+          settled += 1
+        }
+      }
+      if (due.length < batchSize) {
+        break
+      }
+    }
+    return { settled, batches }
   }
 
   // ─── Effective settings ─────────────────────────────────────────────────

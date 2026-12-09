@@ -1,4 +1,13 @@
-import { and, type DatabaseClient, db, eq, sql } from "../../client"
+import {
+  and,
+  type DatabaseClient,
+  db,
+  eq,
+  gt,
+  inArray,
+  lt,
+  sql,
+} from "../../client"
 import type {
   AiDraftReason,
   AiDraftSkipReason,
@@ -22,6 +31,8 @@ export type MarkAiDraftTerminalStatus = Exclude<AiDraftStatus, "pending">
 export type MarkAiDraftStatusInput = {
   workspaceId: string
   draftId: string
+  /** Optional owning-conversation guard for send-time draft attribution. */
+  conversationId?: string
   status: MarkAiDraftTerminalStatus
   /** Required for `skipped`, must stay unset otherwise. */
   skipReason?: AiDraftSkipReason | null
@@ -31,10 +42,17 @@ export type MarkAiDraftStatusInput = {
   resolvedAt?: Date
 }
 
-const draftScope = (input: { workspaceId: string; draftId: string }) =>
+const draftScope = (input: {
+  workspaceId: string
+  draftId: string
+  conversationId?: string
+}) =>
   and(
     eq(aiDraftModel.workspaceId, input.workspaceId),
     eq(aiDraftModel.id, input.draftId),
+    input.conversationId
+      ? eq(aiDraftModel.conversationId, input.conversationId)
+      : undefined,
   )
 
 /**
@@ -99,6 +117,34 @@ export const aiDraftRepository = {
       .select()
       .from(aiDraftModel)
       .where(and(draftScope(input), eq(aiDraftModel.status, "pending")))
+      .limit(1)
+    return row ?? null
+  },
+
+  /**
+   * The draft of one customer turn, whatever its status. The worker reads this
+   * before composing a new one: a turn that already has a row (pending, or
+   * terminal and therefore never resurrectable) must not cost a second model
+   * call when the same job is delivered twice.
+   */
+  async findByTriggerMessageId(
+    input: {
+      workspaceId: string
+      conversationId: string
+      triggerMessageId: string
+    },
+    tx: DatabaseClient = db,
+  ): Promise<AiDraftModel | null> {
+    const [row] = await tx
+      .select()
+      .from(aiDraftModel)
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          eq(aiDraftModel.conversationId, input.conversationId),
+          eq(aiDraftModel.triggerMessageId, input.triggerMessageId),
+        ),
+      )
       .limit(1)
     return row ?? null
   },
@@ -183,6 +229,98 @@ export const aiDraftRepository = {
         and(
           eq(aiDraftModel.workspaceId, input.workspaceId),
           eq(aiDraftModel.conversationId, input.conversationId),
+          eq(aiDraftModel.status, "pending"),
+        ),
+      )
+      .returning({ id: aiDraftModel.id })
+    return rows.length
+  },
+
+  /**
+   * Skips the pending drafts of turns older than the turn named. Trigger
+   * message ids are snowflakes, so this compares the customer-turn order rather
+   * than the order in which concurrent generation jobs happened to finish.
+   * Returns how many were skipped.
+   */
+  async markPendingSkippedExcept(
+    input: {
+      workspaceId: string
+      conversationId: string
+      exceptTriggerMessageId: string
+      skipReason: AiDraftSkipReason
+      resolvedAt?: Date
+    },
+    tx: DatabaseClient = db,
+  ): Promise<number> {
+    const rows = await tx
+      .update(aiDraftModel)
+      .set({
+        status: "skipped",
+        skipReason: input.skipReason,
+        resolvedAt: input.resolvedAt ?? new Date(),
+      })
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          eq(aiDraftModel.conversationId, input.conversationId),
+          lt(aiDraftModel.triggerMessageId, input.exceptTriggerMessageId),
+          eq(aiDraftModel.status, "pending"),
+        ),
+      )
+      .returning({ id: aiDraftModel.id })
+    return rows.length
+  },
+
+  /** True when a newer customer turn already has a draft row of any status. */
+  async hasNewerThan(
+    input: {
+      workspaceId: string
+      conversationId: string
+      triggerMessageId: string
+    },
+    tx: DatabaseClient = db,
+  ): Promise<boolean> {
+    const [row] = await tx
+      .select({ id: aiDraftModel.id })
+      .from(aiDraftModel)
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          eq(aiDraftModel.conversationId, input.conversationId),
+          gt(aiDraftModel.triggerMessageId, input.triggerMessageId),
+        ),
+      )
+      .limit(1)
+    return Boolean(row)
+  },
+
+  /**
+   * Skips every pending draft of several conversations at once, e.g. when a
+   * batch of conversations is archived. Returns how many were skipped.
+   */
+  async markPendingSkippedMany(
+    input: {
+      workspaceId: string
+      conversationIds: string[]
+      skipReason: AiDraftSkipReason
+      resolvedAt?: Date
+    },
+    tx: DatabaseClient = db,
+  ): Promise<number> {
+    if (input.conversationIds.length === 0) {
+      return 0
+    }
+    const rows = await tx
+      .update(aiDraftModel)
+      .set({
+        status: "skipped",
+        skipReason: input.skipReason,
+        resolvedAt: input.resolvedAt ?? new Date(),
+      })
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          inArray(aiDraftModel.conversationId, input.conversationIds),
           eq(aiDraftModel.status, "pending"),
         ),
       )

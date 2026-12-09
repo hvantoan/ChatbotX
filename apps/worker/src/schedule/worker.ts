@@ -61,6 +61,7 @@ import { refreshChannelTokens } from "./handlers/refresh-channel-tokens"
 import { refreshLicense } from "./handlers/refresh-license"
 import { registerSchedules } from "./handlers/register-schedules"
 import { restoreZaloPersonalSessions } from "./handlers/restore-zalo-personal-sessions"
+import { resumeExpiredAiPauses } from "./handlers/resume-expired-ai-pauses"
 import { scanAbandonedCarts } from "./handlers/scan-abandoned-carts"
 import { scanAiHandoverBulkRuns } from "./handlers/scan-ai-handover-bulk-runs"
 import { scanAppointmentReminders } from "./handlers/scan-appointment-reminders"
@@ -238,6 +239,12 @@ async function startScheduleWorker() {
 
             case ScheduleJobData.clearExpiredSupportAccess:
               await clearExpiredSupportAccess()
+              return
+
+            // Not workspace-scoped (it settles rows of every workspace, each
+            // with its own scoped write), so no `isBlockedJob` guard.
+            case ScheduleJobData.resumeExpiredAiPauses:
+              await resumeExpiredAiPauses()
               return
 
             case ScheduleJobData.googleAdsHousekeeping:

@@ -38,7 +38,7 @@ export const contactsMessagesPublicRouter = {
       path: "/v1/contacts/{identifier}/messages",
       summary: "Send message to contact",
       description:
-        "Delivers a text, media or catalog product message (`products`, on channels with product messages such as WhatsApp; ids from `products.listSendable`) in the contact's existing conversation (404 when the contact has none, e.g. it was never reached on a channel). Use `contacts.get` to confirm the recipient first, and `contacts.listMessages` to inspect the conversation afterward.",
+        "Delivers a text, media or catalog product message (`products`, on channels with product messages such as WhatsApp; ids from `products.listSendable`) in the contact's existing conversation (404 when the contact has none, e.g. it was never reached on a channel). Use `contacts.get` to confirm the recipient first, and `contacts.listMessages` to inspect the conversation afterward. When sending a pending AI draft, pass `aiDraftResolution` with its draft id and `used`/`edited` so it is attributed to the created message instead of skipped as a plain staff reply.",
       successStatus: 204,
       tags: ["Contacts"],
       spec: mcpSpec({ visibility: "default" }),

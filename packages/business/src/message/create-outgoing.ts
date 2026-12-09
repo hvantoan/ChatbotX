@@ -37,6 +37,7 @@ import {
   IntegrationJobAction,
   integrationQueue,
 } from "@inboxos.io/worker-config"
+import { aiDraftService } from "../ai-pause/draft"
 import { contactInboxService } from "../contact-inbox/service"
 import { conversationService } from "../conversation/service"
 import {
@@ -89,6 +90,16 @@ type CreateOutgoingInput = (
    */
   contentAttributes?: Record<string, unknown> | null
   /**
+   * The pending AI suggestion this outgoing text realizes. `used` means the
+   * suggestion went out unchanged, `edited` means the member changed it first.
+   * It is resolved with this message id before the staff-reply auto-pause can
+   * skip the conversation's other pending drafts.
+   */
+  aiDraftResolution?: {
+    draftId: string
+    status: "edited" | "used"
+  }
+  /**
    * Buttons sent with the text, the same shape a flow's button message uses.
    * Pair them with a `contentAttributes` button template so the row (inbox
    * bubble, Messenger button template) shows them too. Server-side only — not
@@ -108,6 +119,27 @@ type CopyableMediaLibraryFile = {
   name: string
   mimeType: string
   size: number
+}
+
+/**
+ * Deletes only objects created for this send. Media Library sources are never
+ * passed here: `uploadedFiles` contains either device uploads or their
+ * conversation-scoped copies.
+ */
+const deleteUploadedFilesBestEffort = async (
+  uploadedFiles: UploadedFile[],
+): Promise<void> => {
+  const results = await Promise.allSettled(
+    uploadedFiles.map((file) => uploader.deleteObject(file.originPath)),
+  )
+  for (const result of results) {
+    if (result.status === "rejected") {
+      logger.warn(
+        { err: result.reason },
+        "Failed to delete an orphaned outgoing-message attachment",
+      )
+    }
+  }
 }
 
 const copyMediaLibraryFileToConversationAttachment = async (props: {
@@ -237,24 +269,27 @@ const withBypassThreadControlLock = (
 }
 
 const ENQUEUE_FAILED_SEND_ERROR = "Could not queue the message for delivery"
+const DRAFT_RESOLUTION_FAILED_SEND_ERROR =
+  "Could not send the attributed AI draft"
 
 /**
- * The row exists and `messageCreated` has already gone to every open tab, so a
- * failed enqueue must leave the failed state on the row and tell those tabs,
- * or they would show a message that is neither sent nor marked failed (and that
- * cannot be resent). Bookkeeping only: it never replaces the enqueue error.
+ * The row exists even though delivery will never be queued. Leave its failed
+ * state on the row and tell any open tabs; bookkeeping only, so it never
+ * replaces the original send error.
  */
-const recordEnqueueFailure = async (input: {
+const recordUndeliveredFailure = async (input: {
   repository: Awaited<ReturnType<typeof createMessageRepository>>
   message: Pick<MessageModel, "id" | "createdAt" | "workspaceId">
   conversation: ConversationModel
   clientId: string | undefined
+  sendError?: string
 }): Promise<void> => {
   const { repository, message, conversation, clientId } = input
+  const sendError = input.sendError ?? ENQUEUE_FAILED_SEND_ERROR
   try {
     await repository.updateSendError(
       message.id,
-      ENQUEUE_FAILED_SEND_ERROR,
+      sendError,
       message.workspaceId,
       message.createdAt,
     )
@@ -263,7 +298,7 @@ const recordEnqueueFailure = async (input: {
       data: {
         messageId: message.id,
         clientId,
-        error: ENQUEUE_FAILED_SEND_ERROR,
+        error: sendError,
       },
       route: routeForConversation(conversation),
     })
@@ -302,6 +337,16 @@ export const createOutgoing = async (props: {
   const sender = user
     ? ({ kind: "agent", userId: user.id } as const)
     : ({ kind: "other" } as const)
+
+  if (
+    parsedInput.aiDraftResolution &&
+    !("text" in parsedInput && parsedInput.text)
+  ) {
+    throw validationException(
+      "aiDraftResolution",
+      "An AI draft can only be attributed to an outgoing text message",
+    )
+  }
 
   if ("flowId" in parsedInput) {
     // The worker resolves the flow inside the conversation's workspace and
@@ -396,6 +441,17 @@ export const createOutgoing = async (props: {
       })
     : conversation
 
+  if (parsedInput.aiDraftResolution) {
+    // Cheap precheck before storage work: an already-stale draft must not make
+    // orphaned uploads or Media Library copies. The post-upload check below is
+    // still required because the turn can be superseded while files copy.
+    await aiDraftService.requirePending({
+      workspaceId: conversation.workspaceId,
+      conversationId: targetConversation.id,
+      draftId: parsedInput.aiDraftResolution.draftId,
+    })
+  }
+
   let uploadedFiles: UploadedFile[] = []
   if (
     "files" in parsedInput &&
@@ -416,6 +472,23 @@ export const createOutgoing = async (props: {
         }),
       ),
     )
+  }
+
+  if (parsedInput.aiDraftResolution) {
+    // Re-check after slow attachment work: a draft superseded meanwhile is
+    // rejected before any outgoing row exists, and only this send's new
+    // objects are removed. The tiny remaining race with creation is
+    // compensated below.
+    try {
+      await aiDraftService.requirePending({
+        workspaceId: conversation.workspaceId,
+        conversationId: targetConversation.id,
+        draftId: parsedInput.aiDraftResolution.draftId,
+      })
+    } catch (error) {
+      await deleteUploadedFilesBestEffort(uploadedFiles)
+      throw error
+    }
   }
 
   const repository = await createMessageRepository()
@@ -482,6 +555,36 @@ export const createOutgoing = async (props: {
       ...attachment,
       url: getPublicFileUrl(attachment.originPath, storageUrl),
     })),
+  }
+
+  if (parsedInput.aiDraftResolution) {
+    // The draft has become this outgoing row. Resolve it before
+    // `recordAgentReply` below: that staff-reply hook skips only the other,
+    // still-pending drafts instead of rewriting this terminal row. A newer
+    // customer turn may have superseded this draft while attachments were
+    // uploading; because message rows can live on another shard, creation and
+    // resolution cannot share one transaction. If that race wins, compensate
+    // before throwing so the unqueued row is visibly failed rather than an
+    // apparently successful message.
+    try {
+      await aiDraftService.mark({
+        workspaceId: conversation.workspaceId,
+        conversationId: targetConversation.id,
+        draftId: parsedInput.aiDraftResolution.draftId,
+        status: parsedInput.aiDraftResolution.status,
+        sentMessageId: message.id,
+        resolvedAt: now,
+      })
+    } catch (error) {
+      await recordUndeliveredFailure({
+        repository,
+        message,
+        conversation: targetConversation,
+        clientId: parsedInput.clientId,
+        sendError: DRAFT_RESOLUTION_FAILED_SEND_ERROR,
+      })
+      throw error
+    }
   }
 
   await queueMessageCreatedEvent(
@@ -566,7 +669,7 @@ export const createOutgoing = async (props: {
   // actually delivers it to the channel failed, the caller must see an
   // error instead of a false "sent" success — the row stays for retry.
   if (sendChannelMessageError !== undefined) {
-    await recordEnqueueFailure({
+    await recordUndeliveredFailure({
       repository,
       message,
       conversation: targetConversation,

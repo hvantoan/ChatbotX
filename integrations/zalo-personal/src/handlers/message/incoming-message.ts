@@ -103,9 +103,11 @@ export const receiveMessage = ({
     // Store only: a history import and an echo of the account's own message
     // both persist the row and nothing else. In particular a self message
     // must never start a keyword/flow/bot reply, and creating a contact from
-    // it must not fire `newContact` triggers.
+    // it must not fire `newContact` triggers. Only the import is historical
+    // evidence: a live self echo still counts as staff activity happening now.
     ...(payload.isHistorySync || payload.isSelf
       ? { suppressAutomation: true }
       : {}),
+    ...(payload.isHistorySync ? { isHistoryIngest: true } : {}),
   })
 }

@@ -78,6 +78,12 @@ export type ReceivedMessageResult = {
    * (e.g. history sync) but skips all automation (flows, triggers, AI agents).
    */
   suppressAutomation?: boolean
+  /**
+   * True only when this row comes from a bulk historical import. A live echo
+   * can also set `suppressAutomation` (to keep automation silent), but unlike
+   * an import it is still evidence of staff activity happening now.
+   */
+  isHistoryIngest?: boolean
 }
 
 /**

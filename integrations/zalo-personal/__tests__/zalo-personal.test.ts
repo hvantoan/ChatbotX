@@ -246,7 +246,7 @@ describe("history sync", () => {
     })
   })
 
-  test("receiveMessage maps history sync metadata, outgoing direction, occurredAt, and suppressAutomation", async () => {
+  test("receiveMessage maps history sync metadata, outgoing direction, occurredAt, and store-only markers", async () => {
     const res = await receiveMessage({
       ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
       data: {
@@ -271,6 +271,7 @@ describe("history sync", () => {
     })
     expect(res.occurredAt).toEqual(new Date(1_700_000_000_000))
     expect(res.suppressAutomation).toBe(true)
+    expect(res.isHistoryIngest).toBe(true)
   })
 })
 
@@ -379,6 +380,7 @@ describe("live self messages", () => {
     expect(res.message?.sourceId).toBe("msg-1")
     expect(res.occurredAt).toEqual(new Date(1_700_000_000_000))
     expect(res.suppressAutomation).toBe(true)
+    expect(res.isHistoryIngest).toBeUndefined()
     expect(res.contact.firstName).toBe("Alice Nguyen")
   })
 

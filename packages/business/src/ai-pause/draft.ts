@@ -1,4 +1,6 @@
+import { db, sql } from "@inboxos.io/database/client"
 import type {
+  AiDraftReason,
   AiDraftSkipReason,
   AiDraftStatus,
 } from "@inboxos.io/database/partials"
@@ -24,11 +26,18 @@ export type MarkAiDraftInput = {
   /** Why a `skipped` draft never went out (required for `skipped`). */
   skipReason?: AiDraftSkipReason | null
   resolvedAt?: Date
+  /** Optional owning-conversation guard, used when a send attributes the draft. */
+  conversationId?: string
   /** A signed-in member's conversation scope; omitted means workspace-level (token). */
   accessScope?: ConversationMemberScope
 }
 
 const DEFAULT_PENDING_LIMIT = 20
+
+export type RecordLatestAiDraftResult =
+  | { status: "recorded"; draft: AiDraftModel; superseded: number }
+  | { status: "already_exists" }
+  | { status: "superseded" }
 
 /**
  * The suggestions the AI produced while it was not allowed to answer, and their
@@ -66,6 +75,82 @@ class AiDraftService extends BaseService {
   }): Promise<AiDraftModel | null> {
     const [latest] = await this.listPending({ ...input, limit: 1 })
     return latest ?? null
+  }
+
+  /**
+   * The draft of one customer turn, whatever its status. The worker reads this
+   * before composing: a turn that already has a row must not cost a second
+   * model call when the same job is delivered twice, and a terminal row can
+   * never be rewritten (so there is nothing to compose either).
+   */
+  async findByTrigger(input: {
+    workspaceId: string
+    conversationId: string
+    triggerMessageId: string
+  }): Promise<AiDraftModel | null> {
+    return await aiDraftRepository.findByTriggerMessageId(input)
+  }
+
+  /**
+   * Stores the draft of the newest completed turn atomically with the supersede
+   * transition. The per-conversation advisory lock serializes concurrent
+   * generation finishes; inside it, any newer draft row means this older turn
+   * lost regardless of which model call finished first, and only strictly older
+   * pending turns are skipped. A failed newer composition never reaches this
+   * method, so it still never drops the older suggestion.
+   */
+  async recordLatest(input: {
+    workspaceId: string
+    conversationId: string
+    triggerMessageId: string
+    content: string
+    reason: AiDraftReason
+    aiAgentId?: string | null
+    resolvedAt?: Date
+  }): Promise<RecordLatestAiDraftResult> {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`ai-draft-turns:${input.workspaceId}:${input.conversationId}`}, 0))`,
+      )
+      const existing = await aiDraftRepository.findByTriggerMessageId(input, tx)
+      if (existing) {
+        return { status: "already_exists" }
+      }
+      if (await aiDraftRepository.hasNewerThan(input, tx)) {
+        return { status: "superseded" }
+      }
+      const superseded = await aiDraftRepository.markPendingSkippedExcept(
+        {
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+          exceptTriggerMessageId: input.triggerMessageId,
+          skipReason: "new_customer_message",
+          resolvedAt: input.resolvedAt,
+        },
+        tx,
+      )
+      const draft = await aiDraftRepository.upsert(input, tx)
+      if (!draft) {
+        return { status: "already_exists" }
+      }
+      return { status: "recorded", draft, superseded }
+    })
+  }
+
+  /** Requires a pending draft of this conversation before a send creates its message. */
+  async requirePending(input: {
+    workspaceId: string
+    conversationId: string
+    draftId: string
+  }): Promise<AiDraftModel> {
+    const draft = await aiDraftRepository.findPendingById({
+      workspaceId: input.workspaceId,
+      draftId: input.draftId,
+    })
+    if (!draft || draft.conversationId !== input.conversationId) {
+      throw notFoundException("AI draft not found")
+    }
+    return draft
   }
 
   /**
@@ -121,6 +206,7 @@ class AiDraftService extends BaseService {
     const row = await aiDraftRepository.markStatus({
       workspaceId: input.workspaceId,
       draftId: input.draftId,
+      ...(input.conversationId ? { conversationId: input.conversationId } : {}),
       status,
       skipReason: status === "skipped" ? (input.skipReason ?? null) : null,
       sentMessageId:

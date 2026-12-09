@@ -274,6 +274,7 @@ const mockReserveLiveCommentWindow = vi.hoisted(() => vi.fn())
 const mockPersistNewContactGoogleClick = vi.hoisted(() =>
   vi.fn(async () => undefined),
 )
+const mockRecordStaffReply = vi.hoisted(() => vi.fn(async () => undefined))
 const mockLookupAndPersistGoogleClick = vi.hoisted(() =>
   vi.fn(async () => undefined),
 )
@@ -296,6 +297,9 @@ const mockFindMessageWithAttachments = vi.hoisted(() =>
 )
 
 vi.mock("@inboxos.io/business", () => ({
+  // A staff-reply echo pauses the AI; this suite only needs the seam to be
+  // callable (its behavior is covered by the ai-pause suites).
+  aiPauseService: { recordStaffReply: mockRecordStaffReply },
   productMessageService: {
     resolveInboundProducts: mockResolveInboundProducts,
   },
@@ -1595,6 +1599,27 @@ describe("receiveMessage — message repository branch", () => {
       expect(mockRecordInboundActivity).toHaveBeenCalledWith(
         expect.objectContaining({ isExternalHumanEcho: true }),
       )
+    })
+
+    test("a live parser-suppressed self echo still records a staff reply", async () => {
+      mockEcho({ suppressAutomation: true })
+
+      await receiveMessage(baseProps)
+
+      expect(mockRecordStaffReply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: "ws-1",
+          conversationId: "conv-1",
+        }),
+      )
+    })
+
+    test("an imported historical echo never records a staff reply", async () => {
+      mockEcho({ suppressAutomation: true, isHistoryIngest: true })
+
+      await receiveMessage(baseProps)
+
+      expect(mockRecordStaffReply).not.toHaveBeenCalled()
     })
 
     test("a Business-AI standby echo (keepUnread) does not close the window", async () => {
