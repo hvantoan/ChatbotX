@@ -12377,6 +12377,108 @@
       "actionFailed": "Không đổi được trạng thái tạm dừng AI. Vui lòng thử lại.",
       "draftFailed": "Không cập nhật được bản nháp AI. Vui lòng thử lại.",
       "killSwitchFailed": "Không bật lại được AI. Vui lòng thử lại."
+    },
+    "settings": {
+      "title": "Tạm dừng AI",
+      "description": "Quyết định khi nào trợ lý AI được trả lời — cho toàn workspace, và riêng từng kênh khi kênh cần quy tắc khác.",
+      "inheritanceNote": "Các kênh kế thừa những giá trị này cho đến khi tự ghi đè một trường.",
+      "notConfigured": "Chưa có gì được lưu, nên giá trị mặc định của hệ thống đang áp dụng.",
+      "save": "Lưu cài đặt",
+      "killSwitch": {
+        "title": "Công tắc workspace",
+        "description": "Cách nhanh nhất để dừng toàn bộ trợ lý AI. Không cài đặt nào bên dưới vượt được nó.",
+        "on": "AI đang bị tắt trên toàn workspace này",
+        "off": "AI được phép trả lời, theo cài đặt bên dưới và trạng thái của từng hội thoại",
+        "reasonLabel": "Lý do (không bắt buộc)",
+        "reasonPlaceholder": "Ví dụ: đang kiểm tra một câu trả lời bị sai",
+        "reasonHint": "Hiển thị cho cả đội trong hộp thư và được lưu trong nhật ký kiểm toán.",
+        "enable": "Dừng toàn bộ trợ lý AI",
+        "enabledToast": "AI đã bị dừng cho workspace này",
+        "meta": "Đã tắt bởi {actor} · {time}",
+        "reasonLine": "Lý do: {reason}",
+        "unknownActor": "chủ workspace hoặc quản trị viên",
+        "unknownTime": "thời điểm không xác định",
+        "disable": "Bật AI trở lại",
+        "disableTitle": "Bật AI trở lại?",
+        "disableDescription": "Trợ lý AI sẽ trả lời lại ngay khi trạng thái tạm dừng của từng hội thoại cho phép.",
+        "disableConfirm": "Bật lại",
+        "disabledToast": "AI đã có thể trả lời lại"
+      },
+      "workspace": {
+        "title": "Mặc định của workspace",
+        "description": "Áp dụng cho hội thoại chưa có trạng thái tạm dừng riêng.",
+        "defaultMode": {
+          "label": "Hành vi mặc định",
+          "running": "AI trả lời",
+          "runningDescription": "Hội thoại chưa có trạng thái riêng sẽ được AI trả lời.",
+          "paused": "AI giữ im lặng",
+          "pausedDescription": "Không có câu trả lời AI nào được gửi cho đến khi có người bật lại hội thoại."
+        },
+        "staffReplyEnabled": {
+          "label": "Tạm dừng sau khi nhân viên trả lời",
+          "description": "Khi nhân viên trả lời, giữ AI im lặng ở hội thoại đó một lúc để hai câu trả lời không chạy đua nhau."
+        },
+        "staffReplyMinutes": {
+          "label": "Thời gian tạm dừng (phút)",
+          "description": "0 nghĩa là đến khi có người bật lại hội thoại; tối đa 30 ngày."
+        },
+        "schedule": {
+          "label": "Lịch làm việc",
+          "placeholder": "Chọn một lịch",
+          "searchPlaceholder": "Tìm lịch",
+          "clearLabel": "Bỏ lịch",
+          "emptyText": "Không tìm thấy lịch",
+          "description": "Giờ mở cửa có thể tạm dừng AI, hoặc chỉ cho AI trả lời trong giờ mở cửa."
+        },
+        "direction": {
+          "label": "Chiều áp dụng",
+          "pauseDuringHours": "Tạm dừng trong giờ mở cửa",
+          "pauseDuringHoursDescription": "AI giữ im lặng khi lịch đang mở và trả lời ngoài giờ đó.",
+          "pauseOutsideHours": "Bật lại trong giờ mở cửa",
+          "pauseOutsideHoursDescription": "AI bị tạm dừng ngoài giờ mở cửa và trả lời khi lịch mở."
+        }
+      },
+      "staleSchedule": {
+        "title": "Lịch này không còn tồn tại",
+        "description": "Lịch đã lưu bị xoá hoặc thuộc workspace khác nên không tạm dừng gì cả. Hãy chọn lịch khác hoặc bỏ lịch này.",
+        "clear": "Bỏ lịch này",
+        "inheritedHint": "Lịch này đến từ cài đặt workspace, hãy sửa ở đó."
+      },
+      "channel": {
+        "title": "Ghi đè theo kênh",
+        "description": "Cho một kênh giá trị riêng, và đặt lại từng trường để theo workspace.",
+        "picker": {
+          "label": "Kênh",
+          "placeholder": "Chọn một kênh",
+          "searchPlaceholder": "Tìm kênh",
+          "emptyText": "Không tìm thấy kênh",
+          "empty": "Chọn một kênh để xem và sửa cài đặt tạm dừng AI của kênh đó.",
+          "noChannels": "Workspace này chưa có kênh nào."
+        },
+        "source": {
+          "inherited": "Kế thừa",
+          "overridden": "Đã ghi đè",
+          "inheritedHint": "Đang dùng giá trị của workspace.",
+          "overriddenHint": "Đang dùng giá trị riêng, bỏ qua workspace."
+        },
+        "resetField": "Đặt lại về kế thừa",
+        "resetPending": "Sẽ kế thừa khi bạn lưu",
+        "undoReset": "Giữ lại ghi đè",
+        "resetAll": "Đặt lại tất cả về kế thừa",
+        "resetAllTitle": "Đặt lại mọi trường về kế thừa?",
+        "resetAllDescription": "Giá trị riêng của kênh bị xoá; mọi trường theo cài đặt workspace.",
+        "resetAllConfirm": "Đặt lại về kế thừa",
+        "resetAllDone": "Kênh đã theo cài đặt workspace trở lại",
+        "save": "Lưu cài đặt kênh",
+        "noChanges": "Chưa có gì để lưu",
+        "loading": "Đang tải cài đặt kênh…"
+      },
+      "errors": {
+        "saveFailed": "Không lưu được cài đặt tạm dừng AI. Vui lòng thử lại.",
+        "killSwitchFailed": "Không đổi được công tắc workspace. Vui lòng thử lại.",
+        "loadFailed": "Không tải được cài đặt tạm dừng AI. Vui lòng thử lại."
+      },
+      "saved": "Đã lưu cài đặt tạm dừng AI"
     }
   }
 }
