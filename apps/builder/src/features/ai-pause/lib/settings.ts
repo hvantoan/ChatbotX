@@ -81,50 +81,47 @@ export function findStaleScheduleId(input: {
 }
 
 /**
- * Diffs the form against the values the channel already reports, so saving
- * writes only what the admin changed. A field marked for resetting is written
- * as `null` (clear back to inherited) even when its value did not move, which
- * is exactly what makes "reset to inherit" work.
+ * Writes only fields the admin changed in this form session. The effective
+ * server values can move underneath the form when workspace defaults are saved
+ * on the same screen, so they are not a safe baseline for inferring edits. A
+ * field marked for resetting is written as `null` even when its value did not
+ * move, which is exactly what makes "reset to inherit" work.
  */
 export function buildChannelSettingsPayload(input: {
   values: AiPauseSettingsFormValues
-  effective: AiPauseSettingsFormValues
+  editedFields: readonly AiPauseSettingField[]
   resetting: readonly AiPauseSettingField[]
 }): AiPauseChannelSettingsPayload {
-  const { values, effective, resetting } = input
+  const { values, editedFields, resetting } = input
   const payload: AiPauseChannelSettingsPayload = {}
 
   if (resetting.includes("staffReplyAutoPauseEnabled")) {
     payload.staffReplyAutoPauseEnabled = null
-  } else if (
-    values.staffReplyAutoPauseEnabled !== effective.staffReplyAutoPauseEnabled
-  ) {
+  } else if (editedFields.includes("staffReplyAutoPauseEnabled")) {
     payload.staffReplyAutoPauseEnabled = values.staffReplyAutoPauseEnabled
   }
 
   if (resetting.includes("staffReplyAutoPauseMinutes")) {
     payload.staffReplyAutoPauseMinutes = null
-  } else if (
-    values.staffReplyAutoPauseMinutes !== effective.staffReplyAutoPauseMinutes
-  ) {
+  } else if (editedFields.includes("staffReplyAutoPauseMinutes")) {
     payload.staffReplyAutoPauseMinutes = values.staffReplyAutoPauseMinutes
   }
 
   if (resetting.includes("workingHoursId")) {
     payload.workingHoursId = null
-  } else if (values.workingHoursId !== effective.workingHoursId) {
+  } else if (editedFields.includes("workingHoursId")) {
     payload.workingHoursId = values.workingHoursId
   }
 
   if (resetting.includes("scheduleDirection")) {
     payload.scheduleDirection = null
-  } else if (values.scheduleDirection !== effective.scheduleDirection) {
+  } else if (editedFields.includes("scheduleDirection")) {
     payload.scheduleDirection = values.scheduleDirection
   }
 
   if (resetting.includes("defaultMode")) {
     payload.defaultMode = null
-  } else if (values.defaultMode !== effective.defaultMode) {
+  } else if (editedFields.includes("defaultMode")) {
     payload.defaultMode = values.defaultMode
   }
 

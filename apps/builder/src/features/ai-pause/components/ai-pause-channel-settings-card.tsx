@@ -24,13 +24,21 @@ import { Label } from "@inboxos.io/ui/components/ui/label"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { InfoIcon, Loader2Icon, RotateCcwIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { useForm } from "react-hook-form"
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+import { useForm, useFormState } from "react-hook-form"
 import { toast } from "sonner"
 import { useInboxes } from "@/features/inboxes/provider/inbox-hook"
 import { client } from "@/lib/orpc/orpc"
 import { orpc } from "@/lib/orpc/query"
 import {
+  AI_PAUSE_SETTING_FIELDS,
   type AiPauseChannelSettingsPayload,
   type AiPauseSettingField,
   type AiPauseSettingsFormValues,
@@ -124,52 +132,75 @@ export function AiPauseChannelSettingsCard({
     defaultValues: FALLBACK_VALUES,
   })
 
-  // Load when a channel is opened, never on a bare background refetch: that
-  // must not discard edits the admin has not saved yet.
+  const applyValues = useCallback(
+    (
+      field: AiPauseSettingField,
+      values: AiPauseSettingsFormValues,
+      dirty = false,
+    ) => {
+      const options = { shouldDirty: dirty }
+      switch (field) {
+        case "staffReplyAutoPauseEnabled":
+          form.setValue(
+            "staffReplyAutoPauseEnabled",
+            values.staffReplyAutoPauseEnabled,
+            options,
+          )
+          break
+        case "staffReplyAutoPauseMinutes":
+          form.setValue(
+            "staffReplyAutoPauseMinutes",
+            values.staffReplyAutoPauseMinutes,
+            options,
+          )
+          break
+        case "workingHoursId":
+          form.setValue("workingHoursId", values.workingHoursId, options)
+          break
+        case "scheduleDirection":
+          form.setValue("scheduleDirection", values.scheduleDirection, options)
+          break
+        default:
+          form.setValue("defaultMode", values.defaultMode, options)
+      }
+    },
+    [form],
+  )
+
+  // Opening a channel resets the whole form. A later refetch only syncs fields
+  // the admin is not editing, so inherited values stay truthful without
+  // discarding unsaved edits.
   const loadedInboxId = useRef<string | null>(null)
   useEffect(() => {
     if (!(inboxId && channelQuery.data)) {
       return
     }
-    if (loadedInboxId.current === inboxId) {
+    const nextValues = aiPauseSettingsFormValues(channelQuery.data.settings)
+    if (loadedInboxId.current !== inboxId) {
+      loadedInboxId.current = inboxId
+      form.reset(nextValues)
+      setResetting([])
       return
     }
-    loadedInboxId.current = inboxId
-    form.reset(aiPauseSettingsFormValues(channelQuery.data.settings))
-    setResetting([])
-  }, [channelQuery.data, form, inboxId])
 
-  const applyValues = (
-    field: AiPauseSettingField,
-    values: AiPauseSettingsFormValues,
-    dirty = false,
-  ) => {
-    const options = { shouldDirty: dirty }
-    switch (field) {
-      case "staffReplyAutoPauseEnabled":
-        form.setValue(
-          "staffReplyAutoPauseEnabled",
-          values.staffReplyAutoPauseEnabled,
-          options,
-        )
-        break
-      case "staffReplyAutoPauseMinutes":
-        form.setValue(
-          "staffReplyAutoPauseMinutes",
-          values.staffReplyAutoPauseMinutes,
-          options,
-        )
-        break
-      case "workingHoursId":
-        form.setValue("workingHoursId", values.workingHoursId, options)
-        break
-      case "scheduleDirection":
-        form.setValue("scheduleDirection", values.scheduleDirection, options)
-        break
-      default:
-        form.setValue("defaultMode", values.defaultMode, options)
+    form.reset(nextValues, { keepDirtyValues: true })
+    const inherited = workspaceQuery.data?.settings
+    if (inherited) {
+      const currentValues = form.getValues()
+      for (const field of resetting) {
+        if (currentValues[field] !== inherited[field]) {
+          applyValues(field, inherited)
+        }
+      }
     }
-  }
+  }, [
+    applyValues,
+    channelQuery.data,
+    form,
+    inboxId,
+    resetting,
+    workspaceQuery.data,
+  ])
 
   const invalidateAiPause = () =>
     queryClient.invalidateQueries({ queryKey: orpc.aiPauseAPIs.key() })
@@ -250,12 +281,16 @@ export function AiPauseChannelSettingsCard({
   }
 
   const values = form.watch()
+  const { dirtyFields } = useFormState({ control: form.control })
+  const editedFields = AI_PAUSE_SETTING_FIELDS.filter(
+    (field) => dirtyFields[field],
+  )
   const overrides = channelQuery.data?.overrides
   const payload =
     canEdit && channelQuery.data
       ? buildChannelSettingsPayload({
           values,
-          effective: channelQuery.data.settings,
+          editedFields,
           resetting,
         })
       : {}

@@ -213,6 +213,17 @@ vi.mock("@/lib/orpc/orpc", () => ({
 vi.mock("@/lib/shared-request", () => ({ maxPerPage: 100 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
+// jsdom ships no PointerEvent constructor; the Switch's click handler
+// re-dispatches one to drive its underlying input.
+if (typeof globalThis.PointerEvent === "undefined") {
+  class PointerEventPolyfill extends MouseEvent {
+    constructor(type: string, params: MouseEventInit = {}) {
+      super(type, params)
+    }
+  }
+  Object.assign(globalThis, { PointerEvent: PointerEventPolyfill })
+}
+
 const { AiPauseWorkspaceSettingsCard } = await import(
   "../src/features/ai-pause/components/ai-pause-workspace-settings-card"
 )
@@ -466,5 +477,110 @@ describe("AI pause settings screens", () => {
       expect(container.textContent).toContain("Overridden")
     })
     expect(container.textContent).toContain("Inherited")
+  })
+
+  test("a per-field reset still writes null for that override", async () => {
+    render(<AiPauseChannelSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
+
+    const picker = container.querySelector("#ai-pause-channel")
+    expect(picker).not.toBeNull()
+    click(picker as Element)
+    await flush()
+
+    const option = Array.from(
+      document.body.querySelectorAll('[role="option"]'),
+    ).find((candidate) => candidate.textContent?.includes("Overriding channel"))
+    expect(option).toBeDefined()
+    click(option as Element)
+
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")).toBeDefined()
+    })
+
+    const resetButtons = Array.from(
+      container.querySelectorAll("button"),
+    ).filter(
+      (candidate) => candidate.textContent?.trim() === "Reset to inherit",
+    )
+    expect(resetButtons).toHaveLength(2)
+    click(resetButtons[0] as Element)
+
+    await waitForAssertion(() => {
+      expect(container.textContent).toContain("Will inherit when you save")
+    })
+    submitForm()
+
+    await waitForAssertion(() => {
+      expect(
+        store.calls.some((call) => call.procedure === "setChannelSettings"),
+      ).toBe(true)
+    })
+    const saved = store.calls.find(
+      (call) => call.procedure === "setChannelSettings",
+    )
+    expect(saved?.input).toMatchObject({
+      inboxId: "inbox-override",
+      workingHoursId: null,
+    })
+    expect(saved?.input).not.toHaveProperty("defaultMode")
+  })
+
+  test("workspace refetches do not turn untouched inherited values into overrides", async () => {
+    render(<AiPauseChannelSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
+
+    const picker = container.querySelector("#ai-pause-channel")
+    expect(picker).not.toBeNull()
+    click(picker as Element)
+    await flush()
+
+    const option = Array.from(
+      document.body.querySelectorAll('[role="option"]'),
+    ).find((candidate) => candidate.textContent?.includes("Inheriting channel"))
+    expect(option).toBeDefined()
+    click(option as Element)
+
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")).toBeDefined()
+    })
+
+    store.workspace = {
+      ...store.workspace,
+      defaultMode: "paused",
+      staffReplyAutoPauseMinutes: 45,
+    }
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: orpc.aiPauseAPIs.key() })
+    })
+    await waitForAssertion(() => {
+      expect(
+        Array.from(container.querySelectorAll("input")).some(
+          (input) => input.value === "45",
+        ),
+      ).toBe(true)
+    })
+
+    const staffReplySwitch = container.querySelector('[role="switch"]')
+    expect(staffReplySwitch).not.toBeNull()
+    click(staffReplySwitch as Element)
+
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")?.disabled).toBe(false)
+    })
+    submitForm()
+
+    await waitForAssertion(() => {
+      expect(
+        store.calls.some((call) => call.procedure === "setChannelSettings"),
+      ).toBe(true)
+    })
+    const saved = store.calls.find(
+      (call) => call.procedure === "setChannelSettings",
+    )
+    expect(saved?.input).toMatchObject({
+      inboxId: "inbox-inherit",
+      staffReplyAutoPauseEnabled: false,
+    })
+    expect(saved?.input).not.toHaveProperty("staffReplyAutoPauseMinutes")
+    expect(saved?.input).not.toHaveProperty("defaultMode")
   })
 })
