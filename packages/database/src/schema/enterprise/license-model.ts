@@ -2,8 +2,10 @@ import { pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { sharedColumns, timestampConfig } from "../../partials/shared"
 
 /**
- * The latest vendor-issued license token for this deployment. Written only by
- * the hourly refreshLicense cron; LICENSE_KEY stays the identity anchor.
+ * Retired: the enterprise license gate is gone and the edition alone unlocks
+ * enterprise features. The table is kept (and still migrated) only so removing
+ * the license code required no `DROP TABLE` migration; nothing reads or writes
+ * it. Delete it in a release that is allowed to ship a schema migration.
  */
 export const licenseModel = pgTable(
   "License",

@@ -204,7 +204,7 @@ See **`.agents/rules/git.md`** for the full canonical rules (commit format, bran
 - Comment automation (all channels): `docs/comment-automation.md` (skill: `.agents/skills/comment-automation/`)
 - LINE channel (Messaging API setup, webhook + signature, reply vs push and monthly quota, token refresh, flow-step mapping, ops runbook, open items): `docs/line.md`
 - Push notifications (Expo Push Service, device tokens): `docs/push-notifications.md`
-- Enterprise licensing (offline Ed25519 license keys): `docs/licensing.md`
+- Editions (`NEXT_PUBLIC_EDITION=community | enterprise | cloud`; no license key, nothing to verify): `docs/licensing.md`
 - Platform support access (super admin opening any workspace): `docs/support-access.md`
 - Resource deletion log (durable who/where/when trail for deleting a workspace or a channel: `ResourceDeletionLog` table, pending/completed/canceled lifecycle, purge completion, pre-existing-request recovery, no-index trade-off, adding a resource type): `docs/resource-deletion-log.md`
 - Account deletion (request lifecycle, authentication revocation, worker purge, and migration approval): `docs/account-deletion.md`
