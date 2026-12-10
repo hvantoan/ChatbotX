@@ -28,6 +28,16 @@ const workerLoggerMock = vi.hoisted(() => ({
 }))
 
 vi.mock("@inboxos.io/ai", () => ({
+  // Per-provider-attempt budgets (packages/ai/src/constants). Mirrored here so
+  // the mocked module stays a faithful stand-in for the real one.
+  aiProviderAttemptTimeouts: {
+    firstChunkMs: 15_000,
+    chunkMs: 15_000,
+    stepMs: 15_000,
+    totalMs: 30_000,
+  },
+  AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
+  aiProviderChainTimeoutMs: 150_000,
   aiTimeouts: {
     aiTotal: 30_000,
     aiStep: 10_000,
@@ -354,7 +364,7 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     })
   })
 
-  test("bounds the wait for the first chunk of each step", async () => {
+  test("bounds the wait for the first chunk of each step per provider attempt", async () => {
     await runAIAgentRunner({
       aiAgent: makeAIAgent(),
       conversation: makeConversation(),
@@ -363,8 +373,46 @@ describe("AI agent runner OpenAI-compatible providers", () => {
 
     expect(streamText).toHaveBeenCalledWith(
       expect.objectContaining({
-        timeout: expect.objectContaining({ firstChunkMs: 5000 }),
+        maxRetries: 0,
+        timeout: {
+          firstChunkMs: 15_000,
+          chunkMs: 15_000,
+          stepMs: 15_000,
+          totalMs: 30_000,
+        },
       }),
     )
+  })
+
+  test("gives each provider attempt its own abort signal", async () => {
+    // No provider answers, so the chain walks both of them.
+    state.aiResponseText = ""
+
+    await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      contactInbox: {
+        id: "inbox-1",
+        contactId: "contact-1",
+        inboxId: "channel-inbox-1",
+        channel: "webchat",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as never,
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    const signals = vi
+      .mocked(streamText)
+      .mock.calls.map(([options]) => options.abortSignal)
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]).toBeDefined()
+    expect(signals[0]).not.toBe(signals[1])
   })
 })

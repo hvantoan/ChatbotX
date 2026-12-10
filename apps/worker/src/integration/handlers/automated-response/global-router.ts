@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { aiTimeouts } from "@inboxos.io/ai"
+import { aiProviderChainTimeoutMs } from "@inboxos.io/ai"
 import {
   aiAgentService,
   conversationService,
@@ -516,7 +516,11 @@ export async function runGlobalRouter(
       },
       key: lockKey,
       retryTimeoutInSeconds: 0,
-      timeoutInSeconds: Math.ceil((aiTimeouts.aiTotal + 15_000) / 1000),
+      // Each provider attempt now has its own 30s budget, so the lease covers
+      // the capped worst case of the whole chain (see
+      // `AI_PROVIDER_CHAIN_MAX_ATTEMPTS`) plus the flow/handoff dispatch around
+      // it, instead of expiring while a second provider is still running.
+      timeoutInSeconds: Math.ceil((aiProviderChainTimeoutMs + 15_000) / 1000),
     })
   } catch (error) {
     if (isLockAcquisitionError(error, lockKey)) {

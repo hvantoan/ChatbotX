@@ -15,6 +15,10 @@ import { parseRichResponse } from "../rich-response"
 import { executeRichActions } from "../rich-response/action-executor"
 import { sendRichMessages } from "../rich-response/message-sender"
 import type {
+  DirectSendTracker,
+  ReplyChainSideEffects,
+} from "../shared/reply-chain-guard"
+import type {
   ReplyAIProvider,
   ReplyByAIExecutionResult,
   ReplyByAIProps,
@@ -25,11 +29,6 @@ import {
   resolveSalesHandoffMessage,
 } from "./sales-guard"
 import { buildTrackingContext } from "./tracking-context"
-
-type DirectSendTracker = {
-  sent: boolean
-  sentText: string
-}
 
 export type RichReplySalesGuardContext = {
   profile: AIAgentSalesProfile
@@ -42,7 +41,7 @@ export type RichReplySalesGuardContext = {
 
 type HandleRichAIReplyOptions = {
   buildToolStats: () => ReplyByAIExecutionResult["toolStats"]
-  directSendTracker: DirectSendTracker
+  chain: ReplyChainSideEffects
   modelId: string
   props: ReplyByAIProps
   provider: ReplyAIProvider
@@ -53,7 +52,7 @@ type HandleRichAIReplyOptions = {
 
 export async function handleRichAIReply({
   buildToolStats,
-  directSendTracker,
+  chain,
   modelId,
   props,
   provider,
@@ -62,6 +61,7 @@ export async function handleRichAIReply({
   salesGuardContext,
 }: HandleRichAIReplyOptions): Promise<null | ReplyByAIExecutionResult> {
   const { conversation } = props
+  const directSendTracker: DirectSendTracker = chain.directSendTracker
   const { fullText } = await processStreamingText(
     textStream,
     async () => {
@@ -251,6 +251,10 @@ export async function handleRichAIReply({
   const actionResult = await executeRichActions(richResponse.actions, context)
   const hasSentMessages = messageResult.enqueued > 0
   const hasExecutedAction = actionResult.executed > 0
+  // Recorded on the shared chain so a mid-stream failure in a later attempt
+  // cannot lead to a second provider replaying this response.
+  chain.richMessagesSent += messageResult.enqueued
+  chain.richActionsExecuted += actionResult.executed
 
   if (!(hasSentMessages || hasExecutedAction)) {
     logger.warn(

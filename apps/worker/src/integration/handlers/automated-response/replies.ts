@@ -1,6 +1,6 @@
 import {
+  aiProviderAttemptTimeouts,
   aiProviders,
-  aiTimeouts,
   helpTexts,
   processStreamingText,
   systemFunctionNames,
@@ -79,6 +79,12 @@ import {
   createAgentToolStatsCollector,
 } from "../shared/agent-tool-stats"
 import { logProviderAttempt } from "../shared/provider-attempt-logger"
+import {
+  capProviderAttempts,
+  createReplyChainSideEffects,
+  hasCommittedReplySideEffects,
+  type ReplyChainSideEffects,
+} from "../shared/reply-chain-guard"
 import { createMcpTokenResolver } from "../shared/resolve-mcp-token"
 import { triggerDefaultReplyFlow } from "./default-reply"
 import { handleRichAIReply } from "./rich-reply"
@@ -139,46 +145,63 @@ export async function replyByAI(
     override: aiAgent.models as AIAgentProviderModels,
   })
 
-  const controller = new AbortController()
-  const executedRuleIds = new Set<string>()
-  const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
+  const attempts = capProviderAttempts(providers, {
+    conversationId: conversation.id,
+    logPrefix: "[automated-response]",
+    workspaceId: conversation.workspaceId,
+  })
+  // Chain-wide by design: every provider attempt gets its own timeout and abort
+  // signal, so what must survive an attempt is what the customer already saw.
+  const chain = createReplyChainSideEffects()
 
-  try {
-    for (const [index, providerInfo] of providers.entries()) {
-      const attemptStartedAt = Date.now()
-      const result = await runAIReply(
-        props,
-        providerInfo,
-        controller.signal,
-        executedRuleIds,
-      )
-      const durationMs = Date.now() - attemptStartedAt
-      // A `null` result can also mean the provider was intentionally skipped
-      // (not configured / auto-reply off) or an empty completion / error —
-      // those are already logged at the right level inside
-      // runAIReply/createReplyModel, so this summary log shouldn't re-flag
-      // them as warnings.
-      logProviderAttempt(
-        logger,
+  for (const [index, providerInfo] of attempts.entries()) {
+    const attemptStartedAt = Date.now()
+    const result = await runAIReply(props, providerInfo, chain)
+    const durationMs = Date.now() - attemptStartedAt
+    // A `null` result can also mean the provider was intentionally skipped
+    // (not configured / auto-reply off) or an empty completion / error —
+    // those are already logged at the right level inside
+    // runAIReply/createReplyModel, so this summary log shouldn't re-flag
+    // them as warnings.
+    logProviderAttempt(
+      logger,
+      durationMs,
+      {
+        conversationId: conversation.id,
+        workspaceId: conversation.workspaceId,
+        agentId: aiAgent.id,
+        provider: getProviderName(providerInfo),
+        providerIndex: index,
+        providerCount: attempts.length,
         durationMs,
+        responded: Boolean(result?.responded),
+      },
+      "[automated-response] fallback chain provider attempt",
+    )
+    if (result?.responded) {
+      return result
+    }
+    // Safety net: runAIReply already reports a committed side effect as
+    // `responded`, so reaching here means something changed customer-visible
+    // state outside its accounting. Never fail over regardless — a second
+    // provider would duplicate the delivery or the handoff.
+    if (hasCommittedReplySideEffects(chain)) {
+      logger.error(
         {
           conversationId: conversation.id,
           workspaceId: conversation.workspaceId,
           agentId: aiAgent.id,
           provider: getProviderName(providerInfo),
           providerIndex: index,
-          providerCount: providers.length,
-          durationMs,
-          responded: Boolean(result?.responded),
         },
-        "[automated-response] fallback chain provider attempt",
+        "[automated-response] fallback chain stopped after a committed side effect",
       )
-      if (result?.responded) {
-        return result
-      }
+      return buildSideEffectCommittedResult({
+        provider: getProviderName(providerInfo),
+        modelId: providerInfo.model,
+        toolStats: emptyReplyToolStats(),
+      })
     }
-  } finally {
-    clearTimeout(timeoutId)
   }
 
   logger.warn(
@@ -186,8 +209,8 @@ export async function replyByAI(
       conversationId: conversation.id,
       workspaceId: conversation.workspaceId,
       agentId: aiAgent.id,
-      providerCount: providers.length,
-      providers: providers.map((p) => getProviderName(p)),
+      providerCount: attempts.length,
+      providers: attempts.map((p) => getProviderName(p)),
     },
     "[automated-response] all fallback providers exhausted without a response",
   )
@@ -274,29 +297,39 @@ export async function generateAIReplyText(
 ): Promise<GeneratedAIReply | null> {
   const { conversation, contactInbox, messages, aiAgent, summary } = props
   const providers = props.providers ?? (aiAgent.models as AIAgentProviderModels)
+  const attempts = capProviderAttempts(providers, {
+    conversationId: conversation.id,
+    logPrefix: "[comment-ai-reply]",
+    workspaceId: conversation.workspaceId,
+  })
 
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
+  const variables = await contactVariableService.getAll({
+    contactId: conversation.contactId,
+    contactInbox,
+    conversation,
+  })
+  const baseSystemPrompt = aiAgent.prompt
+    ? await contactVariableService.replaceAll({
+        text: aiAgent.prompt,
+        variables,
+      })
+    : ""
+  const systemPrompt = summary
+    ? `Conversation Context: ${summary}\n\n${baseSystemPrompt}`
+    : baseSystemPrompt
+  const guardedSystemPrompt = buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
 
-  try {
-    const variables = await contactVariableService.getAll({
-      contactId: conversation.contactId,
-      contactInbox,
-      conversation,
-    })
-    const baseSystemPrompt = aiAgent.prompt
-      ? await contactVariableService.replaceAll({
-          text: aiAgent.prompt,
-          variables,
-        })
-      : ""
-    const systemPrompt = summary
-      ? `Conversation Context: ${summary}\n\n${baseSystemPrompt}`
-      : baseSystemPrompt
-    const guardedSystemPrompt =
-      buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
+  for (const providerInfo of attempts) {
+    const provider = getProviderName(providerInfo)
+    // A fresh controller and budget per attempt: a provider that hangs must not
+    // consume the next provider's time.
+    const attemptController = new AbortController()
+    const attemptTimeoutId = setTimeout(
+      () => attemptController.abort(),
+      aiProviderAttemptTimeouts.totalMs,
+    )
 
-    for (const providerInfo of providers) {
+    try {
       const modelConfig = await createReplyModel({
         workspaceId: conversation.workspaceId,
         providerInfo,
@@ -304,7 +337,6 @@ export async function generateAIReplyText(
       if (!modelConfig) {
         continue
       }
-      const provider = getProviderName(providerInfo)
 
       const result = await streamText({
         model: modelConfig.model,
@@ -316,12 +348,15 @@ export async function generateAIReplyText(
         toolChoice: "none",
         stopWhen: isStepCount(1),
         timeout: {
-          totalMs: aiTimeouts.aiTotal,
-          stepMs: aiTimeouts.aiStep,
-          firstChunkMs: aiTimeouts.aiFirstChunk,
-          chunkMs: aiTimeouts.aiChunk,
+          totalMs: aiProviderAttemptTimeouts.totalMs,
+          stepMs: aiProviderAttemptTimeouts.stepMs,
+          firstChunkMs: aiProviderAttemptTimeouts.firstChunkMs,
+          chunkMs: aiProviderAttemptTimeouts.chunkMs,
         },
-        abortSignal: controller.signal,
+        // Failover is explicit here: the AI SDK's own retries would spend the
+        // same provider's budget twice before the next provider is tried.
+        maxRetries: 0,
+        abortSignal: attemptController.signal,
       })
 
       const { fullText } = await processStreamingText(
@@ -351,18 +386,30 @@ export async function generateAIReplyText(
           modelId: providerInfo.model,
         }
       }
+    } catch (error) {
+      // Model resolution or stream initialisation failed for this provider:
+      // log it and let the next provider try instead of aborting the chain.
+      logger.error(
+        {
+          provider,
+          modelId: providerInfo.model,
+          conversationId: conversation.id,
+          workspaceId: conversation.workspaceId,
+          err: normalizeError(error),
+        },
+        "[comment-ai-reply] provider attempt failed, trying next",
+      )
+    } finally {
+      clearTimeout(attemptTimeoutId)
     }
-
-    return null
-  } finally {
-    clearTimeout(timeoutId)
   }
+
+  return null
 }
 
 function createReplyToolset(options: {
   abortSignal: AbortSignal
-  directSendTracker: { sent: boolean; sentText: string }
-  handoffToolTracker?: { executed: boolean }
+  chain: ReplyChainSideEffects
   isSalesProfileActive?: boolean
   model: LanguageModel
   modelId: string
@@ -372,7 +419,6 @@ function createReplyToolset(options: {
   providerInstance?: AIProviderInstance
   actionRules?: AIAgentActionRule[]
   actionFieldNames?: ReadonlyMap<string, string>
-  executedRuleIds: Set<string>
   trackingContextRef: TrackingContextRef
 }) {
   const { conversation, aiAgent } = options.props
@@ -421,8 +467,8 @@ function createReplyToolset(options: {
         ? {}
         : {
             sendMessage: async (text: string) => {
-              options.directSendTracker.sent = true
-              options.directSendTracker.sentText = text
+              options.chain.directSendTracker.sent = true
+              options.chain.directSendTracker.sentText = text
               if (text) {
                 await sendMessageAndWait(
                   conversation.id,
@@ -433,6 +479,9 @@ function createReplyToolset(options: {
             },
           }),
       triggerFlow: async (flowId: string) => {
+        // Marked before the enqueue: a timeout that lands mid-enqueue leaves
+        // an ambiguous delivery, so the chain must not fail over after this.
+        options.chain.triggerFlowCalled = true
         await integrationQueue.add(IntegrationJobAction.sendFlow, {
           type: IntegrationJobAction.sendFlow,
           data: {
@@ -467,8 +516,8 @@ function createReplyToolset(options: {
             requestedBy: args.requestedBy,
           },
         })
-        if (options.handoffToolTracker) {
-          options.handoffToolTracker.executed = true
+        if (options.chain.handoffToolTracker) {
+          options.chain.handoffToolTracker.executed = true
         }
 
         const parsedProfile = aiAgent.salesProfile
@@ -522,7 +571,7 @@ function createReplyToolset(options: {
             apply_ai_agent_actions: createAIAgentActionsTool({
               rules: options.actionRules,
               fieldNames: options.actionFieldNames,
-              executedRuleIds: options.executedRuleIds,
+              executedRuleIds: options.chain.executedRuleIds,
               context: {
                 workspaceId: conversation.workspaceId,
                 conversationId: conversation.id,
@@ -754,12 +803,20 @@ function filterToolsByAllowedSystemFunctions(
 async function runAIReply(
   props: ReplyByAIProps,
   providerInfo: AIAgentModelConfig,
-  abortSignal: AbortSignal,
-  executedRuleIds: Set<string>,
+  chain: ReplyChainSideEffects,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
+  // Every attempt owns its controller and budget, cleaned up below.
+  const attemptController = new AbortController()
+  const attemptTimeoutId = setTimeout(
+    () => attemptController.abort(),
+    aiProviderAttemptTimeouts.totalMs,
+  )
+  const abortSignal = attemptController.signal
   let cleanup: (() => Promise<void>) | undefined
+  let collectToolStats: () => ReplyByAIExecutionResult["toolStats"] =
+    emptyReplyToolStats
 
   try {
     const selectedModelId = providerInfo.model
@@ -794,8 +851,8 @@ async function runAIReply(
     const trackingContextRef: TrackingContextRef = {
       current: successTrackingContext,
     }
-    const directSendTracker = { sent: false, sentText: "" }
-    const handoffToolTracker = { executed: false }
+    const directSendTracker = chain.directSendTracker
+    const handoffToolTracker = chain.handoffToolTracker
     const parsedSalesProfile = aiAgent.salesProfile
       ? aiAgentSalesProfileSchema.safeParse(aiAgent.salesProfile)
       : null
@@ -848,8 +905,7 @@ async function runAIReply(
       : undefined
     const toolset = await createReplyToolset({
       abortSignal,
-      directSendTracker,
-      handoffToolTracker,
+      chain,
       isSalesProfileActive: Boolean(activeSalesProfile),
       model: modelConfig.model,
       modelId: selectedModelId,
@@ -860,7 +916,6 @@ async function runAIReply(
       trackingContextRef,
       actionRules: actionRules?.length ? actionRules : undefined,
       actionFieldNames,
-      executedRuleIds,
     })
     const tools = toolset.tools
     cleanup = toolset.cleanup
@@ -966,6 +1021,16 @@ async function runAIReply(
       workspaceId: conversation.workspaceId,
     })
 
+    // Assigned outside the happy path so the failure branches can still report
+    // real tool activity for this attempt.
+    collectToolStats = () => ({
+      actionToolAvailable: Boolean(actionRules?.length),
+      actionToolCalled: toolStatsCollector.hasToolName(
+        "apply_ai_agent_actions",
+      ),
+      ...toolStatsCollector.toToolStats(),
+    })
+
     const hasTools = Object.keys(tools).length > 0
     const result = await streamText({
       model: modelConfig.model,
@@ -977,26 +1042,21 @@ async function runAIReply(
       toolChoice: hasTools ? "auto" : "none",
       stopWhen: isStepCount(5),
       timeout: {
-        totalMs: aiTimeouts.aiTotal,
-        stepMs: aiTimeouts.aiStep,
-        firstChunkMs: aiTimeouts.aiFirstChunk,
-        chunkMs: aiTimeouts.aiChunk,
+        totalMs: aiProviderAttemptTimeouts.totalMs,
+        stepMs: aiProviderAttemptTimeouts.stepMs,
+        firstChunkMs: aiProviderAttemptTimeouts.firstChunkMs,
+        chunkMs: aiProviderAttemptTimeouts.chunkMs,
       },
+      // Failover is explicit here: the AI SDK's own retries would spend the
+      // same provider's budget again before the next provider is tried.
+      maxRetries: 0,
       onStepEnd: toolStatsCollector.onStepEnd,
       onToolExecutionEnd: toolStatsCollector.onToolExecutionEnd,
       abortSignal,
     })
 
-    const buildToolStats = () => ({
-      actionToolAvailable: Boolean(actionRules?.length),
-      actionToolCalled: toolStatsCollector.hasToolName(
-        "apply_ai_agent_actions",
-      ),
-      ...toolStatsCollector.toToolStats(),
-    })
-
     const logActionToolSelection = () => {
-      const toolStats = buildToolStats()
+      const toolStats = collectToolStats()
       if (!toolStats.actionToolAvailable) {
         return toolStats
       }
@@ -1021,11 +1081,11 @@ async function runAIReply(
         // Rich mode parses one JSON document: drop prose written before a tool
         // call (`textStream` would glue it to the JSON and fail the parse).
         textStream: toFinalStepTextStream(result.stream),
-        directSendTracker,
+        chain,
         provider,
         modelId: selectedModelId,
         startTime,
-        buildToolStats,
+        buildToolStats: collectToolStats,
         salesGuardContext:
           activeSalesProfile && salesState
             ? {
@@ -1059,6 +1119,9 @@ async function runAIReply(
             part,
             consumeTrackingContext(trackingContextRef),
           )
+          // Counted after a successful send: a part that never reached the
+          // channel must not block a failover, but a delivered one must.
+          chain.sentPartCount += 1
         }
       },
       { sendParts: !isSalesProfileActive },
@@ -1069,12 +1132,34 @@ async function runAIReply(
           provider,
           modelId: selectedModelId,
           conversationId: conversation.id,
+          sentPartCount: chain.sentPartCount,
           err: normalizedError,
         },
         "[automated-response] processStreamingText threw error",
       )
-      return { messageCount: 0, fullText: "" }
+      // Never reset a delivery counter to 0: parts already sent are the whole
+      // reason this attempt must not fail over.
+      return { messageCount: chain.sentPartCount, fullText: "" }
     })
+
+    // The stream broke after text reached the customer. Retrying on another
+    // provider would answer them a second time, so this turn is done.
+    if (chain.sentPartCount > 0 && !fullText) {
+      logger.warn(
+        {
+          provider,
+          modelId: selectedModelId,
+          conversationId: conversation.id,
+          sentPartCount: chain.sentPartCount,
+        },
+        "[automated-response] partial delivery followed by a stream error; not failing over",
+      )
+      return buildSideEffectCommittedResult({
+        provider,
+        modelId: selectedModelId,
+        toolStats: logActionToolSelection(),
+      })
+    }
 
     if (directSendTracker.sent) {
       if (directSendTracker.sentText) {
@@ -1251,10 +1336,19 @@ async function runAIReply(
         workspaceId: conversation.workspaceId,
         historyMessageCount: messages.length,
         hasSummary: Boolean(props.summary),
-        ...buildToolStats(),
+        ...collectToolStats(),
       },
       "[automated-response] AI produced an empty completion (no text, no tool calls)",
     )
+    if (hasCommittedReplySideEffects(chain)) {
+      // Something this attempt did already reached the customer or changed the
+      // conversation, so a second provider must not run.
+      return buildSideEffectCommittedResult({
+        provider,
+        modelId: selectedModelId,
+        toolStats: collectToolStats(),
+      })
+    }
     return null
   } catch (error) {
     const normalizedError = normalizeError(error)
@@ -1267,8 +1361,16 @@ async function runAIReply(
       },
       "[automated-response] runAIReply failed",
     )
+    if (hasCommittedReplySideEffects(chain)) {
+      return buildSideEffectCommittedResult({
+        provider,
+        modelId: providerInfo.model,
+        toolStats: collectToolStats(),
+      })
+    }
     return null
   } finally {
+    clearTimeout(attemptTimeoutId)
     try {
       await cleanup?.()
     } catch (cleanupError) {
@@ -1299,4 +1401,37 @@ function appendUnavailableWebSearchPolicy(
 
 function appendRichResponseFormat(systemPrompt: string): string {
   return `${systemPrompt}\n\n${helpTexts.richResponseFormat}`.trim()
+}
+
+function emptyReplyToolStats(): ReplyByAIExecutionResult["toolStats"] {
+  return {
+    actionToolAvailable: false,
+    actionToolCalled: false,
+    steps: 0,
+    toolCallsCount: 0,
+    toolResultsCount: 0,
+    toolErrorsCount: 0,
+    toolNames: [],
+    finishReasons: [],
+  }
+}
+
+/**
+ * Result for an attempt that already changed customer-visible state but did not
+ * finish cleanly. Reporting `responded: true` is deliberate: the caller would
+ * otherwise run the default reply flow on top of the answer (or handoff) the
+ * customer already received.
+ */
+function buildSideEffectCommittedResult(input: {
+  provider: ReplyAIProvider
+  modelId: string
+  toolStats: ReplyByAIExecutionResult["toolStats"]
+}): ReplyByAIExecutionResult {
+  return {
+    responded: true,
+    provider: input.provider,
+    modelId: input.modelId,
+    usedFallbackText: false,
+    toolStats: input.toolStats,
+  }
 }
