@@ -6,6 +6,7 @@ import {
   RadioGroupItem,
 } from "@inboxos.io/ui/components/ui/radio-group"
 import { cn } from "@inboxos.io/ui/lib/utils"
+import { useId } from "react"
 import { useFormContext } from "react-hook-form"
 import type { AiPauseSettingsFormValues } from "../lib/settings"
 
@@ -28,6 +29,9 @@ export function AiPauseOptionCards({
   disabled = false,
 }: AiPauseOptionCardsProps) {
   const form = useFormContext<AiPauseSettingsFormValues>()
+  // The workspace form stays mounted under the channel dialog, so radio ids
+  // must be unique per instance or a card's label targets the other form.
+  const instanceId = useId()
 
   return (
     <FormField
@@ -42,7 +46,7 @@ export function AiPauseOptionCards({
           value={field.value ?? null}
         >
           {options.map((option) => {
-            const id = `${name}-${option.value}`
+            const id = `${instanceId}-${name}-${option.value}`
             const selected = field.value === option.value
             return (
               <label

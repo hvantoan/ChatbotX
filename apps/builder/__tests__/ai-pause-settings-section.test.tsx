@@ -594,6 +594,55 @@ describe("AI pause settings screens", () => {
     expect(saved?.input).not.toHaveProperty("defaultMode")
   })
 
+  test("option cards keep unique ids when the channel dialog opens over the workspace form", async () => {
+    render(
+      <div>
+        <AiPauseWorkspaceSettingsCard canEdit workspaceId={WORKSPACE_ID} />
+        <AiPauseChannelSettingsEditor
+          canEdit
+          inboxId="inbox-inherit"
+          workspaceId={WORKSPACE_ID}
+        />
+      </div>,
+    )
+
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")).toBeDefined()
+    })
+    const radioIds = Array.from(
+      container.querySelectorAll('[role="radio"][id], input[type="radio"][id]'),
+    ).map((radio) => radio.id)
+    expect(radioIds.length).toBeGreaterThan(0)
+    expect(new Set(radioIds).size).toBe(radioIds.length)
+  })
+
+  test("the pause length, steppers included, is locked while the rule is off", async () => {
+    store.workspace = { ...store.workspace, staffReplyAutoPauseEnabled: false }
+    render(<AiPauseWorkspaceSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
+
+    await waitForAssertion(() => {
+      expect(
+        container.querySelector('button[aria-label="Increase value"]'),
+      ).not.toBeNull()
+    })
+    await waitForAssertion(() => {
+      expect(
+        (
+          container.querySelector(
+            'button[aria-label="Increase value"]',
+          ) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true)
+    })
+    expect(
+      (
+        container.querySelector(
+          'button[aria-label="Decrease value"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
   test("the emergency stop asks for a reason in a dialog before stopping", async () => {
     render(<AiPauseKillSwitchCard canManage workspaceId={WORKSPACE_ID} />)
 
