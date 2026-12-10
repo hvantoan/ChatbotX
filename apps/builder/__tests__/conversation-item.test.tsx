@@ -398,7 +398,7 @@ describe("ConversationItem", () => {
       (element) => element.textContent === "Ada Lovelace",
     )
     expect(contactName?.classList.contains("font-semibold")).toBe(true)
-    expect(contactName?.classList.contains("text-muted-foreground")).toBe(false)
+    expect(contactName?.classList.contains("text-zinc-600")).toBe(false)
     expect(container.querySelector(".border-primary")).not.toBeNull()
   })
 
@@ -414,7 +414,7 @@ describe("ConversationItem", () => {
       (element) => element.textContent === "Ada Lovelace",
     )
     expect(contactName?.classList.contains("font-medium")).toBe(true)
-    expect(contactName?.classList.contains("text-muted-foreground")).toBe(true)
+    expect(contactName?.classList.contains("text-zinc-600")).toBe(true)
     expect(container.querySelector(".border-primary")).toBeNull()
   })
 
