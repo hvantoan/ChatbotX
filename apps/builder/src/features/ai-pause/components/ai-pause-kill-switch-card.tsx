@@ -15,13 +15,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@inboxos.io/ui/components/ui/alert-dialog"
+import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@inboxos.io/ui/components/ui/card"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { BotOffIcon, Loader2Icon } from "lucide-react"
@@ -59,9 +54,9 @@ function formatWhen(
 
 /**
  * The workspace kill switch: one control, an optional reason kept in the audit
- * log, and — the moment it is on — who turned it off, when and why. Turning it
- * back on asks first; turning it off does not, because stopping the AI is the
- * deliberate direction and the reason field is right there.
+ * log, and — the moment it is on — who turned it off, when and why. While it
+ * is off the card is the page's status line, with the stop as one button that
+ * opens a dialog for the reason; turning the AI back on asks first too.
  *
  * Members return `null` before anything renders: the procedures are
  * owner/admin-only, so showing a disabled control they cannot use would only
@@ -76,6 +71,7 @@ export function AiPauseKillSwitchCard({
   const format = useFormatter()
   const queryClient = useQueryClient()
   const [confirmDisableOpen, setConfirmDisableOpen] = useState(false)
+  const [confirmEnableOpen, setConfirmEnableOpen] = useState(false)
 
   const killSwitchQuery = useQuery(
     orpc.aiPauseAPIs.getKillSwitch.queryOptions({
@@ -113,6 +109,7 @@ export function AiPauseKillSwitchCard({
         reason: reason.trim() || undefined,
       }),
     onSuccess: (written) => {
+      setConfirmEnableOpen(false)
       seedKillSwitch(written)
       invalidateAiPause()
       form.reset({ reason: "" })
@@ -167,65 +164,96 @@ export function AiPauseKillSwitchCard({
   const isMutating = enableMutation.isPending || disableMutation.isPending
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("killSwitch.title")}</CardTitle>
-        <p className="text-muted-foreground text-sm">
-          {t("killSwitch.description")}
-        </p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {isEnabled ? (
-          <Alert variant="destructive">
-            <BotOffIcon aria-hidden />
-            <AlertTitle>{t("killSwitch.on")}</AlertTitle>
-            <AlertDescription className="flex flex-col items-start gap-2">
+    // Minimal UI (DESIGN.md §1.1): the status is a line on the page, not a
+    // card; the stop is an outline button and only the confirm is destructive.
+    <section className="border-b pb-6">
+      {isEnabled ? (
+        <Alert variant="destructive">
+          <BotOffIcon aria-hidden />
+          <AlertTitle>{t("killSwitch.on")}</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <p className="text-xs">
+              {t("killSwitch.meta", {
+                actor,
+                time: formatWhen(
+                  killSwitch?.enabledAt,
+                  format,
+                  t("killSwitch.unknownTime"),
+                ),
+              })}
+            </p>
+            {killSwitch?.reason && (
               <p className="text-xs">
-                {t("killSwitch.meta", {
-                  actor,
-                  time: formatWhen(
-                    killSwitch?.enabledAt,
-                    format,
-                    t("killSwitch.unknownTime"),
-                  ),
-                })}
+                {t("killSwitch.reasonLine", { reason: killSwitch.reason })}
               </p>
-              {killSwitch?.reason && (
-                <p className="text-xs">
-                  {t("killSwitch.reasonLine", { reason: killSwitch.reason })}
-                </p>
-              )}
-              <Button
-                onClick={() => setConfirmDisableOpen(true)}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {t("killSwitch.disable")}
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : (
+            )}
+            <Button
+              onClick={() => setConfirmDisableOpen(true)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("killSwitch.disable")}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-6">
+          <div className="flex flex-col items-start gap-2">
+            <Badge className="border-transparent bg-success/10 text-success">
+              <span aria-hidden className="size-1.5 rounded-full bg-success" />
+              {t("killSwitch.statusRunning")}
+            </Badge>
+            <p className="text-muted-foreground text-sm">
+              {t("killSwitch.off")}
+            </p>
+          </div>
+          <Button
+            disabled={isMutating || !killSwitch}
+            onClick={() => setConfirmEnableOpen(true)}
+            type="button"
+            variant="outline"
+          >
+            {t("killSwitch.stop")}
+          </Button>
+        </div>
+      )}
+
+      <AlertDialog onOpenChange={setConfirmEnableOpen} open={confirmEnableOpen}>
+        <AlertDialogContent>
           <Form {...form}>
             <form
-              className="flex max-w-xl flex-col gap-4"
+              className="flex flex-col gap-4"
               onSubmit={form.handleSubmit((values) =>
                 enableMutation.mutate(values.reason),
               )}
             >
-              <p className="text-muted-foreground text-sm">
-                {t("killSwitch.off")}
-              </p>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("killSwitch.stop")}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t("killSwitch.description")}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
               <TextareaField
                 description={t("killSwitch.reasonHint")}
                 disabled={isMutating}
                 label={t("killSwitch.reasonLabel")}
                 name="reason"
                 placeholder={t("killSwitch.reasonPlaceholder")}
+                // The label already says the reason is optional.
+                required
               />
-              <div className="flex justify-end">
+              <AlertDialogFooter>
+                <AlertDialogCancel
+                  render={
+                    <Button size="sm" type="button" variant="outline">
+                      {tActions("cancel")}
+                    </Button>
+                  }
+                />
                 <Button
-                  disabled={isMutating || !killSwitch}
+                  disabled={isMutating}
+                  size="sm"
                   type="submit"
                   variant="destructive"
                 >
@@ -234,47 +262,45 @@ export function AiPauseKillSwitchCard({
                   )}
                   {t("killSwitch.enable")}
                 </Button>
-              </div>
+              </AlertDialogFooter>
             </form>
           </Form>
-        )}
+        </AlertDialogContent>
+      </AlertDialog>
 
-        <AlertDialog
-          onOpenChange={setConfirmDisableOpen}
-          open={confirmDisableOpen}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t("killSwitch.disableTitle")}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("killSwitch.disableDescription")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel
-                render={
-                  <Button size="sm" type="button" variant="outline">
-                    {tActions("cancel")}
-                  </Button>
-                }
-              />
-              <Button
-                disabled={disableMutation.isPending}
-                onClick={() => disableMutation.mutate()}
-                size="sm"
-                type="button"
-              >
-                {disableMutation.isPending && (
-                  <Loader2Icon aria-hidden className="animate-spin" />
-                )}
-                {t("killSwitch.disableConfirm")}
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </CardContent>
-    </Card>
+      <AlertDialog
+        onOpenChange={setConfirmDisableOpen}
+        open={confirmDisableOpen}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("killSwitch.disableTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("killSwitch.disableDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              render={
+                <Button size="sm" type="button" variant="outline">
+                  {tActions("cancel")}
+                </Button>
+              }
+            />
+            <Button
+              disabled={disableMutation.isPending}
+              onClick={() => disableMutation.mutate()}
+              size="sm"
+              type="button"
+            >
+              {disableMutation.isPending && (
+                <Loader2Icon aria-hidden className="animate-spin" />
+              )}
+              {t("killSwitch.disableConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   )
 }

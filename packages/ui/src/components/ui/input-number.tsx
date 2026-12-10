@@ -174,7 +174,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
             variant="outline"
             type="button"
             onClick={handleIncrement}
-            disabled={value === max}
+            disabled={props.disabled || value === max}
           >
             <ChevronUp size={15} />
           </Button>
@@ -184,7 +184,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(
             variant="outline"
             type="button"
             onClick={handleDecrement}
-            disabled={value === min}
+            disabled={props.disabled || value === min}
           >
             <ChevronDown size={15} />
           </Button>

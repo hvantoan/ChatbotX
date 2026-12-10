@@ -1,7 +1,6 @@
 "use client"
 
 import { AI_PAUSE_DEFAULTS } from "@inboxos.io/database/partials"
-import { Autocomplete } from "@inboxos.io/ui/components/form/autocomplete"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -13,16 +12,9 @@ import {
 } from "@inboxos.io/ui/components/ui/alert-dialog"
 import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@inboxos.io/ui/components/ui/card"
 import { Form } from "@inboxos.io/ui/components/ui/form"
-import { Label } from "@inboxos.io/ui/components/ui/label"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { InfoIcon, Loader2Icon, RotateCcwIcon } from "lucide-react"
+import { Loader2Icon, RotateCcwIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import {
   type ReactNode,
@@ -34,7 +26,6 @@ import {
 } from "react"
 import { useForm, useFormState } from "react-hook-form"
 import { toast } from "sonner"
-import { useInboxes } from "@/features/inboxes/provider/inbox-hook"
 import { client } from "@/lib/orpc/orpc"
 import { orpc } from "@/lib/orpc/query"
 import {
@@ -52,8 +43,12 @@ import {
 import { AiPauseSettingsFields } from "./ai-pause-settings-fields"
 import { AiPauseStaleScheduleWarning } from "./ai-pause-stale-schedule-warning"
 
-type AiPauseChannelSettingsCardProps = {
+type AiPauseChannelSettingsEditorProps = {
   workspaceId: string
+  /** The channel being edited. Mount one editor per channel (`key`). */
+  inboxId: string
+  /** Called after a save or a reset-all went through. */
+  onSaved?: () => void
   /** Owner/admin without a support session: everyone else sees it read-only. */
   canEdit: boolean
 }
@@ -70,26 +65,17 @@ const FALLBACK_VALUES: AiPauseSettingsFormValues = {
  * only; "reset to inherit" writes `null` for that one, and "reset all" clears
  * the whole row through `clearChannelSettings`.
  */
-export function AiPauseChannelSettingsCard({
+export function AiPauseChannelSettingsEditor({
   workspaceId,
+  inboxId,
+  onSaved,
   canEdit,
-}: AiPauseChannelSettingsCardProps) {
+}: AiPauseChannelSettingsEditorProps) {
   const t = useTranslations("aiPause.settings")
   const tActions = useTranslations("actions")
   const queryClient = useQueryClient()
-  const [inboxId, setInboxId] = useState<string | null>(null)
   const [resetting, setResetting] = useState<AiPauseSettingField[]>([])
   const [confirmResetAll, setConfirmResetAll] = useState(false)
-
-  const inboxesQuery = useInboxes(workspaceId, { enabled: canEdit })
-  const inboxOptions = useMemo(
-    () =>
-      (inboxesQuery.data ?? []).map((inbox) => ({
-        label: inbox.name,
-        value: inbox.id,
-      })),
-    [inboxesQuery.data],
-  )
 
   const schedulesQuery = useQuery(
     orpc.workingHoursAPI.listWorkingHoursOptionsWorkspaceAuthAPI.queryOptions({
@@ -113,8 +99,8 @@ export function AiPauseChannelSettingsCard({
 
   const channelQuery = useQuery(
     orpc.aiPauseAPIs.getChannelSettings.queryOptions({
-      input: { workspaceId, inboxId: inboxId ?? "" },
-      enabled: canEdit && Boolean(inboxId),
+      input: { workspaceId, inboxId },
+      enabled: canEdit,
       retry: false,
     }),
   )
@@ -172,7 +158,7 @@ export function AiPauseChannelSettingsCard({
   // discarding unsaved edits.
   const loadedInboxId = useRef<string | null>(null)
   useEffect(() => {
-    if (!(inboxId && channelQuery.data)) {
+    if (!channelQuery.data) {
       return
     }
     const nextValues = aiPauseSettingsFormValues(channelQuery.data.settings)
@@ -209,7 +195,7 @@ export function AiPauseChannelSettingsCard({
     mutationFn: (next: AiPauseChannelSettingsPayload) =>
       client.aiPauseAPIs.setChannelSettings({
         workspaceId,
-        inboxId: inboxId ?? "",
+        inboxId,
         ...next,
       }),
     onSuccess: (saved) => {
@@ -218,6 +204,7 @@ export function AiPauseChannelSettingsCard({
       setResetting([])
       invalidateAiPause()
       toast.success(t("saved"))
+      onSaved?.()
     },
     onError: (error) => {
       toast.error(
@@ -232,7 +219,7 @@ export function AiPauseChannelSettingsCard({
     mutationFn: () =>
       client.aiPauseAPIs.clearChannelSettings({
         workspaceId,
-        inboxId: inboxId ?? "",
+        inboxId,
       }),
     onSuccess: (saved) => {
       setConfirmResetAll(false)
@@ -241,6 +228,7 @@ export function AiPauseChannelSettingsCard({
       setResetting([])
       invalidateAiPause()
       toast.success(t("channel.resetAllDone"))
+      onSaved?.()
     },
     onError: (error) => {
       toast.error(
@@ -250,13 +238,6 @@ export function AiPauseChannelSettingsCard({
       )
     },
   })
-
-  const selectInbox = (next: string) => {
-    loadedInboxId.current = null
-    setResetting([])
-    form.reset(FALLBACK_VALUES)
-    setInboxId(next)
-  }
 
   const resetFieldToInherit = (field: AiPauseSettingField) => {
     setResetting((current) =>
@@ -307,7 +288,6 @@ export function AiPauseChannelSettingsCard({
     ? isFieldOverridden(overrides, "workingHoursId")
     : false
   const overrideCount = overrides ? countOverrides(overrides) : 0
-  const pickerId = "ai-pause-channel"
 
   const renderFieldFooter = (field: AiPauseSettingField): ReactNode => {
     if (resetting.includes(field)) {
@@ -361,138 +341,105 @@ export function AiPauseChannelSettingsCard({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("channel.title")}</CardTitle>
-        <p className="text-muted-foreground text-sm">
-          {t("channel.description")}
+    <div className="flex flex-col gap-6">
+      {channelQuery.isPending && (
+        <p className="flex items-center gap-2 text-muted-foreground text-sm">
+          <Loader2Icon aria-hidden className="size-4 animate-spin" />
+          {t("channel.loading")}
         </p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <div className="flex max-w-xl flex-col gap-2">
-          <Label htmlFor={pickerId}>{t("channel.picker.label")}</Label>
-          <Autocomplete
-            ariaLabel={t("channel.picker.label")}
-            emptyText={t("channel.picker.emptyText")}
-            id={pickerId}
-            onValueChange={selectInbox}
-            options={inboxOptions}
-            placeholder={t("channel.picker.placeholder")}
-            searchPlaceholder={t("channel.picker.searchPlaceholder")}
-            value={inboxId ?? undefined}
-          />
-        </div>
+      )}
 
-        {inboxesQuery.isSuccess && inboxOptions.length === 0 && (
-          <p className="text-muted-foreground text-sm">
-            {t("channel.picker.noChannels")}
-          </p>
-        )}
+      {channelQuery.data && (
+        <Form {...form}>
+          <form
+            className="flex flex-col gap-6"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (canSave) {
+                saveMutation.mutate(payload)
+              }
+            }}
+          >
+            <p className="text-muted-foreground text-sm">
+              {t("inheritanceNote")}
+            </p>
 
-        {!inboxId && inboxOptions.length > 0 && (
-          <p className="text-muted-foreground text-sm">
-            {t("channel.picker.empty")}
-          </p>
-        )}
-
-        {inboxId && channelQuery.isPending && (
-          <p className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Loader2Icon aria-hidden className="size-4 animate-spin" />
-            {t("channel.loading")}
-          </p>
-        )}
-
-        {inboxId && channelQuery.data && (
-          <Form {...form}>
-            <form
-              className="flex flex-col gap-6"
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (canSave) {
-                  saveMutation.mutate(payload)
-                }
-              }}
+            <fieldset
+              className="flex flex-col gap-4"
+              disabled={!canEdit || saveMutation.isPending}
             >
-              <p className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
-                <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                <span>{t("inheritanceNote")}</span>
-              </p>
-
-              <fieldset
-                className="flex max-w-xl flex-col gap-6"
+              <AiPauseSettingsFields
                 disabled={!canEdit || saveMutation.isPending}
-              >
-                <AiPauseSettingsFields
-                  disabledFields={resetting}
-                  renderFieldFooter={renderFieldFooter}
-                  scheduleOptions={scheduleOptions}
-                  scheduleWarning={
-                    staleScheduleId ? (
-                      <AiPauseStaleScheduleWarning
-                        onClear={
-                          staleScheduleIsChannelOverride
-                            ? () => resetFieldToInherit("workingHoursId")
-                            : undefined
-                        }
-                      />
-                    ) : undefined
-                  }
-                />
-              </fieldset>
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {overrideCount > 0 && (
-                  <Button
-                    disabled={!canEdit || resetAllMutation.isPending}
-                    onClick={() => setConfirmResetAll(true)}
-                    type="button"
-                    variant="outline"
-                  >
-                    {t("channel.resetAll")}
-                  </Button>
-                )}
-                <Button disabled={!canSave} type="submit">
-                  {saveMutation.isPending && (
-                    <Loader2Icon aria-hidden className="animate-spin" />
-                  )}
-                  {t("channel.save")}
-                </Button>
-              </div>
-            </form>
-          </Form>
-        )}
-
-        <AlertDialog onOpenChange={setConfirmResetAll} open={confirmResetAll}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("channel.resetAllTitle")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("channel.resetAllDescription")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel
-                render={
-                  <Button size="sm" type="button" variant="outline">
-                    {tActions("cancel")}
-                  </Button>
+                disabledFields={resetting}
+                manageSchedulesHref={`/space/${workspaceId}/settings/inbox-teams`}
+                renderFieldFooter={renderFieldFooter}
+                scheduleOptions={scheduleOptions}
+                scheduleWarning={
+                  staleScheduleId ? (
+                    <AiPauseStaleScheduleWarning
+                      onClear={
+                        staleScheduleIsChannelOverride
+                          ? () => resetFieldToInherit("workingHoursId")
+                          : undefined
+                      }
+                    />
+                  ) : undefined
                 }
               />
-              <Button
-                disabled={resetAllMutation.isPending}
-                onClick={() => resetAllMutation.mutate()}
-                size="sm"
-                type="button"
-              >
-                {resetAllMutation.isPending && (
+            </fieldset>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {overrideCount > 0 && (
+                <Button
+                  disabled={!canEdit || resetAllMutation.isPending}
+                  onClick={() => setConfirmResetAll(true)}
+                  type="button"
+                  variant="outline"
+                >
+                  {t("channel.resetAll")}
+                </Button>
+              )}
+              <Button disabled={!canSave} type="submit">
+                {saveMutation.isPending && (
                   <Loader2Icon aria-hidden className="animate-spin" />
                 )}
-                {t("channel.resetAllConfirm")}
+                {t("channel.save")}
               </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </CardContent>
-    </Card>
+            </div>
+          </form>
+        </Form>
+      )}
+
+      <AlertDialog onOpenChange={setConfirmResetAll} open={confirmResetAll}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("channel.resetAllTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("channel.resetAllDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              render={
+                <Button size="sm" type="button" variant="outline">
+                  {tActions("cancel")}
+                </Button>
+              }
+            />
+            <Button
+              disabled={resetAllMutation.isPending}
+              onClick={() => resetAllMutation.mutate()}
+              size="sm"
+              type="button"
+            >
+              {resetAllMutation.isPending && (
+                <Loader2Icon aria-hidden className="animate-spin" />
+              )}
+              {t("channel.resetAllConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   )
 }

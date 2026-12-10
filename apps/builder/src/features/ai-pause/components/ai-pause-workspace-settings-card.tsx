@@ -2,15 +2,9 @@
 
 import { AI_PAUSE_DEFAULTS } from "@inboxos.io/database/partials"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@inboxos.io/ui/components/ui/card"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { InfoIcon, Loader2Icon } from "lucide-react"
+import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useEffect, useMemo, useRef } from "react"
 import { useForm } from "react-hook-form"
@@ -122,64 +116,61 @@ export function AiPauseWorkspaceSettingsCard({
     !saveMutation.isPending
 
   return (
-    <Card>
-      <Form {...form}>
-        <form
-          className="flex flex-col gap-6"
-          onSubmit={form.handleSubmit((values) => saveMutation.mutate(values))}
+    <Form {...form}>
+      <form
+        aria-labelledby="ai-pause-workspace-title"
+        className="flex flex-col gap-4"
+        onSubmit={form.handleSubmit((values) => saveMutation.mutate(values))}
+      >
+        <div className="flex flex-col gap-1">
+          <h2 className="font-semibold text-base" id="ai-pause-workspace-title">
+            {t("workspace.title")}
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            {t("workspace.description")} {t("inheritanceNote")}
+            {settingsQuery.data?.isConfigured === false && (
+              <> {t("notConfigured")}</>
+            )}
+          </p>
+        </div>
+
+        <fieldset
+          className="flex flex-col gap-4"
+          // Disabled until the saved row is here: editing the built-in
+          // defaults first would be wiped by the load that follows.
+          disabled={
+            !canEdit || settingsQuery.isPending || saveMutation.isPending
+          }
         >
-          <CardHeader>
-            <CardTitle>{t("workspace.title")}</CardTitle>
-            <p className="text-muted-foreground text-sm">
-              {t("workspace.description")}
-            </p>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-6">
-            <p className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
-              <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>
-                {t("inheritanceNote")}
-                {settingsQuery.data?.isConfigured === false && (
-                  <> {t("notConfigured")}</>
-                )}
-              </span>
-            </p>
+          <AiPauseSettingsFields
+            disabled={
+              !canEdit || settingsQuery.isPending || saveMutation.isPending
+            }
+            manageSchedulesHref={`/space/${workspaceId}/settings/inbox-teams`}
+            scheduleOptions={scheduleOptions}
+            scheduleWarning={
+              staleScheduleId ? (
+                <AiPauseStaleScheduleWarning
+                  onClear={() =>
+                    form.setValue("workingHoursId", null, {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+              ) : undefined
+            }
+          />
+        </fieldset>
 
-            <fieldset
-              className="flex max-w-xl flex-col gap-6"
-              // Disabled until the saved row is here: editing the built-in
-              // defaults first would be wiped by the load that follows.
-              disabled={
-                !canEdit || settingsQuery.isPending || saveMutation.isPending
-              }
-            >
-              <AiPauseSettingsFields
-                scheduleOptions={scheduleOptions}
-                scheduleWarning={
-                  staleScheduleId ? (
-                    <AiPauseStaleScheduleWarning
-                      onClear={() =>
-                        form.setValue("workingHoursId", null, {
-                          shouldDirty: true,
-                        })
-                      }
-                    />
-                  ) : undefined
-                }
-              />
-            </fieldset>
-
-            <div className="flex justify-end">
-              <Button disabled={!canSave} type="submit">
-                {saveMutation.isPending && (
-                  <Loader2Icon aria-hidden className="animate-spin" />
-                )}
-                {t("save")}
-              </Button>
-            </div>
-          </CardContent>
-        </form>
-      </Form>
-    </Card>
+        <div className="flex justify-end">
+          <Button disabled={!canSave} type="submit">
+            {saveMutation.isPending && (
+              <Loader2Icon aria-hidden className="animate-spin" />
+            )}
+            {t("save")}
+          </Button>
+        </div>
+      </form>
+    </Form>
   )
 }

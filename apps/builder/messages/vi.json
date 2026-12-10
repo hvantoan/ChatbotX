@@ -12379,9 +12379,9 @@
       "killSwitchFailed": "Không bật lại được AI. Vui lòng thử lại."
     },
     "settings": {
-      "title": "Tạm dừng AI",
-      "description": "Quyết định khi nào trợ lý AI được trả lời — cho toàn workspace, và riêng từng kênh khi kênh cần quy tắc khác.",
-      "inheritanceNote": "Các kênh kế thừa những giá trị này cho đến khi tự ghi đè một trường.",
+      "title": "Khi nào AI được trả lời khách?",
+      "description": "Chọn những tình huống AI nên nhường cho nhân viên. Mọi kênh dùng chung các quy tắc này, trừ khi bạn tuỳ chỉnh riêng.",
+      "inheritanceNote": "Các kênh dùng những quy tắc này cho tới khi bạn tuỳ chỉnh riêng.",
       "notConfigured": "Chưa có gì được lưu, nên giá trị mặc định của hệ thống đang áp dụng.",
       "save": "Lưu cài đặt",
       "killSwitch": {
@@ -12402,40 +12402,45 @@
         "disableTitle": "Bật AI trở lại?",
         "disableDescription": "Trợ lý AI sẽ trả lời lại ngay khi trạng thái tạm dừng của từng hội thoại cho phép.",
         "disableConfirm": "Bật lại",
-        "disabledToast": "AI đã có thể trả lời lại"
+        "disabledToast": "AI đã có thể trả lời lại",
+        "stop": "Dừng khẩn cấp",
+        "statusRunning": "AI đang được phép trả lời"
       },
       "workspace": {
-        "title": "Mặc định của workspace",
-        "description": "Áp dụng cho hội thoại chưa có trạng thái tạm dừng riêng.",
+        "title": "Quy tắc chung cho workspace",
+        "description": "Mỗi quy tắc bên dưới là một tình huống AI sẽ giữ im lặng.",
         "defaultMode": {
-          "label": "Hành vi mặc định",
-          "running": "AI trả lời",
-          "runningDescription": "Hội thoại chưa có trạng thái riêng sẽ được AI trả lời.",
-          "paused": "AI giữ im lặng",
-          "pausedDescription": "Không có câu trả lời AI nào được gửi cho đến khi có người bật lại hội thoại."
+          "label": "Hội thoại mới bắt đầu thế nào?",
+          "running": "AI trả lời ngay",
+          "runningDescription": "Khuyên dùng. Nhân viên vẫn tạm dừng được từng hội thoại trong hộp thư.",
+          "paused": "Chờ nhân viên bật AI",
+          "pausedDescription": "AI không trả lời cho tới khi có người bật trong hội thoại.",
+          "description": "Áp dụng cho hội thoại chưa ai tạm dừng hay bật lại."
         },
         "staffReplyEnabled": {
-          "label": "Tạm dừng sau khi nhân viên trả lời",
-          "description": "Khi nhân viên trả lời, giữ AI im lặng ở hội thoại đó một lúc để hai câu trả lời không chạy đua nhau."
+          "label": "Nhân viên vào chat thì AI nhường",
+          "description": "Khi nhân viên nhắn cho khách, AI im lặng ở hội thoại đó một lúc để hai bên không cùng trả lời."
         },
         "staffReplyMinutes": {
-          "label": "Thời gian tạm dừng (phút)",
+          "label": "AI im lặng trong (phút)",
           "description": "0 nghĩa là đến khi có người bật lại hội thoại; tối đa 30 ngày."
         },
         "schedule": {
-          "label": "Lịch làm việc",
+          "label": "Theo giờ làm việc",
           "placeholder": "Chọn một lịch",
           "searchPlaceholder": "Tìm lịch",
           "clearLabel": "Bỏ lịch",
           "emptyText": "Không tìm thấy lịch",
-          "description": "Giờ mở cửa có thể tạm dừng AI, hoặc chỉ cho AI trả lời trong giờ mở cửa."
+          "description": "Cho AI trực khi nhân viên nghỉ, hoặc chỉ trả lời trong giờ làm việc.",
+          "pickerLabel": "Lịch",
+          "manage": "Quản lý giờ làm việc"
         },
         "direction": {
-          "label": "Chiều áp dụng",
-          "pauseDuringHours": "Tạm dừng trong giờ mở cửa",
-          "pauseDuringHoursDescription": "AI giữ im lặng khi lịch đang mở và trả lời ngoài giờ đó.",
-          "pauseOutsideHours": "Bật lại trong giờ mở cửa",
-          "pauseOutsideHoursDescription": "AI bị tạm dừng ngoài giờ mở cửa và trả lời khi lịch mở."
+          "label": "AI trả lời khi nào",
+          "pauseDuringHours": "AI trực ngoài giờ",
+          "pauseDuringHoursDescription": "Trong giờ làm việc nhân viên trả lời, AI lo buổi tối và ngày nghỉ.",
+          "pauseOutsideHours": "AI chỉ trả lời trong giờ",
+          "pauseOutsideHoursDescription": "Ngoài giờ làm việc AI im lặng, tin nhắn chờ nhân viên."
         }
       },
       "staleSchedule": {
@@ -12445,8 +12450,8 @@
         "inheritedHint": "Lịch này đến từ cài đặt workspace, hãy sửa ở đó."
       },
       "channel": {
-        "title": "Ghi đè theo kênh",
-        "description": "Cho một kênh giá trị riêng, và đặt lại từng trường để theo workspace.",
+        "title": "Theo từng kênh",
+        "description": "Mọi kênh theo quy tắc chung cho tới khi bạn đặt giá trị riêng.",
         "picker": {
           "label": "Kênh",
           "placeholder": "Chọn một kênh",
@@ -12471,7 +12476,16 @@
         "resetAllDone": "Kênh đã theo cài đặt workspace trở lại",
         "save": "Lưu cài đặt kênh",
         "noChanges": "Chưa có gì để lưu",
-        "loading": "Đang tải cài đặt kênh…"
+        "loading": "Đang tải cài đặt kênh…",
+        "table": {
+          "channel": "Kênh",
+          "rules": "Quy tắc",
+          "actions": "Thao tác"
+        },
+        "followsWorkspace": "Theo quy tắc chung",
+        "overrideCount": "{count, plural, one {# giá trị riêng} other {# giá trị riêng}}",
+        "customize": "Tuỳ chỉnh",
+        "dialogTitle": "Tạm dừng AI cho {name}"
       },
       "errors": {
         "saveFailed": "Không lưu được cài đặt tạm dừng AI. Vui lòng thử lại.",

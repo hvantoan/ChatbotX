@@ -12379,8 +12379,8 @@
       "killSwitchFailed": "Could not turn the AI back on. Please try again."
     },
     "settings": {
-      "title": "AI pause",
-      "description": "Decide when AI agents may reply — for the whole workspace, and per channel when a channel needs different rules.",
+      "title": "When may the AI reply?",
+      "description": "Choose the situations where the AI steps aside for your team. Every channel follows these rules unless you customize it.",
       "inheritanceNote": "Channels inherit these values until they override a field.",
       "notConfigured": "Nothing has been saved yet, so the built-in defaults apply.",
       "save": "Save settings",
@@ -12402,20 +12402,23 @@
         "disableTitle": "Turn the AI back on?",
         "disableDescription": "AI agents start replying again as soon as each conversation's own pause state allows it.",
         "disableConfirm": "Turn it back on",
-        "disabledToast": "The AI can reply again"
+        "disabledToast": "The AI can reply again",
+        "stop": "Emergency stop",
+        "statusRunning": "The AI may reply"
       },
       "workspace": {
-        "title": "Workspace defaults",
-        "description": "What applies to a conversation that has no pause state of its own.",
+        "title": "Rules for the whole workspace",
+        "description": "Each rule below is a situation where the AI stays silent.",
         "defaultMode": {
-          "label": "Default behaviour",
-          "running": "AI replies",
-          "runningDescription": "Conversations without their own pause state get AI replies.",
-          "paused": "AI stays silent",
-          "pausedDescription": "No AI reply is sent until a human resumes the conversation."
+          "label": "How a new conversation starts",
+          "running": "AI replies right away",
+          "runningDescription": "Recommended. Your team can still pause any conversation from the inbox.",
+          "paused": "Wait for a staff member",
+          "pausedDescription": "The AI stays silent until someone turns it on in the conversation.",
+          "description": "Applies to conversations that nobody has paused or resumed yet."
         },
         "staffReplyEnabled": {
-          "label": "Pause after a staff reply",
+          "label": "Step aside when a staff member replies",
           "description": "When a staff member answers, keep the AI silent on that conversation for a while so two replies never race."
         },
         "staffReplyMinutes": {
@@ -12423,19 +12426,21 @@
           "description": "0 means until a human resumes the conversation; the longest pause is 30 days."
         },
         "schedule": {
-          "label": "Working hours schedule",
+          "label": "Follow working hours",
           "placeholder": "Choose a schedule",
           "searchPlaceholder": "Search schedules",
           "clearLabel": "Remove the schedule",
           "emptyText": "No schedule found",
-          "description": "Open hours can pause the AI, or keep it replying only inside them."
+          "description": "Let the AI cover the hours your team is away, or only the hours it is in.",
+          "pickerLabel": "Schedule",
+          "manage": "Manage working hours"
         },
         "direction": {
-          "label": "Direction",
-          "pauseDuringHours": "Pause inside open hours",
-          "pauseDuringHoursDescription": "The AI stays silent while the schedule is open and replies outside it.",
-          "pauseOutsideHours": "Resume inside open hours",
-          "pauseOutsideHoursDescription": "The AI is paused outside the schedule and replies while it is open."
+          "label": "When the AI replies",
+          "pauseDuringHours": "AI covers outside working hours",
+          "pauseDuringHoursDescription": "During working hours your team replies; the AI answers evenings and days off.",
+          "pauseOutsideHours": "AI replies only during working hours",
+          "pauseOutsideHoursDescription": "Outside working hours the AI stays silent and messages wait for your team."
         }
       },
       "staleSchedule": {
@@ -12445,8 +12450,8 @@
         "inheritedHint": "It comes from the workspace settings, so change it there."
       },
       "channel": {
-        "title": "Channel overrides",
-        "description": "Give one channel its own values, and reset any field to follow the workspace again.",
+        "title": "Per channel",
+        "description": "Every channel follows the workspace rules until you give it its own values.",
         "picker": {
           "label": "Channel",
           "placeholder": "Choose a channel",
@@ -12471,7 +12476,16 @@
         "resetAllDone": "The channel follows the workspace settings again",
         "save": "Save channel settings",
         "noChanges": "Nothing to save yet",
-        "loading": "Loading channel settings…"
+        "loading": "Loading channel settings…",
+        "table": {
+          "channel": "Channel",
+          "rules": "Rules",
+          "actions": "Actions"
+        },
+        "followsWorkspace": "Follows the workspace rules",
+        "overrideCount": "{count, plural, one {# own value} other {# own values}}",
+        "customize": "Customize",
+        "dialogTitle": "AI pause for {name}"
       },
       "errors": {
         "saveFailed": "Could not save the AI pause settings. Please try again.",

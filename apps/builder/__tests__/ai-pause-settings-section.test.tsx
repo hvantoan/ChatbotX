@@ -227,8 +227,11 @@ if (typeof globalThis.PointerEvent === "undefined") {
 const { AiPauseWorkspaceSettingsCard } = await import(
   "../src/features/ai-pause/components/ai-pause-workspace-settings-card"
 )
-const { AiPauseChannelSettingsCard } = await import(
-  "../src/features/ai-pause/components/ai-pause-channel-settings-card"
+const { AiPauseChannelSettingsEditor } = await import(
+  "../src/features/ai-pause/components/ai-pause-channel-settings-editor"
+)
+const { AiPauseChannelsTable } = await import(
+  "../src/features/ai-pause/components/ai-pause-channels-table"
 )
 const { AiPauseKillSwitchCard } = await import(
   "../src/features/ai-pause/components/ai-pause-kill-switch-card"
@@ -338,7 +341,7 @@ describe("AI pause settings screens", () => {
     render(<AiPauseWorkspaceSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
 
     await waitForAssertion(() => {
-      expect(container.textContent).toContain("Workspace defaults")
+      expect(container.textContent).toContain("Rules for the whole workspace")
     })
 
     // R4: the saved id is not in the list, so the screen says so instead of
@@ -414,26 +417,24 @@ describe("AI pause settings screens", () => {
           canEdit={false}
           workspaceId={WORKSPACE_ID}
         />
-        <AiPauseChannelSettingsCard
-          canEdit={false}
-          workspaceId={WORKSPACE_ID}
-        />
+        <AiPauseChannelsTable canEdit={false} workspaceId={WORKSPACE_ID} />
       </div>,
     )
 
     await waitForAssertion(() => {
-      expect(container.textContent).toContain("Workspace defaults")
+      expect(container.textContent).toContain("Rules for the whole workspace")
     })
 
     // The kill switch is not rendered at all: its procedures are owner/admin
     // only, so a member never sees a control the API would refuse.
-    expect(container.textContent).not.toContain("Workspace switch")
+    expect(container.textContent).not.toContain("Emergency stop")
     expect(buttonByText("Stop all AI agents")).toBeUndefined()
 
     // The settings are readable but every write is disabled.
     expect(buttonByText("Save settings")?.disabled).toBe(true)
     expect(buttonByText("Save channel settings")).toBeUndefined()
     expect(buttonByText("Reset all fields to inherit")).toBeUndefined()
+    expect(buttonByText("Customize")).toBeUndefined()
 
     // Nothing reached the write procedures.
     expect(
@@ -449,24 +450,43 @@ describe("AI pause settings screens", () => {
     ).toBe(false)
   })
 
-  test("R2: the channel card marks each field inherited or overridden", async () => {
-    render(<AiPauseChannelSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
+  test("the channel list shows which channels follow the workspace rules", async () => {
+    render(<AiPauseChannelsTable canEdit workspaceId={WORKSPACE_ID} />)
 
     await waitForAssertion(() => {
-      expect(container.textContent).toContain("Channel overrides")
+      expect(container.textContent).toContain("Inheriting channel")
     })
+    expect(container.textContent).toContain("Overriding channel")
+    await waitForAssertion(() => {
+      expect(container.textContent).toContain("Follows the workspace rules")
+    })
+    // The overriding channel sets workingHoursId and defaultMode.
+    expect(container.textContent).toContain("2 own values")
 
-    // The picker lists the workspace's channels; choosing one loads its row.
-    const picker = container.querySelector("#ai-pause-channel")
-    expect(picker).not.toBeNull()
-    click(picker as Element)
-    await flush()
+    const customize = Array.from(container.querySelectorAll("button")).filter(
+      (candidate) => candidate.textContent?.trim() === "Customize",
+    )
+    expect(customize).toHaveLength(2)
+    click(customize[1] as Element)
 
-    const option = Array.from(
-      document.body.querySelectorAll('[role="option"]'),
-    ).find((candidate) => candidate.textContent?.includes("Overriding channel"))
-    expect(option).toBeDefined()
-    click(option as Element)
+    await waitForAssertion(() => {
+      expect(document.body.textContent).toContain(
+        "AI pause for Overriding channel",
+      )
+    })
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")).toBeDefined()
+    })
+  })
+
+  test("R2: the channel editor marks each field inherited or overridden", async () => {
+    render(
+      <AiPauseChannelSettingsEditor
+        canEdit
+        inboxId="inbox-override"
+        workspaceId={WORKSPACE_ID}
+      />,
+    )
 
     await waitForAssertion(() => {
       expect(
@@ -480,18 +500,13 @@ describe("AI pause settings screens", () => {
   })
 
   test("a per-field reset still writes null for that override", async () => {
-    render(<AiPauseChannelSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
-
-    const picker = container.querySelector("#ai-pause-channel")
-    expect(picker).not.toBeNull()
-    click(picker as Element)
-    await flush()
-
-    const option = Array.from(
-      document.body.querySelectorAll('[role="option"]'),
-    ).find((candidate) => candidate.textContent?.includes("Overriding channel"))
-    expect(option).toBeDefined()
-    click(option as Element)
+    render(
+      <AiPauseChannelSettingsEditor
+        canEdit
+        inboxId="inbox-override"
+        workspaceId={WORKSPACE_ID}
+      />,
+    )
 
     await waitForAssertion(() => {
       expect(buttonByText("Save channel settings")).toBeDefined()
@@ -526,18 +541,13 @@ describe("AI pause settings screens", () => {
   })
 
   test("workspace refetches do not turn untouched inherited values into overrides", async () => {
-    render(<AiPauseChannelSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
-
-    const picker = container.querySelector("#ai-pause-channel")
-    expect(picker).not.toBeNull()
-    click(picker as Element)
-    await flush()
-
-    const option = Array.from(
-      document.body.querySelectorAll('[role="option"]'),
-    ).find((candidate) => candidate.textContent?.includes("Inheriting channel"))
-    expect(option).toBeDefined()
-    click(option as Element)
+    render(
+      <AiPauseChannelSettingsEditor
+        canEdit
+        inboxId="inbox-inherit"
+        workspaceId={WORKSPACE_ID}
+      />,
+    )
 
     await waitForAssertion(() => {
       expect(buttonByText("Save channel settings")).toBeDefined()
@@ -582,5 +592,85 @@ describe("AI pause settings screens", () => {
     })
     expect(saved?.input).not.toHaveProperty("staffReplyAutoPauseMinutes")
     expect(saved?.input).not.toHaveProperty("defaultMode")
+  })
+
+  test("option cards keep unique ids when the channel dialog opens over the workspace form", async () => {
+    render(
+      <div>
+        <AiPauseWorkspaceSettingsCard canEdit workspaceId={WORKSPACE_ID} />
+        <AiPauseChannelSettingsEditor
+          canEdit
+          inboxId="inbox-inherit"
+          workspaceId={WORKSPACE_ID}
+        />
+      </div>,
+    )
+
+    await waitForAssertion(() => {
+      expect(buttonByText("Save channel settings")).toBeDefined()
+    })
+    const radioIds = Array.from(
+      container.querySelectorAll('[role="radio"][id], input[type="radio"][id]'),
+    ).map((radio) => radio.id)
+    expect(radioIds.length).toBeGreaterThan(0)
+    expect(new Set(radioIds).size).toBe(radioIds.length)
+  })
+
+  test("the pause length, steppers included, is locked while the rule is off", async () => {
+    store.workspace = { ...store.workspace, staffReplyAutoPauseEnabled: false }
+    render(<AiPauseWorkspaceSettingsCard canEdit workspaceId={WORKSPACE_ID} />)
+
+    await waitForAssertion(() => {
+      expect(
+        container.querySelector('button[aria-label="Increase value"]'),
+      ).not.toBeNull()
+    })
+    await waitForAssertion(() => {
+      expect(
+        (
+          container.querySelector(
+            'button[aria-label="Increase value"]',
+          ) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true)
+    })
+    expect(
+      (
+        container.querySelector(
+          'button[aria-label="Decrease value"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true)
+  })
+
+  test("the emergency stop asks for a reason in a dialog before stopping", async () => {
+    render(<AiPauseKillSwitchCard canManage workspaceId={WORKSPACE_ID} />)
+
+    await waitForAssertion(() => {
+      expect(container.textContent).toContain("The AI may reply")
+    })
+    await waitForAssertion(() => {
+      expect(buttonByText("Emergency stop")?.disabled).toBe(false)
+    })
+    // Nothing is written by opening the dialog.
+    click(buttonByText("Emergency stop") as Element)
+    await waitForAssertion(() => {
+      expect(buttonByText("Stop all AI agents")).toBeDefined()
+    })
+    expect(
+      store.calls.some((call) => call.procedure === "enableKillSwitch"),
+    ).toBe(false)
+
+    click(buttonByText("Stop all AI agents") as Element)
+    await waitForAssertion(() => {
+      expect(
+        store.calls.some((call) => call.procedure === "enableKillSwitch"),
+      ).toBe(true)
+    })
+    await waitForAssertion(() => {
+      expect(container.textContent).toContain(
+        "The AI is stopped for this whole workspace",
+      )
+    })
   })
 })

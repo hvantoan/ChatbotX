@@ -2,15 +2,16 @@ import { isWorkspaceAdminMember } from "@inboxos.io/business/workspace-member/pr
 import { getIdFromParams } from "@inboxos.io/utils"
 import { notFound } from "next/navigation"
 import { getTranslations } from "next-intl/server"
-import { AiPauseChannelSettingsCard } from "@/features/ai-pause/components/ai-pause-channel-settings-card"
+import { AiPauseChannelsTable } from "@/features/ai-pause/components/ai-pause-channels-table"
 import { AiPauseKillSwitchCard } from "@/features/ai-pause/components/ai-pause-kill-switch-card"
 import { AiPauseWorkspaceSettingsCard } from "@/features/ai-pause/components/ai-pause-workspace-settings-card"
 import { getCurrentUserAndTargetWorkspace } from "@/lib/auth/utils"
 
 /**
- * Settings → AI pause. One screen for the workspace defaults, the workspace
- * kill switch and each channel's overrides, so an admin can see every value the
- * inbox badge and the resolver read in one place.
+ * Settings → AI pause. Laid out around the question an admin comes here with,
+ * "when may the AI reply?": the current state and the emergency stop first,
+ * then the workspace rules as situations, then every channel and whether it
+ * follows those rules — every value the inbox badge and the resolver read.
  *
  * The settings layout already requires `superAdmin`; the capability is still
  * resolved here because a platform support session may open the workspace
@@ -35,8 +36,8 @@ export default async function SettingsAiPausePage(props: {
     !userAndWorkspace.isSupportSession
 
   return (
-    <div className="flex flex-col gap-8 pb-20">
-      <div>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 pb-20">
+      <div className="flex flex-col gap-1">
         <h1 className="font-semibold text-xl">{t("title")}</h1>
         <p className="text-muted-foreground text-sm">{t("description")}</p>
       </div>
@@ -45,10 +46,7 @@ export default async function SettingsAiPausePage(props: {
         canEdit={canManage}
         workspaceId={workspaceId}
       />
-      <AiPauseChannelSettingsCard
-        canEdit={canManage}
-        workspaceId={workspaceId}
-      />
+      <AiPauseChannelsTable canEdit={canManage} workspaceId={workspaceId} />
     </div>
   )
 }
