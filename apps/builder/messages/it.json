@@ -12377,6 +12377,108 @@
       "actionFailed": "Could not change the AI pause state. Please try again.",
       "draftFailed": "Could not update the AI draft. Please try again.",
       "killSwitchFailed": "Could not turn the AI back on. Please try again."
+    },
+    "settings": {
+      "title": "AI pause",
+      "description": "Decide when AI agents may reply — for the whole workspace, and per channel when a channel needs different rules.",
+      "inheritanceNote": "Channels inherit these values until they override a field.",
+      "notConfigured": "Nothing has been saved yet, so the built-in defaults apply.",
+      "save": "Save settings",
+      "killSwitch": {
+        "title": "Workspace switch",
+        "description": "The fastest way to stop every AI agent at once. No setting below can override it.",
+        "on": "The AI is stopped for this whole workspace",
+        "off": "The AI may reply, subject to the settings below and each conversation's own state",
+        "reasonLabel": "Reason (optional)",
+        "reasonPlaceholder": "For example: checking an answer that went out wrong",
+        "reasonHint": "Shown to the team in the inbox and kept in the audit log.",
+        "enable": "Stop all AI agents",
+        "enabledToast": "The AI is stopped for this workspace",
+        "meta": "Turned off by {actor} · {time}",
+        "reasonLine": "Reason: {reason}",
+        "unknownActor": "an owner or admin",
+        "unknownTime": "an unknown time",
+        "disable": "Turn the AI back on",
+        "disableTitle": "Turn the AI back on?",
+        "disableDescription": "AI agents start replying again as soon as each conversation's own pause state allows it.",
+        "disableConfirm": "Turn it back on",
+        "disabledToast": "The AI can reply again"
+      },
+      "workspace": {
+        "title": "Workspace defaults",
+        "description": "What applies to a conversation that has no pause state of its own.",
+        "defaultMode": {
+          "label": "Default behaviour",
+          "running": "AI replies",
+          "runningDescription": "Conversations without their own pause state get AI replies.",
+          "paused": "AI stays silent",
+          "pausedDescription": "No AI reply is sent until a human resumes the conversation."
+        },
+        "staffReplyEnabled": {
+          "label": "Pause after a staff reply",
+          "description": "When a staff member answers, keep the AI silent on that conversation for a while so two replies never race."
+        },
+        "staffReplyMinutes": {
+          "label": "Pause length (minutes)",
+          "description": "0 means until a human resumes the conversation; the longest pause is 30 days."
+        },
+        "schedule": {
+          "label": "Working hours schedule",
+          "placeholder": "Choose a schedule",
+          "searchPlaceholder": "Search schedules",
+          "clearLabel": "Remove the schedule",
+          "emptyText": "No schedule found",
+          "description": "Open hours can pause the AI, or keep it replying only inside them."
+        },
+        "direction": {
+          "label": "Direction",
+          "pauseDuringHours": "Pause inside open hours",
+          "pauseDuringHoursDescription": "The AI stays silent while the schedule is open and replies outside it.",
+          "pauseOutsideHours": "Resume inside open hours",
+          "pauseOutsideHoursDescription": "The AI is paused outside the schedule and replies while it is open."
+        }
+      },
+      "staleSchedule": {
+        "title": "This schedule no longer exists",
+        "description": "The saved schedule was deleted or belongs to another workspace, so it pauses nothing. Pick another schedule, or clear it.",
+        "clear": "Clear the schedule",
+        "inheritedHint": "It comes from the workspace settings, so change it there."
+      },
+      "channel": {
+        "title": "Channel overrides",
+        "description": "Give one channel its own values, and reset any field to follow the workspace again.",
+        "picker": {
+          "label": "Channel",
+          "placeholder": "Choose a channel",
+          "searchPlaceholder": "Search channels",
+          "emptyText": "No channel found",
+          "empty": "Pick a channel to see and change its AI pause settings.",
+          "noChannels": "This workspace has no channel yet."
+        },
+        "source": {
+          "inherited": "Inherited",
+          "overridden": "Overridden",
+          "inheritedHint": "Uses the workspace value.",
+          "overriddenHint": "Uses its own value, ignoring the workspace."
+        },
+        "resetField": "Reset to inherit",
+        "resetPending": "Will inherit when you save",
+        "undoReset": "Keep the override",
+        "resetAll": "Reset all fields to inherit",
+        "resetAllTitle": "Reset every field to inherit?",
+        "resetAllDescription": "The channel's own values are deleted; every field follows the workspace settings again.",
+        "resetAllConfirm": "Reset to inherit",
+        "resetAllDone": "The channel follows the workspace settings again",
+        "save": "Save channel settings",
+        "noChanges": "Nothing to save yet",
+        "loading": "Loading channel settings…"
+      },
+      "errors": {
+        "saveFailed": "Could not save the AI pause settings. Please try again.",
+        "killSwitchFailed": "Could not change the workspace switch. Please try again.",
+        "loadFailed": "Could not load the AI pause settings. Please try again."
+      },
+      "saved": "AI pause settings saved"
     }
   }
 }
