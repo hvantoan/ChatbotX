@@ -12483,7 +12483,7 @@
           "actions": "操作"
         },
         "followsWorkspace": "ワークスペースのルールに従う",
-        "overrideCount": "{count, plural, other {独自の値 # 件}}",
+        "overrideCount": "{count, plural, one {独自の値 # 件} other {独自の値 # 件}}",
         "customize": "カスタマイズ",
         "dialogTitle": "{name} の AI 一時停止"
       },

@@ -12483,7 +12483,7 @@
           "actions": "操作"
         },
         "followsWorkspace": "遵循工作區規則",
-        "overrideCount": "{count, plural, other {# 項自訂值}}",
+        "overrideCount": "{count, plural, one {# 項自訂值} other {# 項自訂值}}",
         "customize": "自訂",
         "dialogTitle": "{name} 的 AI 暫停"
       },

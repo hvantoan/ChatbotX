@@ -12483,7 +12483,7 @@
           "actions": "Thao tác"
         },
         "followsWorkspace": "Theo quy tắc chung",
-        "overrideCount": "{count, plural, other {# giá trị riêng}}",
+        "overrideCount": "{count, plural, one {# giá trị riêng} other {# giá trị riêng}}",
         "customize": "Tuỳ chỉnh",
         "dialogTitle": "Tạm dừng AI cho {name}"
       },

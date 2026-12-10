@@ -12483,7 +12483,7 @@
           "actions": "Acțiuni"
         },
         "followsWorkspace": "Urmează regulile spațiului de lucru",
-        "overrideCount": "{count, plural, one {# valoare proprie} few {# valori proprii} other {# de valori proprii}}",
+        "overrideCount": "{count, plural, one {# valoare proprie} other {# valori proprii}}",
         "customize": "Personalizează",
         "dialogTitle": "Pauză AI pentru {name}"
       },

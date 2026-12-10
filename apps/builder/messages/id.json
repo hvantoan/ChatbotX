@@ -12483,7 +12483,7 @@
           "actions": "Tindakan"
         },
         "followsWorkspace": "Mengikuti aturan workspace",
-        "overrideCount": "{count, plural, other {# nilai sendiri}}",
+        "overrideCount": "{count, plural, one {# nilai sendiri} other {# nilai sendiri}}",
         "customize": "Sesuaikan",
         "dialogTitle": "Jeda AI untuk {name}"
       },
