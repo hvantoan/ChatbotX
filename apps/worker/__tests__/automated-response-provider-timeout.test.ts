@@ -99,9 +99,15 @@ vi.mock("@inboxos.io/ai/server", () => ({
   createAIProviderInstance: createAIProviderInstanceMock,
   createOpenaiCompatibleModelInstance: vi.fn(),
   getAIIntegrationInDB: getAIIntegrationInDBMock,
+  // The real `getAIToolset` returns a promise and `createReplyToolset` chains
+  // `.then()` on it, so the stand-in must resolve asynchronously too.
   getAIToolset: vi.fn((options: typeof capturedToolset.current) => {
     capturedToolset.current = options
-    return { tools: {}, cleanup: undefined, webSearchOmitReason: undefined }
+    return Promise.resolve({
+      tools: {},
+      cleanup: undefined,
+      webSearchOmitReason: undefined,
+    })
   }),
   McpClient: vi.fn(),
   normalizeAuthorizedWebSearchDomains: vi.fn(() => []),
