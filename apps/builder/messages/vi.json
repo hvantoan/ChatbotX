@@ -12480,5 +12480,129 @@
       },
       "saved": "Đã lưu cài đặt tạm dừng AI"
     }
+  },
+  "legalPages": {
+    "languageSwitcherLabel": "Ngôn ngữ",
+    "operatedBy": "Vận hành bởi {operator}",
+    "footerNavLabel": "Trang pháp lý",
+    "footerTerms": "Điều khoản dịch vụ",
+    "footerPrivacy": "Chính sách bảo mật",
+    "footerDeleteAccount": "Xóa tài khoản"
+  },
+  "termsPage": {
+    "metaTitle": "Điều khoản dịch vụ — {brand}",
+    "metaDescription": "Các điều khoản về tài khoản, sử dụng được phép, nền tảng bên thứ ba, tính năng AI và trách nhiệm khi bạn dùng {brand}.",
+    "title": "Điều khoản dịch vụ",
+    "lastUpdated": "Cập nhật lần cuối 10 tháng 12, 2026",
+    "intro": "Các điều khoản này điều chỉnh việc bạn sử dụng {brand}, nền tảng hộp thư đa kênh và tự động hóa do {operator} vận hành. Khi tạo tài khoản hoặc sử dụng dịch vụ, bạn chấp nhận các điều khoản này. Nếu dùng dịch vụ cho một tổ chức, bạn xác nhận mình có quyền chấp nhận thay tổ chức đó.",
+    "sections": {
+      "acceptance": {
+        "title": "1. Chấp nhận điều khoản và dịch vụ",
+        "p1": "Dịch vụ cung cấp hộp thư chung cho các kênh nhắn tin, công cụ dựng flow và trigger, trợ lý AI, broadcast, pipeline CRM, web shop và API công khai. Phạm vi sử dụng phụ thuộc vào edition và gói của workspace.",
+        "p2": "Chúng tôi có thể thay đổi, bổ sung hoặc bỏ tính năng. Trong khả năng hợp lý, chúng tôi giữ ổn định hành vi đã ghi trong tài liệu và API công khai, đồng thời thông báo trước các thay đổi phá vỡ tương thích.",
+        "p3": "Bạn phải đủ tuổi để tự giao kết hợp đồng theo pháp luật nơi bạn sống mới được sử dụng dịch vụ."
+      },
+      "accounts": {
+        "title": "2. Tài khoản và quản trị workspace",
+        "p1": "Bạn chịu trách nhiệm về tính chính xác của thông tin tài khoản, về việc giữ bí mật thông tin đăng nhập, và về mọi việc được thực hiện qua tài khoản của bạn cũng như qua các workspace bạn là quản trị viên.",
+        "p2": "Chủ workspace và quản trị viên quyết định ai tham gia workspace, mỗi thành viên được truy cập gì, và kênh nào được kết nối. Xóa một thành viên không xóa nội dung họ đã tạo.",
+        "p3": "Hãy báo cho chúng tôi ngay khi bạn cho rằng tài khoản hoặc một kênh đã bị xâm phạm."
+      },
+      "acceptable": {
+        "title": "3. Sử dụng được phép và tuân thủ nền tảng",
+        "p1": "Bạn phải tuân thủ điều khoản, chính sách và yêu cầu kỹ thuật của mọi nền tảng bạn kết nối, gồm Meta (Facebook, Instagram, Threads và WhatsApp), Google, TikTok, Zalo, LINE và Telegram. Điều này bao gồm cửa sổ nhắn tin, việc duyệt mẫu tin, quy tắc opt-in và opt-out, và giới hạn tốc độ.",
+        "p2": "Bạn không được dùng dịch vụ để gửi tin hàng loạt không được yêu cầu, gây hiểu sai về danh tính của mình, mạo danh người khác hoặc thương hiệu khác, hoặc phát tán mã độc.",
+        "p3": "Bạn không được dùng dịch vụ cho nội dung hoặc hoạt động trái pháp luật, thù địch, quấy rối, bóc lột tình dục trẻ em, hoặc xâm phạm quyền của người khác.",
+        "p4": "Bạn không được truy cập workspace hay dữ liệu không thuộc về mình, dò tìm hoặc vượt qua bảo mật của chúng tôi, bán lại dịch vụ khi không có thỏa thuận cho phép, hoặc dùng dịch vụ theo cách làm giảm chất lượng cho người khác."
+      },
+      "integrations": {
+        "title": "4. Nền tảng bên thứ ba và tính năng AI",
+        "p1": "Tích hợp phụ thuộc vào các nền tảng bên thứ ba. Chúng tôi không kiểm soát tính sẵn sàng, quy trình duyệt, giá hay thay đổi chính sách của họ, và một tích hợp có thể ngừng hoạt động khi nền tảng thay đổi API.",
+        "p2": "Tính năng AI tạo ra nội dung có thể không chính xác hoặc chưa đầy đủ. Bạn chịu trách nhiệm xem lại nội dung do AI tạo trước khi nó đến khách hàng, cũng như về chỉ dẫn và kiến thức bạn cung cấp. Không dựa vào nội dung AI như lời khuyên pháp lý, y tế hay tài chính.",
+        "p3": "Việc bạn dùng một dịch vụ bên thứ ba đã kết nối được điều chỉnh bởi điều khoản của nhà cung cấp đó, và bạn chịu trách nhiệm về tài khoản mình kết nối."
+      },
+      "ip": {
+        "title": "5. Sở hữu trí tuệ và dữ liệu của bạn",
+        "p1": "Dịch vụ, phần mềm và thương hiệu của dịch vụ thuộc về đơn vị vận hành và các bên cấp phép. Các điều khoản này không chuyển quyền sở hữu đó cho bạn.",
+        "p2": "Bạn giữ toàn bộ quyền với nội dung mình tải lên và với dữ liệu trong workspace, gồm liên hệ, hội thoại, flow và tệp. Bạn cấp cho chúng tôi giấy phép giới hạn cần thiết để lưu trữ, xử lý, truyền và sao lưu nội dung đó nhằm vận hành dịch vụ cho bạn.",
+        "p3": "Góp ý bạn gửi có thể được dùng để cải thiện dịch vụ mà không kèm nghĩa vụ nào với bạn."
+      },
+      "termination": {
+        "title": "6. Tạm ngưng và chấm dứt",
+        "p1": "Bạn có thể ngừng sử dụng dịch vụ bất cứ lúc nào và xóa tài khoản tại trang xóa tài khoản. Bản dùng thử hoặc gói đăng ký kết thúc theo mô tả trong gói của bạn.",
+        "p2": "Chúng tôi có thể tạm ngưng hoặc chấm dứt quyền truy cập nếu bạn vi phạm các điều khoản này, nếu nền tảng đã kết nối yêu cầu, nếu pháp luật yêu cầu, hoặc nếu việc sử dụng của bạn gây nguy hại cho dịch vụ hay người dùng khác. Khi hợp lý và hợp pháp, chúng tôi thông báo và cho bạn cơ hội khắc phục.",
+        "p3": "Khi tài khoản hoặc workspace bị xóa, dữ liệu của nó bị xóa như mô tả trong Chính sách bảo mật và trên trang xóa tài khoản. Một số bản ghi được giữ theo thời hạn pháp luật yêu cầu.",
+        "links": "Bắt đầu tại trang <guide>xóa tài khoản</guide>, hoặc <form>màn hình xóa tài khoản</form> nếu bạn đang đăng nhập."
+      },
+      "limits": {
+        "title": "7. Tuyên bố miễn trừ, trách nhiệm và thay đổi",
+        "p1": "Dịch vụ được cung cấp theo hiện trạng và khả năng sẵn có. Trong phạm vi pháp luật cho phép, chúng tôi từ chối các bảo đảm ngầm về khả năng thương mại, sự phù hợp cho một mục đích cụ thể và không xâm phạm quyền; chúng tôi không bảo đảm dịch vụ hoạt động liên tục hoặc không có lỗi.",
+        "p2": "Trong phạm vi pháp luật cho phép, chúng tôi không chịu trách nhiệm với thiệt hại gián tiếp, ngẫu nhiên, đặc biệt hoặc hệ quả, cũng như mất lợi nhuận, doanh thu, dữ liệu hay uy tín. Tổng trách nhiệm của chúng tôi phát sinh từ dịch vụ giới hạn ở số tiền bạn đã trả cho dịch vụ trong mười hai tháng trước sự việc.",
+        "p3": "Không điều khoản nào ở đây giới hạn trách nhiệm mà pháp luật không cho phép giới hạn.",
+        "p4": "Chúng tôi có thể cập nhật các điều khoản này. Thay đổi quan trọng được thông báo trong ứng dụng hoặc qua email trước khi có hiệu lực, và ngày ở đầu trang này được cập nhật. Tiếp tục sử dụng dịch vụ sau ngày đó nghĩa là bạn chấp nhận điều khoản mới.",
+        "p5": "Câu hỏi về các điều khoản này xin gửi tới {operator}.",
+        "email": "Email: {email}"
+      }
+    }
+  },
+  "privacyPage": {
+    "metaTitle": "Chính sách bảo mật — {brand}",
+    "metaDescription": "Những gì {brand} thu thập, cách sử dụng, nền tảng nào nhận dữ liệu và cách yêu cầu xóa.",
+    "title": "Chính sách bảo mật",
+    "lastUpdated": "Cập nhật lần cuối 10 tháng 12, 2026",
+    "intro": "{brand} là nền tảng hộp thư đa kênh và tự động hóa. Chính sách này giải thích chúng tôi thu thập gì, vì sao thu thập, chia sẻ với ai và bạn có thể yêu cầu xóa dữ liệu như thế nào. Chính sách áp dụng cho ứng dụng web, ứng dụng di động, API công khai và mọi kênh nhắn tin bạn kết nối.",
+    "sections": {
+      "overview": {
+        "title": "1. Tổng quan và phạm vi",
+        "p1": "Chính sách này áp dụng cho {brand}, do {operator} vận hành tại {appUrl}, bao gồm ứng dụng web, ứng dụng di động, API công khai và các kênh nhắn tin bạn kết nối.",
+        "p2": "Một workspace có thể thuộc về một tổ chức khác — nhà phân phối hoặc bản triển khai white-label — và tổ chức đó có thể công bố chính sách riêng. Trang này mô tả việc xử lý dữ liệu của chính nền tảng.",
+        "p3": "Bạn chịu trách nhiệm về nội dung mình gửi qua dịch vụ và về việc có căn cứ hợp pháp để liên hệ với những người được lưu trong workspace của bạn."
+      },
+      "collect": {
+        "title": "2. Thông tin chúng tôi thu thập",
+        "p1": "Dữ liệu tài khoản: tên, địa chỉ email, mã băm mật khẩu hoặc định danh đăng nhập bên thứ ba, ngôn ngữ, múi giờ, token thông báo đẩy, cùng workspace và vai trò thành viên của bạn.",
+        "p2": "Dữ liệu kênh. Khi bạn kết nối một kênh, chúng tôi lưu thông tin xác thực cần thiết để kênh tiếp tục hoạt động và nội dung kênh gửi đến. Các kênh được hỗ trợ gồm Facebook Messenger và Pages, Instagram, Threads, WhatsApp Business, Google, TikTok, Zalo, LINE, Telegram, webchat và email.",
+        "p3": "Dữ liệu tin nhắn: hội thoại, tin nhắn, tệp đính kèm, hồ sơ liên hệ (như tên, số điện thoại, định danh kênh, thẻ và trường tùy chỉnh), flow, cài đặt tự động hóa, broadcast và kết quả gửi.",
+        "p4": "Dữ liệu AI: prompt, chỉ dẫn, tệp kiến thức, bản nháp và câu trả lời được tạo, cùng cấu hình model đã chọn cho workspace.",
+        "p5": "Dữ liệu kỹ thuật: địa chỉ IP, thông tin thiết bị và trình duyệt, log yêu cầu và log lỗi, log kiểm toán các thao tác quản trị, và số liệu sử dụng dùng cho hạn mức, giới hạn tốc độ và chống lạm dụng.",
+        "p6": "Dữ liệu thanh toán: gói, hạn mức và hóa đơn. Thông tin thẻ do đơn vị xử lý thanh toán của chúng tôi xử lý; chúng tôi không lưu số thẻ đầy đủ."
+      },
+      "use": {
+        "title": "3. Cách chúng tôi sử dụng dữ liệu",
+        "p1": "Chúng tôi xử lý dữ liệu để cung cấp dịch vụ: gửi và nhận tin nhắn, đồng bộ hộp thư, chạy flow, trigger, broadcast, chuỗi tin, lịch hẹn, đơn hàng và câu trả lời AI, xác thực người dùng, áp hạn mức và trả lời yêu cầu hỗ trợ.",
+        "p2": "Chúng tôi dùng dữ liệu kỹ thuật và dữ liệu tổng hợp để bảo vệ nền tảng, chẩn đoán sự cố, chống lạm dụng và cải thiện độ ổn định. Chúng tôi không dùng hội thoại của bạn để huấn luyện model dùng chung.",
+        "p3": "Chúng tôi không bán dữ liệu cá nhân và không chia sẻ dữ liệu để quảng cáo hành vi xuyên ngữ cảnh.",
+        "p4": "Khi workspace bật một tính năng AI, nội dung cần cho thao tác đó được gửi đến nhà cung cấp AI mà workspace đã cấu hình, theo điều khoản của nhà cung cấp đó.",
+        "p5": "Chúng tôi xử lý dữ liệu khi pháp luật yêu cầu, ví dụ hồ sơ thuế và kế toán, và để phản hồi các yêu cầu hợp pháp."
+      },
+      "google": {
+        "title": "4. Chính sách dữ liệu người dùng của Google API Services",
+        "p1": "Khi bạn kết nối tài khoản Google, dịch vụ có thể yêu cầu quyền truy cập Google API. Việc sử dụng thông tin nhận từ Google API của chúng tôi tuân thủ Google API Services User Data Policy, bao gồm các yêu cầu Limited Use.",
+        "p2": "Dữ liệu người dùng Google chỉ được dùng để cung cấp những tính năng bạn bật: đăng nhập bằng Google, đọc và ghi bảng tính bạn chọn, đọc lịch trống cho các lịch hẹn bạn cấu hình, và gửi sự kiện chuyển đổi cho tài khoản quảng cáo bạn kết nối.",
+        "p3": "Chúng tôi không dùng dữ liệu người dùng Google cho quảng cáo, không bán và không chuyển cho bên thứ ba, trừ khi cần để cung cấp tính năng, khi pháp luật yêu cầu, hoặc trong một giao dịch sáp nhập hay mua lại có thông báo cho bạn. Không ai đọc dữ liệu Google của bạn trừ khi bạn cho phép rõ ràng để hỗ trợ, khi cần cho lý do bảo mật hoặc pháp lý, hoặc khi dữ liệu đã được tổng hợp để vận hành nội bộ.",
+        "p4": "Bạn có thể thu hồi quyền truy cập bất cứ lúc nào trong trang quyền của Tài khoản Google, hoặc bằng cách ngắt kết nối tích hợp trong phần cài đặt workspace."
+      },
+      "sharing": {
+        "title": "5. Chia sẻ, đơn vị xử lý và thời gian lưu",
+        "p1": "Chúng tôi chia sẻ dữ liệu với các nền tảng kênh bạn kết nối, vì tin nhắn đi qua đó: Meta (Facebook, Instagram, Threads và WhatsApp), Google, TikTok, Zalo, LINE, Telegram và mọi kênh khác bạn bật. Mỗi nền tảng xử lý dữ liệu đó theo điều khoản của họ.",
+        "p2": "Chúng tôi dùng các đơn vị xử lý cho lưu trữ và object storage, cơ sở dữ liệu, hàng đợi, giám sát lỗi và gửi email; yêu cầu AI được chuyển đến nhà cung cấp mà workspace cấu hình. Các đơn vị này làm theo chỉ dẫn của chúng tôi và bị ràng buộc bởi nghĩa vụ bảo mật.",
+        "p3": "Chúng tôi công bố dữ liệu khi pháp luật yêu cầu, khi cần bảo vệ quyền và an toàn của người dùng, hoặc trong một giao dịch doanh nghiệp có thông báo cho bạn.",
+        "p4": "Dữ liệu workspace được giữ cho đến khi bạn xóa hoặc workspace bị xóa. Bản sao lưu được luân chuyển theo lịch cố định, và một bản ghi cho biết việc xóa đã diễn ra vẫn được lưu. Hồ sơ phải giữ cho mục đích thuế, kế toán hoặc chống gian lận được giữ theo thời hạn pháp luật yêu cầu."
+      },
+      "deletion": {
+        "title": "6. Xóa dữ liệu người dùng",
+        "lead": "Trang <guide>xóa tài khoản</guide> giải thích chính xác dữ liệu nào bị xóa và dữ liệu nào được giữ. Nếu vẫn đăng nhập được, bạn có thể bắt đầu từ <form>màn hình xóa tài khoản</form>.",
+        "itemEmail": "Qua email: gửi tới {email} từ địa chỉ đã đăng ký với tài khoản, hoặc từ tài khoản kênh cần xóa dữ liệu, và nêu rõ workspace cùng kênh liên quan.",
+        "itemNoEmail": "Nếu không còn đăng nhập được, hãy liên hệ đơn vị vận hành ghi ở đầu trang này và nêu rõ workspace cùng kênh liên quan.",
+        "itemPlatform": "Với chuyên viên xét duyệt nền tảng: các bước trên áp dụng cho dữ liệu nhận qua Meta, Google, TikTok, Zalo hoặc LINE, và mọi yêu cầu được xác nhận trong vòng 30 ngày.",
+        "timing": "Chúng tôi hoàn tất việc xóa trong thời hạn pháp luật hiện hành yêu cầu. Xóa một tin nhắn trong hộp thư cũng xóa bản ghi tương ứng trong cơ sở dữ liệu, trừ phần phải giữ theo quy định ở trên."
+      },
+      "security": {
+        "title": "7. Bảo mật và liên hệ",
+        "p1": "Dữ liệu workspace chỉ truy cập được sau khi xác thực. Thông tin xác thực kênh được lưu mã hóa, lưu lượng truyền qua TLS, và các thao tác quản trị được ghi vào log kiểm toán. Không hệ thống nào an toàn tuyệt đối, vì vậy hãy dùng mật khẩu mạnh và riêng, và quản lý thành viên workspace cẩn thận.",
+        "p2": "Câu hỏi về chính sách này, hoặc yêu cầu về dữ liệu của bạn, xin gửi tới {operator}. Chúng tôi phản hồi yêu cầu về dữ liệu cá nhân trong vòng 30 ngày.",
+        "email": "Email: {email}"
+      }
+    }
   }
 }

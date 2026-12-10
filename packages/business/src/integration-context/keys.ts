@@ -10,10 +10,19 @@ export const integrationContextEnv = () =>
       NEXT_PUBLIC_BUILDER_URL: z.url().default("http://localhost:3123"),
       NEXT_PUBLIC_STORAGE_URL: z.url().optional(),
       FORCE_PUBLIC_HTTPS: z.stringbool().optional().default(false),
-      // Public legal pages shown on the sign-in/sign-up screens. Unset means
-      // the links are hidden — there is no vendor default any more.
+      // Overrides for the built-in `/privacy` and `/terms` pages. Unset means
+      // the page on this deployment's own app URL is used, which is what the
+      // sign-in/sign-up notice links to.
       PLATFORM_PRIVACY_POLICY_URL: z.url().optional(),
       PLATFORM_TERMS_OF_SERVICE_URL: z.url().optional(),
+      // Display name and contact shown on those pages. The operator name
+      // defaults to the tenant brand; the support email falls back to the
+      // platform admin address so a deployment only has to set one of them.
+      PLATFORM_OPERATOR_NAME: z.string().optional(),
+      PLATFORM_SUPPORT_EMAIL: z.email().optional(),
+      // Validated by `business/src/keys.ts` for admin provisioning; read here
+      // too so legal settings resolve their contact from one env source.
+      PLATFORM_ADMIN_EMAIL: z.email().optional(),
       REALTIME_BROADCAST_SECRET: z.string().min(32),
       REDIS_REALTIME_URL: z.url().optional(),
       REDIS_URL: z.url(),

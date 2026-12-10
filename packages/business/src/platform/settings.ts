@@ -22,6 +22,10 @@ export type TenantSettings = {
   publicRealtimeUrl: string
   storageUrl: string
   name: string
+  /** Who operates the deployment; `PLATFORM_OPERATOR_NAME` wins over `name`. */
+  operatorName: string
+  /** Public contact for legal/privacy requests; null when none is configured. */
+  supportEmail: string | null
   logoLightUrl: string
   logoDarkUrl: string
   faviconUrl: string
@@ -37,6 +41,32 @@ export type TenantSettings = {
   helpItems: TenantHelpItemModel[]
 }
 
+/**
+ * The operator display name: an explicit `PLATFORM_OPERATOR_NAME` wins over the
+ * tenant brand, so a white-label domain can name its own legal operator while
+ * a plain deployment falls back to the brand it already shows.
+ */
+const resolveOperatorName = (name: string): string =>
+  integrationContextEnv().PLATFORM_OPERATOR_NAME?.trim() || name
+
+const resolveSupportEmail = (): string | null => {
+  const env = integrationContextEnv()
+  return env.PLATFORM_SUPPORT_EMAIL ?? env.PLATFORM_ADMIN_EMAIL ?? null
+}
+
+/**
+ * The branding form uses an empty string for "not set". Treat both that and
+ * surrounding padding as absent so saving an unrelated branding field never
+ * hides the legal links that the built-in pages now provide.
+ */
+const legalUrlOrDefault = (
+  value: string | null | undefined,
+  fallback: string | null,
+): string | null => {
+  const trimmed = value?.trim()
+  return trimmed || fallback
+}
+
 const buildDefaults = (helpItems: TenantHelpItemModel[]): TenantSettings => {
   const env = integrationContextEnv()
   const derived = deriveUrls(
@@ -44,19 +74,31 @@ const buildDefaults = (helpItems: TenantHelpItemModel[]): TenantSettings => {
     env.NEXT_PUBLIC_STORAGE_URL,
     { forceHttps: parseEnvBool(env.FORCE_PUBLIC_HTTPS) },
   )
+  const name = "InboxOS"
   return {
     appUrl: derived.appUrl,
     publicRealtimeUrl: derived.publicRealtimeUrl,
     storageUrl: derived.storageUrl,
-    name: "InboxOS",
+    name,
+    operatorName: resolveOperatorName(name),
+    supportEmail: resolveSupportEmail(),
     logoLightUrl: `${derived.appUrl}/brand/logo-full.svg`,
     logoDarkUrl: `${derived.appUrl}/brand/logo-full-dark.svg`,
     faviconUrl: `${derived.appUrl}/brand/logo-icon.svg`,
     theme: null,
     customJS: null,
     customCSS: null,
-    policyUrl: env.PLATFORM_PRIVACY_POLICY_URL ?? null,
-    termsOfServiceUrl: env.PLATFORM_TERMS_OF_SERVICE_URL ?? null,
+    // The builder serves both legal pages itself, so an unconfigured
+    // deployment still has a privacy policy and terms to link to instead of
+    // hiding the notice on the sign-in screen.
+    policyUrl: legalUrlOrDefault(
+      env.PLATFORM_PRIVACY_POLICY_URL,
+      `${derived.appUrl}/privacy`,
+    ),
+    termsOfServiceUrl: legalUrlOrDefault(
+      env.PLATFORM_TERMS_OF_SERVICE_URL,
+      `${derived.appUrl}/terms`,
+    ),
     signupEmailTemplate: null,
     forgotPasswordEmailTemplate: null,
     magicLinkEmailTemplate: null,
@@ -97,6 +139,7 @@ const applyCustomDomain = (
   storageBaseUrl?: string,
 ): TenantSettings => {
   const derived = deriveUrls(`https://${domain}`, storageBaseUrl)
+  const env = integrationContextEnv()
   return {
     ...defaults,
     appUrl: derived.appUrl,
@@ -105,6 +148,18 @@ const applyCustomDomain = (
     logoLightUrl: `${derived.appUrl}/brand/logo-full.svg`,
     logoDarkUrl: `${derived.appUrl}/brand/logo-full-dark.svg`,
     faviconUrl: `${derived.appUrl}/brand/logo-icon.svg`,
+    // The built-in legal pages are served by whichever host runs the builder,
+    // so a branded domain must point at its own copies rather than the
+    // platform origin. An explicit env override, or the tenant's own URL
+    // applied afterwards, still wins.
+    policyUrl: legalUrlOrDefault(
+      env.PLATFORM_PRIVACY_POLICY_URL,
+      `${derived.appUrl}/privacy`,
+    ),
+    termsOfServiceUrl: legalUrlOrDefault(
+      env.PLATFORM_TERMS_OF_SERVICE_URL,
+      `${derived.appUrl}/terms`,
+    ),
   }
 }
 
@@ -121,12 +176,15 @@ const applyTenantSetting = (
   // templates are all gated to Enterprise/Cloud. Without a valid license the
   // stored values are ignored and defaults apply (mail falls back to the
   // built-in templates on null).
+  const name = enterpriseFeaturesEnabled
+    ? (setting.brandName ?? defaults.name)
+    : defaults.name
   return {
     ...defaults,
     storageUrl,
-    name: enterpriseFeaturesEnabled
-      ? (setting.brandName ?? defaults.name)
-      : defaults.name,
+    name,
+    // Follows the brand unless the deployment pins its own operator name.
+    operatorName: resolveOperatorName(name),
     logoLightUrl:
       enterpriseFeaturesEnabled && setting.logoLightPath
         ? new URL(setting.logoLightPath, storageUrl).toString()
@@ -142,8 +200,11 @@ const applyTenantSetting = (
     theme: enterpriseFeaturesEnabled ? (setting.theme ?? null) : null,
     customJS: enterpriseFeaturesEnabled ? (setting.customJs ?? null) : null,
     customCSS: enterpriseFeaturesEnabled ? (setting.customCss ?? null) : null,
-    policyUrl: setting.policyUrl ?? defaults.policyUrl,
-    termsOfServiceUrl: setting.termsOfServiceUrl ?? defaults.termsOfServiceUrl,
+    policyUrl: legalUrlOrDefault(setting.policyUrl, defaults.policyUrl),
+    termsOfServiceUrl: legalUrlOrDefault(
+      setting.termsOfServiceUrl,
+      defaults.termsOfServiceUrl,
+    ),
     signupEmailTemplate: enterpriseFeaturesEnabled
       ? setting.signupEmailTemplate
       : null,
