@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  getLicenseStatus: vi.fn(),
   isCloud: vi.fn(),
   isEnterprise: vi.fn(),
 }))
@@ -11,65 +10,43 @@ vi.mock("../src/keys", () => ({
   isEnterprise: mocks.isEnterprise,
 }))
 
-vi.mock("../src/enterprise/license/service", () => ({
-  getLicenseStatus: mocks.getLicenseStatus,
-  isLicenseEntitled: (state: string) => state === "valid" || state === "grace",
-}))
-
 describe("enterprise entitlements", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.isCloud.mockReturnValue(false)
     mocks.isEnterprise.mockReturnValue(false)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "missing" })
+    // No license key exists any more: the edition alone decides. Guard that
+    // nothing in the environment reintroduces a license gate behind our back.
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("LICENSE_")) {
+        delete process.env[name]
+      }
+    }
   })
 
-  test("disables enterprise features for cloud without a valid license", async () => {
-    mocks.isCloud.mockReturnValue(true)
+  test("disables enterprise features on community", async () => {
     const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
 
     await expect(hasEnterpriseFeatures()).resolves.toBe(false)
-    expect(mocks.getLicenseStatus).toHaveBeenCalled()
   })
 
-  test("enables enterprise features for cloud with a valid license", async () => {
-    mocks.isCloud.mockReturnValue(true)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "valid" })
+  test("enables enterprise features on enterprise without a license", async () => {
+    mocks.isEnterprise.mockReturnValue(true)
     const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
 
+    expect(Object.keys(process.env).some((n) => n.startsWith("LICENSE_"))).toBe(
+      false,
+    )
     await expect(hasEnterpriseFeatures()).resolves.toBe(true)
   })
 
-  test("disables enterprise features for community", async () => {
+  test("enables enterprise features on cloud without a license", async () => {
+    mocks.isCloud.mockReturnValue(true)
     const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
 
-    await expect(hasEnterpriseFeatures()).resolves.toBe(false)
-    expect(mocks.getLicenseStatus).not.toHaveBeenCalled()
-  })
-
-  test("enables enterprise features only when the license is valid", async () => {
-    mocks.isEnterprise.mockReturnValue(true)
-    const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
-
-    await expect(hasEnterpriseFeatures()).resolves.toBe(false)
-
-    mocks.getLicenseStatus.mockResolvedValue({ state: "valid" })
-    await expect(hasEnterpriseFeatures()).resolves.toBe(true)
-  })
-
-  test("treats an expired license as disabled", async () => {
-    mocks.isEnterprise.mockReturnValue(true)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "expired" })
-    const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
-
-    await expect(hasEnterpriseFeatures()).resolves.toBe(false)
-  })
-
-  test("treats a grace-period license as enabled", async () => {
-    mocks.isEnterprise.mockReturnValue(true)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "grace" })
-    const { hasEnterpriseFeatures } = await import("../src/user/entitlements")
-
+    expect(Object.keys(process.env).some((n) => n.startsWith("LICENSE_"))).toBe(
+      false,
+    )
     await expect(hasEnterpriseFeatures()).resolves.toBe(true)
   })
 })
@@ -79,7 +56,6 @@ describe("assertEnterpriseFeatures", () => {
     vi.clearAllMocks()
     mocks.isCloud.mockReturnValue(false)
     mocks.isEnterprise.mockReturnValue(false)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "missing" })
   })
 
   test("throws enterpriseFeatureRequired (403) on community", async () => {
@@ -90,23 +66,21 @@ describe("assertEnterpriseFeatures", () => {
     await expect(assertEnterpriseFeatures()).rejects.toMatchObject({
       code: "enterpriseFeatureRequired",
       httpStatusCode: 403,
+      message: "This feature requires an enterprise license",
     })
   })
 
-  test("throws when enterprise edition has no valid license", async () => {
+  test("resolves on enterprise", async () => {
     mocks.isEnterprise.mockReturnValue(true)
     const { assertEnterpriseFeatures } = await import(
       "../src/user/entitlements"
     )
 
-    await expect(assertEnterpriseFeatures()).rejects.toMatchObject({
-      code: "enterpriseFeatureRequired",
-    })
+    await expect(assertEnterpriseFeatures()).resolves.toBeUndefined()
   })
 
-  test("resolves when the license is valid", async () => {
-    mocks.isEnterprise.mockReturnValue(true)
-    mocks.getLicenseStatus.mockResolvedValue({ state: "valid" })
+  test("resolves on cloud", async () => {
+    mocks.isCloud.mockReturnValue(true)
     const { assertEnterpriseFeatures } = await import(
       "../src/user/entitlements"
     )

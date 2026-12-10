@@ -13,13 +13,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     // This node-only module reaches the database, so it cannot be statically
     // traced into the Edge instrumentation bundle.
-    const { assertLicenseAtStartup } = await import(
-      "@inboxos.io/business/license-startup"
-    )
     const { bootstrapPlatformAdminAtStartup } = await import(
       "@inboxos.io/business/platform-admin/startup"
     )
-    await assertLicenseAtStartup()
     await bootstrapPlatformAdminAtStartup()
   }
 

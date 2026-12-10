@@ -1,285 +1,64 @@
-# Enterprise licensing
+# Editions
 
-How the **enterprise** edition of InboxOS is unlocked and verified.
+How the **enterprise** feature set of InboxOS is unlocked.
 
-- **Model:** license verification is fully offline against a public key baked
-  into the app. Online renewal is **opt-in and off by default** — it needs both
-  `LICENSE_REFRESH_ENABLED=true` and an explicit `LICENSE_REFRESH_URL`, so the
-  product never calls a vendor server unless the operator configures one.
-- **Audience:** operators self-hosting the enterprise edition.
-- **License creation:** the vendor signer lives in the private
-  `../aha.chat-enterprise` repo; a deployment can instead sign with **its own**
-  keypair using `scripts/license/` (see *Self-signed licenses*).
-- **Core module:** `packages/business/src/enterprise/license/`.
+- **Model:** the edition is the only signal. There is no license key to install,
+  nothing to verify offline, and no call-home endpoint.
+- **Audience:** operators choosing which edition to run.
+- **Core module:** `packages/business/src/user/entitlements.ts`.
 
-## Why a signed license
+## Choosing an edition
 
-The only edition signal is `NEXT_PUBLIC_EDITION` (`community | enterprise |
-cloud`) — a client-exposed env var with no verification. Anyone could set
-`NEXT_PUBLIC_EDITION=enterprise` and unlock enterprise features for free.
-
-The enterprise edition is installed on customer-owned, often near-air-gapped
-servers, so the gate must verify **fully offline** and be **tamper-proof** in an
-open-source (MIT) codebase. The answer is an **Ed25519-signed JWS token**:
-
-- The **vendor** signs a payload (features, limits, customer, expiry) with a
-  private key held only in `../aha.chat-enterprise` — or the deployment signs it
-  itself with its own keypair under `scripts/license/`.
-- The **app** ships the matching **public key in source** and verifies the token
-  offline with [`jose`](https://github.com/panva/jose). A public key can only
-  *verify* — it can never sign or forge a license — so committing it is safe.
-- **Upgrades need no redeploy** — re-issuing a token with a new payload is
-  enough. Deployments that configure a renewal endpoint fetch and persist it;
-  everyone else replaces `LICENSE_KEY` and restarts. Nothing calls home by
-  default.
-
-This keeps verification offline and the private signing key in internal
-systems.
-
-## The model: edition sets the ceiling, license unlocks within it
-
-| Edition      | Entitled?                                                             |
-| ------------ | -------------------------------------------------------------------- |
-| `cloud`      | Always (billing-driven; license ignored).                            |
-| `community`  | Never.                                                               |
-| `enterprise` | **Only with a valid, signature-verified license.** A license still unlocks everything for 7 days after `exp` (a "grace" state); past that it degrades to community. Individual features additionally require their flag in the token's `features[]`. |
-
-The server-side seam is `packages/business/src/user/entitlements.ts`:
-
-```ts
-export const hasEnterpriseFeatures = async (): Promise<boolean> => {
-  if (!(isCloud() || isEnterprise())) return false
-  const license = await getLicenseStatus()
-  return isLicenseEntitled(license.state) // state is "valid" or "grace"
-}
-```
-
-On a missing, invalid, or lapsed (past the grace window) license the app
-**degrades to the community feature set** — it never crashes and never
-destroys data.
-
-> The client-side `hasEnterpriseFeatures` in `apps/builder/src/env.ts` is an
-> **edition-only, cosmetic** check (it hides sidebar items). It is *not* a
-> security boundary — a client can neither read `LICENSE_KEY` nor run the crypto
-> check. Real enforcement is always the server-side seam above.
-
-## License configuration
-
-| Env var (server-only) | Holds |
-| --------------------- | ----- |
-| `LICENSE_KEY` | The signed compact JWS token issued by the vendor or self-signed by the operator. It anchors the deployment identity. |
-| `LICENSE_REFRESH_URL` | Optional renewal endpoint. **No default** — with it unset nothing is ever requested. |
-| `LICENSE_REFRESH_ENABLED` | Defaults to `false`. Renewal happens only when this is `true` *and* `LICENSE_REFRESH_URL` is set. |
-
-The public verification key is **baked into the source**
-(`packages/business/src/enterprise/license/public-keys.ts`) — the customer does
-**not** provide it. `LICENSE_KEY` is declared in `packages/business/src/keys.ts`
-and `apps/builder/src/env.ts`, is not prefixed `NEXT_PUBLIC_`, and never reaches
-the client.
-
-`LICENSE_PUBLIC_KEYS` is a `Record<kid, PEM>` so multiple public keys can coexist
-for **key rotation** — each license's JWS header carries a `kid` that selects
-which public key verifies it. Old licenses keep working under their original
-`kid` while new ones are signed with a fresh key.
-
-The database `License` table stores the latest vendor-issued token and its
-`expiresAt`. It is written only by the opt-in `refreshLicense` cron;
-`LICENSE_KEY` remains the deployment identity anchor.
-
-## Token shape
-
-Compact JWS, header `{ alg: "EdDSA", kid, typ: "JWT" }`. Payload
-(`packages/business/src/enterprise/license/schema.ts`):
-
-| Claim          | Meaning                                                          |
-| -------------- | -------------------------------------------------------------- |
-| `sub`          | Customer id (JWT subject).                                       |
-| `iss`          | Must equal `https://chatbotx.io/licenses` (`LICENSE_ISSUER`).    |
-| `iat` / `exp`  | Issued-at / expiry (unix seconds). Required.                     |
-| `nbf`          | Optional not-before.                                             |
-| `customerName` | Human-readable customer name.                                    |
-| `licenseId`    | Issuer's internal license id.                                    |
-| `tier`         | `"enterprise"` or `"cloud"`.                                     |
-| `features`     | Subset of `sso`, `customBranding`, `customDomain`, `auditLog`, `prioritySupport`. |
-| `limits`       | `maxWorkspaces`, `maxSeats`, `maxChannels` — positive int or `null` (unlimited). |
-
-Verification (`service.ts`) rejects non-`EdDSA` algorithms *before* verifying
-(algorithm-confusion guard), rejects unknown `kid`s, enforces `iss`/`exp`/`nbf`
-via `jose`, and validates the payload shape with zod. An **expired** token still
-surfaces its claims — state `"grace"` for the first 7 days past `exp`, then
-`"expired"` — so operators can see what lapsed.
-
-**Tier must match the running edition.** `NEXT_PUBLIC_EDITION=cloud` deployments
-only accept `tier: "cloud"` licenses; `NEXT_PUBLIC_EDITION=enterprise` deployments
-only accept `tier: "enterprise"`. A mismatched tier makes the license `"invalid"`
-(not merely a warning) — this applies to expired tokens too, so a wrong-tier
-expired license reports `"invalid"` rather than `"expired"`. Community edition
-never verifies a license, so this rule doesn't apply there.
-
-> `LICENSE_ISSUER` in `public-keys.ts` must exactly match the `iss` claim set by
-> the signer (`../aha.chat-enterprise` or `scripts/license/lib.mjs`), or every
-> token fails verification.
-
-## Resolution cache and renewals
-
-`loadLicense()` caches a resolved status for 60 seconds. On each refresh after
-the TTL, it verifies `LICENSE_KEY`, reads the stored token for the same
-`licenseId`, and selects the newer usable token:
-
-1. a higher-ranked state wins (`valid` > `grace` > `expired` > `invalid`/`missing`);
-2. otherwise, later `iat` wins;
-3. a later `exp` breaks an `iat` tie.
-
-The `refreshLicense` schedule runs **only when renewal is configured**: the
-`LICENSE_REFRESH_ENABLED` flag is `true` *and* `LICENSE_REFRESH_URL` is set. In
-every other case the worker removes the persisted scheduler instead of adding
-it, and `refreshLicense()` returns `skipped` without touching the network. When
-it does run, it POSTs the configured `LICENSE_KEY`, license id, and edition to
-`LICENSE_REFRESH_URL`. It verifies the returned
-token before storing it, and accepts plan changes that retain the same expiry
-when their issuance time is newer. Failed refreshes keep the last usable token.
-
-Self-signed deployments leave both variables unset: the whole licensing path is
-offline and no request leaves the server.
-
-Accessors:
-
-- `getLicenseStatus()` / `getLicense()` — the full `LicenseStatus`.
-- `hasFeature(flag)` — `true` when the license is `"valid"` or `"grace"` **and**
-  lists the flag.
-- `getLimit(key)` — the numeric limit (`null` = unlimited) when `"valid"` or
-  `"grace"`.
-
-## Issuing a license (vendor)
-
-License **creation** — keypair generation and token signing — lives in the
-private `../aha.chat-enterprise` repo and is intentionally **not** part of this
-(community) codebase. That repo holds the private signing key and produces the
-compact token the customer pastes into `LICENSE_KEY`.
-
-When the private repo generates its keypair, its **public** key must be added to
-`LICENSE_PUBLIC_KEYS` in `packages/business/src/enterprise/license/public-keys.ts`
-(replacing the placeholder), and its signer's `iss` must equal `LICENSE_ISSUER`.
-
-## Self-signed licenses (own keypair)
-
-A deployment can also run on a license signed by **its own** Ed25519 keypair
-(for example the Ha Bom deployment, `kid`
-`habom-license-ed25519-2026-12`). No vendor tooling is involved: the two scripts
-below use `node:crypto` only and never touch the network.
-
-The private key lives **outside the repository**. Default directory:
-`~/.config/chatbotx/license/` (override with `--dir` or
-`$CHATBOTX_LICENSE_KEY_DIR`); the file is written with mode `600` and must never
-be committed, copied into the app image, or pasted into a ticket.
-
-**1. Generate a keypair only for a new signing key or rotation.** If the
-private half of the already-committed Ha Bom key is present on the signing
-machine, skip this step and reuse that `kid`. Never generate a replacement
-keypair under an already-trusted `kid`: the new private key will not match the
-trusted public key, and replacing that public key invalidates licenses signed
-by the old key.
-
-```bash
-node scripts/license/generate-keypair.mjs
-```
-
-The command writes `license-private.pem` and `license-public.pem`, derives a
-unique `kid` from the new public key fingerprint when `--kid` is omitted, and
-prints a ready-to-paste `LICENSE_PUBLIC_KEYS` entry. Add that entry to
-`packages/business/src/enterprise/license/public-keys.ts`, keep the old keys in
-place for rotation, and commit only the **public** key. Existing tokens keep
-verifying under their own `kid`.
-
-**2. Sign a license.** Use the existing trusted Ha Bom `kid` when its private
-key is already installed; for a key generated in step 1, use the `kid` printed
-by that command instead.
-
-```bash
-node scripts/license/sign-license.mjs \
-  --kid habom-license-ed25519-2026-12 \
-  --customer "Ha Bom" \
-  --license-id lic_habom_2026 \
-  --days 365 \
-  --features all \
-  --max-seats 50 > ~/.config/chatbotx/license/habom.jws
-```
-
-The command prints a compact JWS (`alg: EdDSA`, `kid`, `typ: JWT`) whose claims
-match the table above. `--features all` expands to every entry of
-`LICENSE_FEATURES`; pass `--features sso,customBranding` for a subset.
-`--max-workspaces`, `--max-seats`, `--max-channels` accept a positive integer or
-`"null"` (unlimited) and default to unlimited. The token is a bearer
-entitlement: store it like a secret and keep it out of git.
-
-**3. Install it.** Set `NEXT_PUBLIC_EDITION=enterprise` and `LICENSE_KEY=<token>`
-in the deployment's `.env`, restart, and leave `LICENSE_REFRESH_ENABLED` and
-`LICENSE_REFRESH_URL` unset. Because the token has a fixed `exp`, renewal means
-signing a new token and restarting (the 7-day grace window covers the gap).
-
-## Installing a license (customer)
-
-Set the bootstrap license and restart:
+Set one variable and restart:
 
 ```dotenv
-NEXT_PUBLIC_EDITION=enterprise
-LICENSE_KEY=eyJhbGciOiJFZERTQS1...
+NEXT_PUBLIC_EDITION=community   # default
 ```
 
-Connected deployments that configure `LICENSE_REFRESH_ENABLED=true` **and**
-`LICENSE_REFRESH_URL` receive verified renewals without another restart.
-Everything else — including every self-signed deployment — stays fully offline
-by default.
+| Edition      | Enterprise features | Intended for                                                       |
+| ------------ | ------------------- | ------------------------------------------------------------------ |
+| `community`  | No                  | Open-source self-hosting on the MIT feature set.                    |
+| `enterprise` | Yes                 | Self-hosted deployments that bought the enterprise edition.         |
+| `cloud`      | Yes                 | The hosted, billing-driven deployment (`/manage`, reseller flows).  |
 
-## Enforcing features and limits
+`NEXT_PUBLIC_EDITION` is client-exposed, so the builder UI hides or shows
+enterprise navigation from it — that is cosmetic only. Everything that matters
+is enforced on the server.
 
-The edition+license gate (`hasEnterpriseFeatures()`) is live — e.g. the
-`/admin/(enterprise)` route group and platform `customCSS`/`customJS` in
-`packages/business/src/platform/settings.ts` are already behind it.
-
-Platform-admin authorization uses persisted `PlatformAdmin` rows in every
-edition. `PLATFORM_ADMIN_EMAIL` is only a one-time root-tenant provisioning
-input; startup or matching user creation records the first row, and deleting
-that row remains effective after restart. Managing additional platform
-administrators remains an enterprise/cloud capability.
-`SUPPORT_ACCESS_REQUIRE_CONSENT` defaults to `true`; its `false` value takes
-effect only after `hasEnterpriseFeatures()` validates the license, so it
-cannot weaken community installations.
-
-To gate an individual capability, add a server-side check at the read/creation
-point (all DB access stays in services — never in `apps/`):
+## The server-side gate
 
 ```ts
-import { hasFeature, getLimit } from "@inboxos.io/business"
-
-if (!(await hasFeature("customDomain"))) {
-  // omit / block the feature
-}
-
-const max = await getLimit("maxWorkspaces") // null = unlimited
-if (max !== null && currentCount >= max) {
-  throw /* the standard domain error from packages/business/src/errors.ts */
-}
+// packages/business/src/user/entitlements.ts
+export const hasEnterpriseFeatures = async (): Promise<boolean> =>
+  isCloud() || isEnterprise()
 ```
 
-## Accepted tradeoffs
+`assertEnterpriseFeatures()` wraps it and throws a 403 `InboxOSException` with
+code `enterpriseFeatureRequired`. Call it at the read or creation point of any
+enterprise-only capability; `apps/` code never talks to the database directly.
 
-- **Clock trust.** Offline `exp` relies on the server clock; a customer could
-  roll it back. Acceptable for an explicitly offline/air-gapped model — the
-  signature makes `features`/`limits`/`exp` unforgeable, so only date
-  manipulation is possible (low value). `nbf` guards pre-dating.
-- **7-day grace, not a hard cutoff.** An expired enterprise license keeps full
-  entitlement for `LICENSE_GRACE_PERIOD_DAYS` (7) past its `exp` (state
-  `"grace"`); only after that window does the deployment degrade to the
-  community feature set. The window is a source constant, not an env var —
-  an operator-tunable grace length would be an unbounded free-enterprise
-  switch in an MIT codebase — and is anchored to the signed `exp` claim, not
-  to "time since last successful refresh", so an unreachable vendor endpoint
-  never disables a license that is still paid for. The cloud trial path has
-  its own, separate degraded grace window: an expired trial workspace is
-  read/delete-only with a persistent banner, and its channels are torn down
-  at trial+7d.
-- **No revocation.** Pure offline verification cannot revoke an issued token
-  before its `exp`. If online revocation is ever needed, it would be added in
-  `../aha.chat-enterprise` as an optional online check layered on top — the
-  offline signature verify remains the floor.
+The function stays `async` even though the check is local, so every caller keeps
+awaiting it and a future remote entitlement source would not break the contract.
+
+## What used to be here
+
+Earlier versions verified an Ed25519-signed JWS license (`LICENSE_KEY`), an
+optional online renewal endpoint (`LICENSE_REFRESH_ENABLED`,
+`LICENSE_REFRESH_URL`), a startup assertion, an hourly refresh cron, and the
+`scripts/license/` signing helpers. All of it is gone: the edition alone
+unlocks the features, and nothing leaves the server.
+
+The `License` table is still declared in the Drizzle schema
+(`packages/database/src/schema/enterprise/license-model.ts`) but nothing reads or
+writes it. It is kept so no `DROP TABLE` migration is needed; delete it in a
+release that is allowed to ship a migration.
+
+## Related notes
+
+- Platform-admin authorization uses persisted `PlatformAdmin` rows in every
+  edition. `PLATFORM_ADMIN_EMAIL` is only a one-time root-tenant provisioning
+  input; startup (or creating a matching user) records the first row, and
+  deleting that row stays effective after a restart.
+- `SUPPORT_ACCESS_REQUIRE_CONSENT` defaults to `true`. Setting it to `false`
+  takes effect only when `hasEnterpriseFeatures()` is true, so it cannot weaken
+  a community installation.

@@ -2796,9 +2796,6 @@ importers:
       image-size:
         specifier: 'catalog:'
         version: 2.2.0
-      jose:
-        specifier: 'catalog:'
-        version: 6.2.18
       ky:
         specifier: 'catalog:'
         version: 2.2.0
