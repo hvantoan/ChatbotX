@@ -4,8 +4,9 @@ type WorkerLogger = typeof workerLogger
 
 // Threshold for promoting a single provider attempt's log from `debug` to
 // `warn` so slow calls stay visible in prod (LOG_LEVEL defaults to "info").
-// Well below `aiTimeouts.aiTotal` (120s) so it flags degradation early.
-export const SLOW_PROVIDER_ATTEMPT_MS = 20_000
+// Stays below `aiProviderAttemptTimeouts.firstChunkMs` (15s) so an attempt that
+// is about to be aborted is still observable, instead of only the abort.
+export const SLOW_PROVIDER_ATTEMPT_MS = 10_000
 
 export function logProviderAttempt(
   logger: WorkerLogger,

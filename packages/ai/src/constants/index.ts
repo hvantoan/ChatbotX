@@ -99,6 +99,37 @@ export const aiTimeouts = {
   mcpCall: 60_000,
 } as const
 
+/**
+ * Budget for ONE provider attempt inside a fallback chain (automated replies,
+ * the AI agent runner and the generate-only comment/story replies). Every
+ * attempt owns its own `AbortController`, so a hanging or very slow provider is
+ * cut after 15s and the next one gets its turn, while the 30s total still
+ * leaves room for a multi-step tool call to finish.
+ *
+ * Deliberately separate from `aiTimeouts`: those stay generous for heavy media
+ * handlers (image analysis, transcription, master agent) that are not part of a
+ * chat-reply failover chain.
+ */
+export const aiProviderAttemptTimeouts = {
+  firstChunkMs: 15_000,
+  chunkMs: 15_000,
+  stepMs: 15_000,
+  totalMs: 30_000,
+} as const
+
+/**
+ * Hardest cap on how many providers one reply chain may attempt. This is what
+ * makes `aiProviderChainTimeoutMs` a real bound rather than a guess: the Global
+ * Router takes its distributed lock before an agent's provider list is
+ * resolved, so it can only size the lease from this ceiling. Five attempts is
+ * already ~2.5 minutes of waiting for one inbound message.
+ */
+export const AI_PROVIDER_CHAIN_MAX_ATTEMPTS = 5
+
+/** Worst-case wall clock of one reply chain, used to size lock leases. */
+export const aiProviderChainTimeoutMs =
+  aiProviderAttemptTimeouts.totalMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS
+
 export const systemFunctionNames = {
   connectUserToHuman: "connect_user_to_human",
   documentReader: "document_reader",
