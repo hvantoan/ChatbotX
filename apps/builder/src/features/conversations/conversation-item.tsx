@@ -356,7 +356,7 @@ export default function ConversationItem({
                 "truncate text-start",
                 isUnread
                   ? "font-semibold text-foreground"
-                  : "font-medium text-muted-foreground",
+                  : "font-medium text-zinc-600 dark:text-muted-foreground",
               )}
             >
               {contactName}
@@ -383,7 +383,9 @@ export default function ConversationItem({
           <div
             className={cn(
               "flex w-full items-center gap-1 truncate text-start text-xs",
-              isUnread ? "font-semibold" : "text-gray-500",
+              isUnread
+                ? "font-semibold"
+                : "text-zinc-600 dark:text-muted-foreground",
             )}
           >
             {CallPreviewIcon && (
@@ -411,7 +413,10 @@ export default function ConversationItem({
                 responseSlaBreachingAt={conversation.responseSlaBreachingAt}
               />
             </div>
-            <span className="text-neutral-400" suppressHydrationWarning>
+            <span
+              className="shrink-0 text-zinc-600 dark:text-muted-foreground"
+              suppressHydrationWarning
+            >
               {conversation.lastActivityAt ? (
                 <LastActivityAgo at={conversation.lastActivityAt} />
               ) : (
