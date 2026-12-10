@@ -6554,9 +6554,9 @@
     "defaults": {
       "title": "Workspace defaults",
       "classify": "Classify models",
-      "classifyDescription": "Cheap models tried in order for classification: the Master Agent router, AI handoff re-entry, comment moderation and TikTok high-intent detection.",
+      "classifyDescription": "Các model chi phí thấp thử lần lượt theo thứ tự cho việc phân loại (Master Agent router, AI handoff re-entry, kiểm duyệt bình luận, TikTok high-intent). Nếu một model lỗi hoặc không phản hồi sau khoảng 15 giây, hệ thống tự chuyển sang model kế tiếp.",
       "llm": "LLM models",
-      "llmDescription": "Reply models tried in order by any AI feature that has no model list of its own.",
+      "llmDescription": "Các model trả lời, thử lần lượt theo thứ tự cho mọi tính năng AI không có danh sách riêng. Nếu một model lỗi hoặc không phản hồi sau khoảng 15 giây, hệ thống tự chuyển sang model kế tiếp.",
       "saved": "Defaults saved",
       "saveFailed": "Could not save the defaults"
     },
@@ -6570,7 +6570,8 @@
       "moveUp": "Move {name} up",
       "moveDown": "Move {name} down",
       "remove": "Remove {name}",
-      "openaiCompatibleFallback": "OpenAI-compatible"
+      "openaiCompatibleFallback": "OpenAI-compatible",
+      "singleModelHint": "Chỉ có 1 model — nếu model này lỗi, bot sẽ không có model dự phòng. Thêm model thứ hai để bot luôn trả lời được."
     }
   },
   "smtp": {

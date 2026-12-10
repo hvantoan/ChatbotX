@@ -7,7 +7,13 @@ import type {
 } from "@inboxos.io/database/partials"
 import { Autocomplete } from "@inboxos.io/ui/components/form/autocomplete"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react"
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  InfoIcon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
 import { useTranslations } from "next-intl"
 import { getAiProviderLabelKey } from "@/features/ai-agents/lib/ai-provider-label"
 import { getOpenaiCompatibleIntegrationLabel } from "@/features/integration-openai-compatible/model-options"
@@ -250,6 +256,13 @@ export function ModelFallbackListField({
           </div>
         ))}
       </div>
+
+      {rows.length === 1 ? (
+        <p className="flex items-start gap-1 text-muted-foreground text-xs">
+          <InfoIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span>{t("models.singleModelHint")}</span>
+        </p>
+      ) : null}
 
       <div className="flex items-center justify-between gap-2">
         <Button

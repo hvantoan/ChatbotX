@@ -7214,7 +7214,8 @@
       "moveUp": "Move {name} up",
       "moveDown": "Move {name} down",
       "remove": "Remove {name}",
-      "openaiCompatibleFallback": "OpenAI-compatible"
+      "openaiCompatibleFallback": "OpenAI-compatible",
+      "singleModelHint": "Only 1 model configured — if this model fails, the bot has no backup. Add a second model so the bot can always reply."
     }
   },
   "smtp": {
