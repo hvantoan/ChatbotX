@@ -41,8 +41,8 @@ const Note = ({ label, tone }: NoteProps) => {
             aria-label={label}
             className={
               tone === "warning"
-                ? "inline-flex rounded-sm text-amber-700 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:text-amber-400"
-                : "inline-flex rounded-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                ? "inline-flex rounded-sm text-amber-700 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-amber-400"
+                : "inline-flex rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             }
             type="button"
           />

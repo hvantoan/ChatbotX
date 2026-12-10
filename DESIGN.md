@@ -110,7 +110,7 @@ Neutral theo **slate** (hơi xanh lạnh, khớp `#0F172A`/`#F8FAFC` trong logo)
 | `border` / `input` | `#E2E8F0` | `rgb(255 255 255 / 10%)` / `15%` | Viền, divider, viền input |
 | `primary` | `#047857` | `#34D399` | Nút chính, link, tab/menu active, focus |
 | `primary-foreground` | `#FFFFFF` | `#022C22` | Chữ trên `primary` |
-| `ring` | `#10B981` | `#34D399` | Vòng focus (`ring-ring/50`, 3px) |
+| `ring` | `#10B981` | `#34D399` | Vòng focus (`ring-ring/50`, 2px) |
 | `sidebar*` | slate-50 nền, active = `primary` | slate-900 nền | Sidebar điều hướng |
 
 ### 3.3 Màu trạng thái (cố định, không theo tenant)
@@ -332,7 +332,7 @@ Mọi modal: đóng bằng Esc, nút X, click overlay (trừ khi có thay đổi
 - **Lỗi tải**: nói chuyện gì xảy ra + nút "Thử lại"; không hiển thị stack trace hay mã lỗi thô (mã đặt nhỏ, có thể copy để gửi support).
 
 ### 8.7 Focus & bàn phím
-Focus ring chuẩn: `focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:border-ring` (đã có trong button/input). Không xóa outline. Thứ tự Tab theo thứ tự nhìn. Có phím tắt cho thao tác lặp nhiều (inbox: `j/k` chuyển hội thoại, `Ctrl/⌘+Enter` gửi, `/` tìm kiếm) và hiển thị trong tooltip.
+Focus ring chuẩn: `focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring` (đã có trong button/input). Không xóa outline. Thứ tự Tab theo thứ tự nhìn. Có phím tắt cho thao tác lặp nhiều (inbox: `j/k` chuyển hội thoại, `Ctrl/⌘+Enter` gửi, `/` tìm kiếm) và hiển thị trong tooltip.
 
 ---
 

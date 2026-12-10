@@ -165,14 +165,17 @@ export function Autocomplete({
       />
       <PopoverContent
         align="start"
-        className={cn("w-50 overflow-hidden p-0", popoverClassName)}
+        className={cn(
+          "w-(--anchor-width) min-w-50 overflow-hidden p-0",
+          popoverClassName,
+        )}
         portal={portal}
         side={side}
         style={{ maxHeight: "var(--available-height)" }}
       >
         <Command defaultValue={initialActiveValue}>
           <CommandInput
-            className="h-9 shrink-0"
+            className="h-9"
             placeholder={searchPlaceholder ?? "Search..."}
           />
           <CommandList className="max-h-[calc(var(--available-height)-3.5rem)]">

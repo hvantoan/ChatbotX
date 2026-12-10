@@ -139,7 +139,7 @@ export const EventsTable = ({
                       <TooltipTrigger
                         render={
                           <button
-                            className="block max-w-56 truncate rounded-sm text-start text-destructive text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            className="block max-w-56 truncate rounded-sm text-start text-destructive text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                             type="button"
                           />
                         }

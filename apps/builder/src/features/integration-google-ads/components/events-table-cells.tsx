@@ -17,7 +17,7 @@ const DEDUP_ID_PREVIEW_LENGTH = 16
 const EMPTY = "—"
 
 const focusableCellClass =
-  "block rounded-sm text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+  "block rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 
 const truncateId = (id: string): string =>
   id.length > DEDUP_ID_PREVIEW_LENGTH

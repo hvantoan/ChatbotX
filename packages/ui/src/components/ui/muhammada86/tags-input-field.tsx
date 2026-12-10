@@ -173,7 +173,7 @@ const TagsInputFieldBase = <TFieldValues extends FieldValues>({
       default:
         return {
           container:
-            "bg-background border border-input hover:border-input transition-[color,box-shadow] outline-none focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+            "bg-background border border-input hover:border-input transition-[color,box-shadow] outline-none focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-2",
           input: "h-8 bg-transparent border-0 focus:ring-0",
           suggestions: "bg-background border border-border shadow-lg",
         };

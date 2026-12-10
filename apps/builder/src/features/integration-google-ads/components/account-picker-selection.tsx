@@ -42,7 +42,7 @@ export const TargetList = ({
         const noteKey = targetNoteKey(target)
         return (
           <label
-            className="flex cursor-pointer items-start gap-3 p-3 has-disabled:cursor-not-allowed has-checked:bg-accent/50 has-disabled:opacity-60 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+            className="flex cursor-pointer items-start gap-3 p-3 has-disabled:cursor-not-allowed has-checked:bg-accent/50 has-disabled:opacity-60 has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
             key={target.id}
           >
             <input
