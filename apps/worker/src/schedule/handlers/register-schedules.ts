@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto"
 import { channelTypes } from "@inboxos.io/database/partials"
 import {
   PURGE_BROADCASTS_INTERVAL_MINUTES,
@@ -19,8 +18,6 @@ const CLOUD_ONLY_SCHEDULERS = [
   ScheduleJobData.reconcileTenants,
   ScheduleJobData.unsubscribeExpiredTrials,
 ] as const
-
-const LICENSE_REFRESH_MINUTE = randomInt(60)
 
 /**
  * Second of the minute each every-minute scanner fires at, so they do not all
@@ -737,32 +734,10 @@ export const registerSchedules = async () => {
     },
   )
 
-  const licenseRefreshEnabled =
-    (env.NEXT_PUBLIC_EDITION === "enterprise" || isCloud) &&
-    env.LICENSE_REFRESH_ENABLED &&
-    Boolean(env.LICENSE_REFRESH_URL)
-
-  if (licenseRefreshEnabled) {
-    await scheduleQueue.upsertJobScheduler(
-      ScheduleJobData.refreshLicense,
-      {
-        pattern: `${LICENSE_REFRESH_MINUTE} * * * *`,
-      },
-      {
-        name: ScheduleJobData.refreshLicense,
-        data: {
-          type: ScheduleJobData.refreshLicense,
-          data: {},
-        },
-      },
-    )
-  } else {
-    // No license renewal without an explicit endpoint: this edition is fully
-    // offline by default. `upsertJobScheduler` persists in Redis, so a
-    // scheduler left by an earlier boot keeps firing after the endpoint is
-    // removed — always clean it up instead of merely not adding it.
-    await scheduleQueue.removeJobScheduler(ScheduleJobData.refreshLicense)
-  }
+  // The license-refresh scheduler no longer exists. `upsertJobScheduler`
+  // persists in Redis, so a scheduler left behind by an older boot would keep
+  // firing a job type this worker no longer handles — always remove it.
+  await scheduleQueue.removeJobScheduler("refreshLicense")
 
   if (isCloud) {
     await scheduleQueue.upsertJobScheduler(

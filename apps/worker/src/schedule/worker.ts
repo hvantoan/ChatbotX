@@ -58,7 +58,6 @@ import { reconcileTenants } from "./handlers/reconcile-tenants"
 import { redispatchInboundWebhookRequests } from "./handlers/redispatch-inbound-webhook-requests"
 import { redispatchTemplateJobs } from "./handlers/redispatch-template-jobs"
 import { refreshChannelTokens } from "./handlers/refresh-channel-tokens"
-import { refreshLicense } from "./handlers/refresh-license"
 import { registerSchedules } from "./handlers/register-schedules"
 import { restoreZaloPersonalSessions } from "./handlers/restore-zalo-personal-sessions"
 import { resumeExpiredAiPauses } from "./handlers/resume-expired-ai-pauses"
@@ -310,10 +309,6 @@ async function startScheduleWorker() {
 
             case ScheduleJobData.refreshChannelTokens:
               await refreshChannelTokens(job.data.data.channels)
-              return
-
-            case ScheduleJobData.refreshLicense:
-              await refreshLicense()
               return
 
             case ScheduleJobData.unsubscribeExpiredTrials:
