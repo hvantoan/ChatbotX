@@ -44,7 +44,7 @@ export function ConfirmedValueLine({ items }: { items: ConfirmedValue[] }) {
           <TooltipTrigger
             render={
               <button
-                className="rounded-sm text-muted-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="rounded-sm text-muted-foreground underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 type="button"
               />
             }

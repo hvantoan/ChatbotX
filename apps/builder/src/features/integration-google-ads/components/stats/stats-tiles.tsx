@@ -28,7 +28,7 @@ const HelpTip = ({ text }: { text: string }) => (
       render={
         <button
           aria-label={text}
-          className="inline-flex rounded-sm text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           type="button"
         />
       }

@@ -135,7 +135,7 @@ const TOGGLE_ACTIONS: Record<CalendarRange, "write" | "openPicker"> = {
 const RANGE_PICKER_CLASS_NAMES = {
   month: "flex flex-col w-full min-w-64 gap-4",
   dropdown_root:
-    "relative has-focus:border-ring border border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] rounded-md whitespace-nowrap",
+    "relative has-focus:border-ring border border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-2 rounded-md whitespace-nowrap",
 }
 
 export function BroadcastsCalendar({
