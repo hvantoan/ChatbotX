@@ -4,7 +4,7 @@ import { AI_PAUSE_DEFAULTS } from "@inboxos.io/database/partials"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { InfoIcon, Loader2Icon } from "lucide-react"
+import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useEffect, useMemo, useRef } from "react"
 import { useForm } from "react-hook-form"
@@ -127,19 +127,12 @@ export function AiPauseWorkspaceSettingsCard({
             {t("workspace.title")}
           </h2>
           <p className="text-muted-foreground text-sm">
-            {t("workspace.description")}
-          </p>
-        </div>
-
-        <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-muted-foreground text-sm">
-          <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span>
-            {t("inheritanceNote")}
+            {t("workspace.description")} {t("inheritanceNote")}
             {settingsQuery.data?.isConfigured === false && (
               <> {t("notConfigured")}</>
             )}
-          </span>
-        </p>
+          </p>
+        </div>
 
         <fieldset
           className="flex flex-col gap-4"

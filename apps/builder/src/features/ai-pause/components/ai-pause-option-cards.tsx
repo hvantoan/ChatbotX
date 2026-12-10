@@ -51,7 +51,7 @@ export function AiPauseOptionCards({
             return (
               <label
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors",
+                  "flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors",
                   selected && "border-primary bg-primary/5 ring-1 ring-primary",
                   disabled && "cursor-not-allowed opacity-60",
                 )}

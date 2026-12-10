@@ -104,11 +104,11 @@ export function AiPauseChannelsTable({
       </div>
 
       {inboxesQuery.isSuccess && inboxes.length === 0 ? (
-        <p className="rounded-lg border bg-card p-6 text-muted-foreground text-sm">
+        <p className="text-muted-foreground text-sm">
           {t("channel.picker.noChannels")}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <div className="overflow-x-auto rounded-xl border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -160,7 +160,7 @@ export function AiPauseChannelsTable({
                         onClick={() => setEditingInboxId(inbox.id)}
                         size="sm"
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                       >
                         {t("channel.customize")}
                       </Button>

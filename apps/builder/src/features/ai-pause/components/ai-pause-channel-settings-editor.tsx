@@ -14,7 +14,7 @@ import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { InfoIcon, Loader2Icon, RotateCcwIcon } from "lucide-react"
+import { Loader2Icon, RotateCcwIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import {
   type ReactNode,
@@ -360,9 +360,8 @@ export function AiPauseChannelSettingsEditor({
               }
             }}
           >
-            <p className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-muted-foreground text-sm">
-              <InfoIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>{t("inheritanceNote")}</span>
+            <p className="text-muted-foreground text-sm">
+              {t("inheritanceNote")}
             </p>
 
             <fieldset

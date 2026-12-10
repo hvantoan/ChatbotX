@@ -40,7 +40,9 @@ type AiPauseSettingsFieldsProps = {
 /**
  * One rule: title and description on the left, an optional control (the
  * switch that turns the rule on) aligned on the right, its options below. Every
- * rule uses the same block so the screen reads as one aligned column.
+ * rule uses the same block so the screen reads as one aligned column. Minimal
+ * UI (DESIGN.md §1.1): rules are sections on the page background divided by a
+ * rule line, not boxed in cards.
  */
 function AiPauseRuleBlock({
   title,
@@ -54,7 +56,7 @@ function AiPauseRuleBlock({
   children?: ReactNode
 }) {
   return (
-    <section className="flex flex-col gap-4 rounded-lg border bg-card p-6">
+    <section className="flex flex-col gap-4 py-6 first:pt-0 last:pb-0">
       <div className="flex items-start justify-between gap-6">
         <div className="flex flex-col gap-1">
           <h3 className="font-semibold text-sm">{title}</h3>
@@ -129,7 +131,7 @@ export function AiPauseSettingsFields({
   )
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col divide-y">
       <AiPauseRuleBlock
         action={
           <FormField

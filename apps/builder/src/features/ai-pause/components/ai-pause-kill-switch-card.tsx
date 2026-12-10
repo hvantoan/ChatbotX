@@ -15,11 +15,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@inboxos.io/ui/components/ui/alert-dialog"
+import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
-import { Card } from "@inboxos.io/ui/components/ui/card"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { BotIcon, BotOffIcon, Loader2Icon } from "lucide-react"
+import { BotOffIcon, Loader2Icon } from "lucide-react"
 import { useFormatter, useTranslations } from "next-intl"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
@@ -164,7 +164,9 @@ export function AiPauseKillSwitchCard({
   const isMutating = enableMutation.isPending || disableMutation.isPending
 
   return (
-    <Card className="p-6">
+    // Minimal UI (DESIGN.md §1.1): the status is a line on the page, not a
+    // card; the stop is an outline button and only the confirm is destructive.
+    <section className="border-b pb-6">
       {isEnabled ? (
         <Alert variant="destructive">
           <BotOffIcon aria-hidden />
@@ -197,19 +199,16 @@ export function AiPauseKillSwitchCard({
         </Alert>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <BotIcon aria-hidden className="size-6" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <p className="font-semibold">{t("killSwitch.statusRunning")}</p>
-              <p className="text-muted-foreground text-sm">
-                {t("killSwitch.off")}
-              </p>
-            </div>
+          <div className="flex flex-col items-start gap-2">
+            <Badge className="border-transparent bg-success/10 text-success">
+              <span aria-hidden className="size-1.5 rounded-full bg-success" />
+              {t("killSwitch.statusRunning")}
+            </Badge>
+            <p className="text-muted-foreground text-sm">
+              {t("killSwitch.off")}
+            </p>
           </div>
           <Button
-            className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
             disabled={isMutating || !killSwitch}
             onClick={() => setConfirmEnableOpen(true)}
             type="button"
@@ -302,6 +301,6 @@ export function AiPauseKillSwitchCard({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </section>
   )
 }
