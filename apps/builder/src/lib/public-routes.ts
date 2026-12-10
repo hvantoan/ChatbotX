@@ -52,6 +52,11 @@ export const PUBLIC_ROUTES = [
   "/account/delete",
   // Static info page for app-store data-deletion disclosures; no session data.
   "/delete-account",
+  // Public legal pages. Platform developer verification (Meta, Google, TikTok,
+  // Zalo, LINE) fetches these without a session, and the sign-in/sign-up notice
+  // links to them.
+  "/terms",
+  "/privacy",
 ]
 
 /**
