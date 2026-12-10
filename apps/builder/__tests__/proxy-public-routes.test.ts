@@ -105,4 +105,18 @@ describe("isPublicRoute", () => {
     expect(isPublicRoute("/delete-account")).toBe(true)
     expect(isPublicRoute("/delete-accounts")).toBe(false)
   })
+
+  test("/terms and /privacy are public so platform reviewers can read them", () => {
+    // Meta, Google, TikTok, Zalo and LINE review the URLs registered with the
+    // developer app, and a crawler has no session cookie to follow a redirect.
+    expect(isPublicRoute("/terms")).toBe(true)
+    expect(isPublicRoute("/privacy")).toBe(true)
+  })
+
+  test("the legal pages open no longer sibling segment", () => {
+    expect(isPublicRoute("/terms-admin")).toBe(false)
+    expect(isPublicRoute("/termsx")).toBe(false)
+    expect(isPublicRoute("/privacy-settings")).toBe(false)
+    expect(isPublicRoute("/privacyx")).toBe(false)
+  })
 })
