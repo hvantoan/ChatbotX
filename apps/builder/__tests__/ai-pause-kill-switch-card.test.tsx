@@ -128,7 +128,8 @@ describe("AiPauseKillSwitchCard", () => {
     })
 
   const typeReason = (value: string) => {
-    const textarea = container.querySelector("textarea")
+    // The reason field lives in the portalled stop dialog.
+    const textarea = document.body.querySelector("textarea")
     if (!textarea) {
       throw new Error("the reason field is not rendered")
     }
@@ -144,8 +145,8 @@ describe("AiPauseKillSwitchCard", () => {
 
   const submit = () =>
     act(() => {
-      container
-        .querySelector("form")
+      document.body
+        .querySelector('[role="alertdialog"] form')
         ?.dispatchEvent(
           new Event("submit", { bubbles: true, cancelable: true }),
         )
@@ -181,9 +182,18 @@ describe("AiPauseKillSwitchCard", () => {
   test("enabling with a reason shows who/when/why, disabling clears it", async () => {
     render(true)
 
+    // The card shows the state and one stop button; the reason is asked in a
+    // dialog, and opening it writes nothing.
+    await waitForAssertion(() => {
+      expect(buttonByText("Emergency stop")?.disabled).toBe(false)
+    })
+    click(buttonByText("Emergency stop") as Element)
     await waitForAssertion(() => {
       expect(buttonByText("Stop all AI agents")).toBeDefined()
     })
+    expect(
+      store.calls.some((call) => call.procedure === "enableKillSwitch"),
+    ).toBe(false)
 
     typeReason(REASON)
     submit()
@@ -246,7 +256,7 @@ describe("AiPauseKillSwitchCard", () => {
       expect(container.textContent).not.toContain("Turned off by")
     })
     expect(container.textContent).not.toContain("Reason:")
-    expect(buttonByText("Stop all AI agents")).toBeDefined()
+    expect(buttonByText("Emergency stop")).toBeDefined()
   })
 
   test("a member does not see the switch at all", async () => {
