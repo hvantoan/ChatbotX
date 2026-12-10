@@ -12402,7 +12402,9 @@
         "disableTitle": "Turn the AI back on?",
         "disableDescription": "AI agents start replying again as soon as each conversation's own pause state allows it.",
         "disableConfirm": "Turn it back on",
-        "disabledToast": "The AI can reply again"
+        "disabledToast": "The AI can reply again",
+        "stop": "Nødstop",
+        "statusRunning": "AI'en må svare"
       },
       "workspace": {
         "title": "Workspace defaults",
@@ -12412,7 +12414,8 @@
           "running": "AI replies",
           "runningDescription": "Conversations without their own pause state get AI replies.",
           "paused": "AI stays silent",
-          "pausedDescription": "No AI reply is sent until a human resumes the conversation."
+          "pausedDescription": "No AI reply is sent until a human resumes the conversation.",
+          "description": "Gælder samtaler, som ingen har sat på pause eller genoptaget endnu."
         },
         "staffReplyEnabled": {
           "label": "Pause after a staff reply",
@@ -12428,7 +12431,9 @@
           "searchPlaceholder": "Search schedules",
           "clearLabel": "Remove the schedule",
           "emptyText": "No schedule found",
-          "description": "Open hours can pause the AI, or keep it replying only inside them."
+          "description": "Open hours can pause the AI, or keep it replying only inside them.",
+          "pickerLabel": "Skema",
+          "manage": "Administrer arbejdstider"
         },
         "direction": {
           "label": "Direction",
@@ -12471,7 +12476,16 @@
         "resetAllDone": "The channel follows the workspace settings again",
         "save": "Save channel settings",
         "noChanges": "Nothing to save yet",
-        "loading": "Loading channel settings…"
+        "loading": "Loading channel settings…",
+        "table": {
+          "channel": "Kanal",
+          "rules": "Regler",
+          "actions": "Handlinger"
+        },
+        "followsWorkspace": "Følger arbejdsområdets regler",
+        "overrideCount": "{count, plural, one {# egen værdi} other {# egne værdier}}",
+        "customize": "Tilpas",
+        "dialogTitle": "AI-pause for {name}"
       },
       "errors": {
         "saveFailed": "Could not save the AI pause settings. Please try again.",
