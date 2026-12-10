@@ -54,6 +54,19 @@ const resolveSupportEmail = (): string | null => {
   return env.PLATFORM_SUPPORT_EMAIL ?? env.PLATFORM_ADMIN_EMAIL ?? null
 }
 
+/**
+ * The branding form uses an empty string for "not set". Treat both that and
+ * surrounding padding as absent so saving an unrelated branding field never
+ * hides the legal links that the built-in pages now provide.
+ */
+const legalUrlOrDefault = (
+  value: string | null | undefined,
+  fallback: string | null,
+): string | null => {
+  const trimmed = value?.trim()
+  return trimmed || fallback
+}
+
 const buildDefaults = (helpItems: TenantHelpItemModel[]): TenantSettings => {
   const env = integrationContextEnv()
   const derived = deriveUrls(
@@ -78,9 +91,14 @@ const buildDefaults = (helpItems: TenantHelpItemModel[]): TenantSettings => {
     // The builder serves both legal pages itself, so an unconfigured
     // deployment still has a privacy policy and terms to link to instead of
     // hiding the notice on the sign-in screen.
-    policyUrl: env.PLATFORM_PRIVACY_POLICY_URL ?? `${derived.appUrl}/privacy`,
-    termsOfServiceUrl:
-      env.PLATFORM_TERMS_OF_SERVICE_URL ?? `${derived.appUrl}/terms`,
+    policyUrl: legalUrlOrDefault(
+      env.PLATFORM_PRIVACY_POLICY_URL,
+      `${derived.appUrl}/privacy`,
+    ),
+    termsOfServiceUrl: legalUrlOrDefault(
+      env.PLATFORM_TERMS_OF_SERVICE_URL,
+      `${derived.appUrl}/terms`,
+    ),
     signupEmailTemplate: null,
     forgotPasswordEmailTemplate: null,
     magicLinkEmailTemplate: null,
@@ -134,9 +152,14 @@ const applyCustomDomain = (
     // so a branded domain must point at its own copies rather than the
     // platform origin. An explicit env override, or the tenant's own URL
     // applied afterwards, still wins.
-    policyUrl: env.PLATFORM_PRIVACY_POLICY_URL ?? `${derived.appUrl}/privacy`,
-    termsOfServiceUrl:
-      env.PLATFORM_TERMS_OF_SERVICE_URL ?? `${derived.appUrl}/terms`,
+    policyUrl: legalUrlOrDefault(
+      env.PLATFORM_PRIVACY_POLICY_URL,
+      `${derived.appUrl}/privacy`,
+    ),
+    termsOfServiceUrl: legalUrlOrDefault(
+      env.PLATFORM_TERMS_OF_SERVICE_URL,
+      `${derived.appUrl}/terms`,
+    ),
   }
 }
 
@@ -177,8 +200,11 @@ const applyTenantSetting = (
     theme: enterpriseFeaturesEnabled ? (setting.theme ?? null) : null,
     customJS: enterpriseFeaturesEnabled ? (setting.customJs ?? null) : null,
     customCSS: enterpriseFeaturesEnabled ? (setting.customCss ?? null) : null,
-    policyUrl: setting.policyUrl ?? defaults.policyUrl,
-    termsOfServiceUrl: setting.termsOfServiceUrl ?? defaults.termsOfServiceUrl,
+    policyUrl: legalUrlOrDefault(setting.policyUrl, defaults.policyUrl),
+    termsOfServiceUrl: legalUrlOrDefault(
+      setting.termsOfServiceUrl,
+      defaults.termsOfServiceUrl,
+    ),
     signupEmailTemplate: enterpriseFeaturesEnabled
       ? setting.signupEmailTemplate
       : null,

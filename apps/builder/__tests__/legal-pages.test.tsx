@@ -60,12 +60,18 @@ const settings = {
   appUrl: "https://chat.example.com",
   name: "Acme Chat",
   operatorName: "Acme Ltd",
+  policyUrl: "https://chat.example.com/privacy" as string | null,
+  termsOfServiceUrl: "https://chat.example.com/terms" as string | null,
   supportEmail: "privacy@acme.test" as string | null,
 }
 
 type Page = (props: {
   searchParams: Promise<{ lang?: string }>
 }) => Promise<ReactElement | null>
+
+const MAIN_LTR_RE = /<main[^>]*dir="ltr"/
+const MAIN_EN_RE = /<main[^>]*lang="en"/
+const MAIN_VI_RE = /<main[^>]*lang="vi"/
 
 const render = async (page: unknown, lang?: string) => {
   const element = await (page as Page)({
@@ -109,6 +115,31 @@ describe("/privacy", () => {
     const html = await render(PrivacyPolicyPage, "en")
 
     expect(html).toContain("privacy@acme.test")
+  })
+
+  test("uses external legal overrides in the footer without adding the language switch", async () => {
+    mocks.getTenantSettings.mockResolvedValue({
+      ...settings,
+      termsOfServiceUrl: "https://legal.example.com/terms",
+    })
+
+    const html = await render(PrivacyPolicyPage, "en")
+
+    expect(html).toContain('href="https://legal.example.com/terms"')
+    expect(html).not.toContain('href="/terms?lang=en"')
+    expect(html).toContain('href="/privacy?lang=en"')
+  })
+
+  test("declares English as the copy language for a fallback catalog", async () => {
+    mocks.getUserLocale.mockResolvedValue("ar")
+
+    const html = await render(PrivacyPolicyPage)
+
+    expect(html).toMatch(MAIN_LTR_RE)
+    expect(html).toMatch(MAIN_EN_RE)
+    expect(html).toContain('href="/privacy?lang=en"')
+    expect(html).toContain('lang="vi"')
+    expect(html).toContain('lang="en"')
   })
 
   test("drops the email channel cleanly when no support email is configured", async () => {
@@ -169,6 +200,25 @@ describe("/terms", () => {
 
     expect(html).toContain("Điều khoản dịch vụ")
     expect(html).toContain('href="/privacy?lang=vi"')
+  })
+
+  test("uses an external privacy override while keeping the built-in terms localized", async () => {
+    mocks.getTenantSettings.mockResolvedValue({
+      ...settings,
+      policyUrl: "https://legal.example.com/privacy",
+    })
+
+    const html = await render(TermsOfServicePage, "en")
+
+    expect(html).toContain('href="https://legal.example.com/privacy"')
+    expect(html).toContain('href="/terms?lang=en"')
+    expect(html).not.toContain('href="/privacy?lang=en"')
+  })
+
+  test("declares Vietnamese as the copy language on the Vietnamese page", async () => {
+    const html = await render(TermsOfServicePage, "vi")
+
+    expect(html).toMatch(MAIN_VI_RE)
   })
 
   test("links the deletion pages from the termination section", async () => {

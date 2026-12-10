@@ -50,10 +50,18 @@ export default async function TermsOfServicePage({
     getTranslations({ locale, namespace: "legalPages" }),
     getTenantSettings(),
   ])
-  const { name: brand, operatorName, supportEmail } = settings
+  const {
+    appUrl,
+    name: brand,
+    operatorName,
+    policyUrl,
+    supportEmail,
+    termsOfServiceUrl,
+  } = settings
 
   return (
     <LegalPageShell
+      appUrl={appUrl}
       brand={brand}
       currentPath="/terms"
       intro={t("intro", { brand, operator: operatorName })}
@@ -67,6 +75,8 @@ export default async function TermsOfServicePage({
       }}
       lastUpdated={t("lastUpdated")}
       locale={locale}
+      policyUrl={policyUrl}
+      termsOfServiceUrl={termsOfServiceUrl}
       title={t("title")}
     >
       <LegalSection title={t("sections.acceptance.title")}>

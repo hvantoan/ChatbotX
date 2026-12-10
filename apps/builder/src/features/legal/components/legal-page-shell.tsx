@@ -8,6 +8,7 @@ export const LEGAL_LINK_CLASS =
 
 /** The two languages the public legal pages ship their own copy for. */
 const LANGUAGE_LINKS = ["vi", "en"] as const
+const TRAILING_SLASH_RE = /\/$/
 
 /** Labels resolved by the page, so the frame itself stays a plain component. */
 export type LegalPageLabels = {
@@ -24,11 +25,25 @@ type LegalPageShellProps = {
   locale: Locale
   currentPath: "/terms" | "/privacy"
   brand: string
+  appUrl: string
+  policyUrl: string | null
+  termsOfServiceUrl: string | null
   title: string
   intro: string
   lastUpdated: string
   labels: LegalPageLabels
   children: ReactNode
+}
+
+/** Keep the language switch on the built-in copy, but never rewrite an external override. */
+const legalDocumentHref = (
+  url: string | null,
+  appUrl: string,
+  path: "/terms" | "/privacy",
+  languageQuery: string,
+): string => {
+  const builtInUrl = `${appUrl.replace(TRAILING_SLASH_RE, "")}${path}`
+  return !url || url === builtInUrl ? `${path}?${languageQuery}` : url
 }
 
 /**
@@ -40,6 +55,9 @@ export function LegalPageShell({
   locale,
   currentPath,
   brand,
+  appUrl,
+  policyUrl,
+  termsOfServiceUrl,
   title,
   intro,
   lastUpdated,
@@ -47,9 +65,28 @@ export function LegalPageShell({
   children,
 }: LegalPageShellProps) {
   const languageQuery = `lang=${locale}`
+  // Only Vietnamese ships Vietnamese legal copy; every other catalog carries
+  // English, so declare the language of the copy rather than the app locale.
+  const copyLanguage = locale === "vi" ? "vi" : "en"
+  const termsHref = legalDocumentHref(
+    termsOfServiceUrl,
+    appUrl,
+    "/terms",
+    languageQuery,
+  )
+  const privacyHref = legalDocumentHref(
+    policyUrl,
+    appUrl,
+    "/privacy",
+    languageQuery,
+  )
 
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-8 px-6 py-12">
+    <main
+      className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-8 px-6 py-12"
+      dir="ltr"
+      lang={copyLanguage}
+    >
       <header className="space-y-3 border-b pb-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link className="font-semibold text-sm tracking-tight" href="/">
@@ -72,6 +109,7 @@ export function LegalPageShell({
                   href={`${currentPath}?lang=${link}`}
                   hrefLang={link}
                   key={link}
+                  lang={link}
                 >
                   {localeMeta[link].nativeLabel}
                 </Link>
@@ -94,16 +132,10 @@ export function LegalPageShell({
           aria-label={labels.footerNavLabel}
           className="flex flex-wrap gap-x-4 gap-y-2 text-muted-foreground text-sm"
         >
-          <Link
-            className="hover:text-foreground"
-            href={`/terms?${languageQuery}`}
-          >
+          <Link className="hover:text-foreground" href={termsHref}>
             {labels.footerTerms}
           </Link>
-          <Link
-            className="hover:text-foreground"
-            href={`/privacy?${languageQuery}`}
-          >
+          <Link className="hover:text-foreground" href={privacyHref}>
             {labels.footerPrivacy}
           </Link>
           <Link className="hover:text-foreground" href="/delete-account">

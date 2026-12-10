@@ -51,10 +51,18 @@ export default async function PrivacyPolicyPage({
     getTranslations({ locale, namespace: "legalPages" }),
     getTenantSettings(),
   ])
-  const { name: brand, operatorName, supportEmail, appUrl } = settings
+  const {
+    appUrl,
+    name: brand,
+    operatorName,
+    policyUrl,
+    supportEmail,
+    termsOfServiceUrl,
+  } = settings
 
   return (
     <LegalPageShell
+      appUrl={appUrl}
       brand={brand}
       currentPath="/privacy"
       intro={t("intro", { brand })}
@@ -68,6 +76,8 @@ export default async function PrivacyPolicyPage({
       }}
       lastUpdated={t("lastUpdated")}
       locale={locale}
+      policyUrl={policyUrl}
+      termsOfServiceUrl={termsOfServiceUrl}
       title={t("title")}
     >
       <LegalSection title={t("sections.overview.title")}>

@@ -1,4 +1,4 @@
-import { type Locale, resolveLocale } from "@/i18n/config"
+import { resolveLocale } from "@/i18n/config"
 import { getUserLocale } from "@/lib/locale"
 
 /**
@@ -26,12 +26,15 @@ const isLegalPageLocale = (value: string): value is LegalPageLocale =>
 /**
  * Resolve the language a public legal page speaks. An explicit `?lang=en|vi`
  * wins over the visitor's cookie so a crawler with no cookie can pick the
- * language; every other request follows the app locale.
+ * language. Every other locale falls back to English because the non-Vietnamese
+ * catalogs carry English legal copy.
  */
-export async function resolveLegalPageLocale(lang?: string): Promise<Locale> {
+export async function resolveLegalPageLocale(
+  lang?: string,
+): Promise<LegalPageLocale> {
   const requested = lang?.trim().toLowerCase()
   if (requested && isLegalPageLocale(requested)) {
     return requested
   }
-  return resolveLocale(await getUserLocale())
+  return resolveLocale(await getUserLocale()) === "vi" ? "vi" : "en"
 }

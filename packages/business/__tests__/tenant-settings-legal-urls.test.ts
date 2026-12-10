@@ -86,6 +86,14 @@ describe("built-in legal pages", () => {
     expect(settings.termsOfServiceUrl).toBe(`${BUILDER_URL}/terms`)
   })
 
+  test("a blank env override falls back to the built-in page", async () => {
+    mocks.env.PLATFORM_PRIVACY_POLICY_URL = "   "
+
+    const settings = await resolveTenantSettingsByDomain(null)
+
+    expect(settings.policyUrl).toBe(`${BUILDER_URL}/privacy`)
+  })
+
   test("the operator name defaults to the brand", async () => {
     const settings = await resolveTenantSettingsByDomain(null)
 
@@ -164,6 +172,21 @@ describe("legal pages on a white-label domain", () => {
     expect(settings.termsOfServiceUrl).toBe(
       "https://reseller.example.com/terms",
     )
+  })
+
+  test("blank tenant legal URLs fall back instead of hiding the links", async () => {
+    mocks.findTenantById.mockResolvedValue({
+      id: "tenant-1",
+      status: "active",
+      brandName: "Reseller Inc",
+      policyUrl: "",
+      termsOfServiceUrl: "   ",
+    })
+
+    const settings = await resolveTenantSettingsByDomain(CUSTOM_DOMAIN)
+
+    expect(settings.policyUrl).toBe(`https://${CUSTOM_DOMAIN}/privacy`)
+    expect(settings.termsOfServiceUrl).toBe(`https://${CUSTOM_DOMAIN}/terms`)
   })
 
   test("the operator name follows the tenant brand", async () => {

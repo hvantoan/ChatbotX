@@ -13,12 +13,21 @@ import {
 } from "./schema"
 
 const toTenantBrandingData = (input: UpdatePlatformBrandingSchema) => {
-  const { logoLight, logoDark, favicon, ...rest } = input
+  const {
+    logoLight,
+    logoDark,
+    favicon,
+    policyUrl,
+    termsOfServiceUrl,
+    ...rest
+  } = input
   return {
     ...rest,
     logoLightPath: logoLight.url || null,
     logoDarkPath: logoDark.url || null,
     faviconPath: favicon.url || null,
+    policyUrl: policyUrl || null,
+    termsOfServiceUrl: termsOfServiceUrl || null,
   }
 }
 
