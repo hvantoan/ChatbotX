@@ -230,6 +230,7 @@ See **`.agents/rules/git.md`** for the full canonical rules (commit format, bran
 - Master Agent (workspace operator assistant: `MasterAgentConfig` per workspace, public API catalog as tools via `search_tools`/`call_tool`/`get_guide`, 5-minute internal credential, server-side `hitlPolicy` approvals with `MasterAgentPendingAction`, lazy action expiry, public API/CLI/MCP): `docs/master-agent.md`
 - AI Providers & workspace model defaults (Settings → AI Providers tab, `WorkspaceAiDefaults` Classify/LLM fallback lists, `resolveModelList` precedence, live `/models` listing with SSRF guard at fetch time, which consumers inherit): `docs/ai-providers.md`
 - AI pause (whether the AI may reply — resolver priority kill switch > schedule > conversation > channel default > workspace default, `AIPauseSettings` inheritance, conversation states, schedule direction and the overnight limitation, kill switch, `AIDraft` lifecycle, public API/CLI/MCP): `docs/ai-pause.md`
+- Auto-reply to unanswered messages (workspace switch + lookback window, the 5-minute `sweepAutoReplyUnreplied` sweep, selection query, bot/pause/content gating, Redis marker, reusing the live automated-response job, public API/CLI): `docs/auto-reply-unreplied.md`
 
 When unsure, search the codebase for an existing feature that resembles the request and mirror its structure, imports, and error-handling style.
 
