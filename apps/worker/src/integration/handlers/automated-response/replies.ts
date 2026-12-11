@@ -487,6 +487,9 @@ function createReplyToolset(options: {
       workspaceId: conversation.workspaceId,
       conversationId: conversation.id,
       contactId: conversation.contactId,
+      discardDataWrite: () => {
+        options.chain.dataWrites = Math.max(0, options.chain.dataWrites - 1)
+      },
       recordDataWrite: () => {
         options.chain.dataWrites += 1
       },
@@ -525,6 +528,9 @@ function createReplyToolset(options: {
         })
       },
     }),
+    onMcpToolCall: () => {
+      options.chain.mcpToolCalls += 1
+    },
     systemToolExecutors: {
       [systemFunctionNames.connectUserToHuman]: async (args, context) => {
         if (!context) {
@@ -1308,10 +1314,12 @@ async function runAIReply(
       }
     }
 
-    // Last-resort fallback: loop finished but no assistant text was produced.
+    // Last-resort fallback for an attempt whose irreversible tool effects
+    // already rule out another provider. Read-only lookups do not commit the
+    // chain: an empty or timed-out answer after one may still fail over.
     // Do NOT leak raw tool outputs; prefer the workspace's configured default
     // reply flow, and only fall back to a clarifying question if none is set.
-    if (toolStatsCollector.hasToolActivity()) {
+    if (hasCommittedReplySideEffects(chain)) {
       const defaultReplyResult = await triggerDefaultReplyFlow({
         workspaceId: conversation.workspaceId,
         defaultReplyFlowId: props.defaultReplyFlowId,

@@ -64,6 +64,7 @@ export async function getMCPServerTools(
   options: {
     McpClient: McpClientConstructor
     normalizeMcpContent: (content: JsonValue) => JsonValue
+    onToolCall?: (toolName: string) => void
     resolveToken?: (token: string) => Promise<McpTokenResolution>
   },
 ): Promise<{ tools: ToolSet; clients: McpClientLike[] }> {
@@ -127,6 +128,9 @@ export async function getMCPServerTools(
               ? jsonSchema(resolvedSchema)
               : z.looseObject({}),
             execute: async (args) => {
+              // Marked before the outbound call: a timeout mid-call leaves an
+              // ambiguous side effect, so a fallback provider must not repeat it.
+              options.onToolCall?.(uniqueToolName)
               const result = await client.callTool(toolName, args as JsonObject)
               if (result.isError) {
                 const errorContent = result.content

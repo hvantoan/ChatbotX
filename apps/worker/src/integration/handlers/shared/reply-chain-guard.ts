@@ -29,6 +29,8 @@ export type ReplyChainSideEffects = {
   richActionsExecuted: number
   /** Custom AI functions already wrote contact data. */
   dataWrites: number
+  /** MCP tools already ran; they may have caused arbitrary external writes. */
+  mcpToolCalls: number
 }
 
 export const createReplyChainSideEffects = (): ReplyChainSideEffects => ({
@@ -40,6 +42,7 @@ export const createReplyChainSideEffects = (): ReplyChainSideEffects => ({
   richMessagesSent: 0,
   richActionsExecuted: 0,
   dataWrites: 0,
+  mcpToolCalls: 0,
 })
 
 /**
@@ -57,7 +60,8 @@ export function hasCommittedReplySideEffects(
     chain.executedRuleIds.size > 0 ||
     chain.richMessagesSent > 0 ||
     chain.richActionsExecuted > 0 ||
-    chain.dataWrites > 0
+    chain.dataWrites > 0 ||
+    chain.mcpToolCalls > 0
   )
 }
 

@@ -447,6 +447,81 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     expect(result?.modelId).toBe("gpt-5.4")
   })
 
+  test("fails over after a read-only knowledge lookup times out", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({ fullText: "truncated" } as never)
+      .mockResolvedValueOnce({ fullText: "complete answer" } as never)
+    vi.mocked(streamText)
+      .mockImplementationOnce((options) => {
+        options.onStepEnd?.({
+          content: [{ type: "tool-call" }],
+          finishReason: "tool-calls",
+          stepNumber: 0,
+          toolCalls: [
+            { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+          ],
+          toolResults: [],
+        } as never)
+        return {
+          textStream: [],
+          finishReason: Promise.reject(new Error("total timeout")),
+        } as never
+      })
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("complete answer")
+    expect(result?.usedFallbackText).toBe(false)
+  })
+
+  test("does not fail over after an MCP tool starts", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const { getAIToolset } = await import("@inboxos.io/ai/server")
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "truncated",
+    } as never)
+    vi.mocked(streamText).mockImplementationOnce(() => {
+      const toolsetOptions = vi.mocked(getAIToolset).mock.calls[0]?.[0]
+      toolsetOptions?.onMcpToolCall?.("crm_update_contact")
+      return {
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never
+    })
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result?.usedFallbackText).toBe(true)
+    expect(result?.fullText).toBe(
+      "I found something, but cannot summarize it yet.",
+    )
+  })
+
   test("does not let disabled integrations crowd out an eligible backup", async () => {
     findOpenaiCompatibleMock.mockImplementation(
       async ({ id }: { id: string }) =>

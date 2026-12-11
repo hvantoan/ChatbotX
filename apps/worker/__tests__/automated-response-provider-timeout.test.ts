@@ -44,7 +44,9 @@ const findOpenaiCompatibleMock = vi.hoisted(() => vi.fn())
 // tests can invoke the system tools the AI SDK would call.
 const capturedToolset = vi.hoisted(() => ({
   current: null as null | {
+    onMcpToolCall?: (toolName: string) => void
     systemFunctionContextGetter?: () => Promise<{
+      discardDataWrite?: () => void
       recordDataWrite?: () => void
       sendMessage: (text: string) => Promise<void>
       triggerFlow: (flowId: string) => Promise<void>
@@ -426,6 +428,90 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
 
     expect(handoffExecuteMock).toHaveBeenCalledOnce()
     expect(streamTextCalls()).toHaveLength(1)
+    expect(result?.responded).toBe(true)
+  })
+
+  test("fails over after a read-only knowledge lookup times out", async () => {
+    vi.mocked(streamText)
+      .mockImplementationOnce((options) => {
+        options.onStepEnd?.({
+          content: [{ type: "tool-call" }],
+          finishReason: "tool-calls",
+          stepNumber: 0,
+          toolCalls: [
+            { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+          ],
+          toolResults: [],
+        } as never)
+        return {
+          textStream: emptyAsyncIterable(),
+          finishReason: Promise.reject(new Error("total timeout")),
+        } as never
+      })
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.resolve("stop"),
+      } as never)
+    processStreamingTextMock
+      .mockResolvedValueOnce({ messageCount: 1, fullText: "truncated" })
+      .mockResolvedValueOnce({ messageCount: 1, fullText: "complete answer" })
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamTextCalls()).toHaveLength(2)
+    expect(result?.responded).toBe(true)
+  })
+
+  test("does not fail over after an MCP tool starts", async () => {
+    processStreamingTextMock.mockImplementationOnce(() => {
+      capturedToolset.current?.onMcpToolCall?.("crm_update_contact")
+      return Promise.reject(new Error("stream broke"))
+    })
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamTextCalls()).toHaveLength(1)
+    expect(result?.responded).toBe(true)
+  })
+
+  test("fails over when a custom function write is confirmed unchanged", async () => {
+    processStreamingTextMock
+      .mockImplementationOnce(async () => {
+        const context =
+          await capturedToolset.current?.systemFunctionContextGetter?.()
+        context?.recordDataWrite?.()
+        context?.discardDataWrite?.()
+        throw new Error("stream broke")
+      })
+      .mockResolvedValueOnce({ messageCount: 1, fullText: "complete answer" })
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamTextCalls()).toHaveLength(2)
     expect(result?.responded).toBe(true)
   })
 

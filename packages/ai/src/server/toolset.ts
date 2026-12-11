@@ -28,6 +28,7 @@ export interface ToolsetOptions {
     normalizeMcpContent: (content: JsonValue) => JsonValue
     resolveToken?: (token: string) => Promise<McpTokenResolution>
   }
+  onMcpToolCall?: (toolName: string) => void
   systemFunctionContextGetter?: () => Promise<SystemFunctionContext | null>
   systemToolExecutors?: SystemToolExecutors
   toolPrefixes: {
@@ -75,7 +76,10 @@ export async function getAIToolset(
           }),
         ),
         mcp && mcpIds.length > 0
-          ? getMCPServerTools(workspaceId, mcpIds, mcp)
+          ? getMCPServerTools(workspaceId, mcpIds, {
+              ...mcp,
+              onToolCall: options.onMcpToolCall,
+            })
           : Promise.resolve({ tools: {}, clients: [] }),
       ])
 

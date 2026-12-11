@@ -94,11 +94,16 @@ export async function getAIFunctionTools(
                   // ambiguous save, so a fallback provider must not overwrite
                   // these fields either.
                   context.recordDataWrite?.()
-                  await contactCustomFieldService.setValues({
+                  const changes = await contactCustomFieldService.setValues({
                     workspaceId,
                     contactId: context.contactId,
                     fields: fieldsToSave,
                   })
+                  if (changes.length === 0) {
+                    // The transaction completed without changing a value, so
+                    // the conservative pre-write marker is no longer needed.
+                    context.discardDataWrite?.()
+                  }
                 }
 
                 if (triggerFlowId && context.triggerFlow) {

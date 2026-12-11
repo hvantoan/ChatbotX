@@ -103,6 +103,7 @@ export async function runAIAgentRunner(
       }),
   )
 
+  let mcpToolCallCount = 0
   const { tools, cleanup } = await getAIToolset({
     workspaceId: aiAgent.workspaceId,
     tools: aiAgent.tools,
@@ -123,13 +124,22 @@ export async function runAIAgentRunner(
       normalizeMcpContent,
       resolveToken: createMcpTokenResolver(props.conversation.workspaceId),
     },
+    onMcpToolCall: () => {
+      mcpToolCallCount += 1
+    },
   })
 
   try {
     for await (const attempt of attempts) {
       const { index, provider: providerInfo, resolution: model } = attempt
       const attemptStartedAt = Date.now()
-      const result = await runAIReplyInternal(props, providerInfo, tools, model)
+      const result = await runAIReplyInternal(
+        props,
+        providerInfo,
+        tools,
+        model,
+        () => mcpToolCallCount > 0,
+      )
       const durationMs = Date.now() - attemptStartedAt
       logProviderAttempt(
         logger,
@@ -162,6 +172,7 @@ async function runAIReplyInternal(
   providerInfo: AIAgentModelConfig,
   tools: ToolSet,
   model: NonNullable<Awaited<ReturnType<typeof createAgentModel>>>,
+  hasCommittedExternalToolEffect: () => boolean,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
@@ -210,8 +221,9 @@ async function runAIReplyInternal(
       provider,
       workspaceId: conversation.workspaceId,
     })
-    // Assigned outside the happy path so the failure branch can still tell
-    // whether this attempt already ran a tool (a handoff, an MCP write, …).
+    // Assigned outside the happy path so the failure branch can still report
+    // tool activity for diagnostics. Only MCP execution commits the chain here:
+    // built-in runner tools execute without send/write/handoff executors.
     hasToolActivity = () => toolStats.hasToolActivity()
     collectToolStats = () => toolStats.toToolStats()
 
@@ -296,7 +308,7 @@ async function runAIReplyInternal(
       }
     }
 
-    if (toolStats.hasToolActivity()) {
+    if (hasCommittedExternalToolEffect()) {
       return {
         responded: true,
         provider,
@@ -320,9 +332,9 @@ async function runAIReplyInternal(
       },
       "[ai-agent-runner] runAIReplyInternal failed",
     )
-    // A tool that already ran (handoff, MCP write, …) must not be repeated by
-    // the next provider, so report the turn as handled.
-    if (hasToolActivity()) {
+    // An MCP tool that already started may have caused an arbitrary external
+    // write and must not be repeated by the next provider.
+    if (hasCommittedExternalToolEffect()) {
       return {
         responded: true,
         provider,

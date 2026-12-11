@@ -8,6 +8,7 @@ export interface SystemFunctionContext {
   channel?: string
   contactId: string
   conversationId: string
+  discardDataWrite?: () => void
   recordDataWrite?: () => void
   sendMessage?: (text: string) => Promise<void>
   triggerFlow?: (flowId: string) => Promise<void>

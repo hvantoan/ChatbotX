@@ -129,4 +129,37 @@ describe("getMCPServerTools token templates", () => {
     expect(result.clients).toEqual([])
     expect(result.tools).toEqual({})
   })
+
+  test("marks an MCP call before the outbound tool executes", async () => {
+    const events: string[] = []
+    class TrackingMcpClient extends TestMcpClient {
+      callTool() {
+        events.push("call")
+        return Promise.resolve({ content: "ok", isError: false })
+      }
+    }
+    mocks.mockFindMany.mockResolvedValue([
+      {
+        auth: { type: "none" },
+        availableTools: { updateContact: { description: "Update" } },
+        id: "mcp-1",
+        name: "CRM",
+        selectedTools: ["updateContact"],
+        url: "https://mcp.example.test",
+      },
+    ])
+
+    const result = await getMCPServerTools("workspace-1", ["mcp-1"], {
+      McpClient: TrackingMcpClient,
+      normalizeMcpContent: (content) => content,
+      onToolCall: () => events.push("mark"),
+    })
+    await (
+      result.tools.CRM_updateContact as unknown as {
+        execute: (args: Record<string, unknown>) => Promise<unknown>
+      }
+    ).execute({})
+
+    expect(events).toEqual(["mark", "call"])
+  })
 })

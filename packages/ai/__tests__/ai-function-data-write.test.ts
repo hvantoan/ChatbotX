@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const findManyMock = vi.hoisted(() => vi.fn())
-const setValuesMock = vi.hoisted(() => vi.fn(async () => undefined))
+const setValuesMock = vi.hoisted(() =>
+  vi.fn(async () => [
+    {
+      customFieldId: "field-email",
+      customFieldName: "Email",
+      oldValue: null,
+      newValue: "customer@example.com",
+    },
+  ]),
+)
 
 vi.mock("@inboxos.io/database/client", () => ({
   db: {
@@ -63,5 +72,27 @@ describe("getAIFunctionTools data writes", () => {
     expect(recordDataWrite.mock.invocationCallOrder[0]).toBeLessThan(
       setValuesMock.mock.invocationCallOrder[0] ?? 0,
     )
+  })
+
+  test("discards the ambiguous marker when the write is confirmed unchanged", async () => {
+    setValuesMock.mockResolvedValueOnce([])
+    const discardDataWrite = vi.fn()
+    const recordDataWrite = vi.fn()
+    const tools = await getAIFunctionTools("ws-1", ["fn-1"], async () => ({
+      workspaceId: "ws-1",
+      conversationId: "conv-1",
+      contactId: "contact-1",
+      discardDataWrite,
+      recordDataWrite,
+    }))
+
+    await (
+      tools.collect_email as unknown as {
+        execute: (args: Record<string, string>) => Promise<string>
+      }
+    ).execute({ email: "customer@example.com" })
+
+    expect(recordDataWrite).toHaveBeenCalledOnce()
+    expect(discardDataWrite).toHaveBeenCalledOnce()
   })
 })

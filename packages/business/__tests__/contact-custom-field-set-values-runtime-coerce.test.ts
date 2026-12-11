@@ -125,7 +125,9 @@ describe("setValues — boolean/number runtime coercion end to end", () => {
         contactId: "contact-1",
         fields: [{ customFieldId: "cf-bool", value: "12313" }],
       }),
-    ).resolves.toBeUndefined()
+    ).resolves.toEqual([
+      expect.objectContaining({ customFieldId: "cf-bool", newValue: "true" }),
+    ])
 
     expect(mocks.insertValues).toHaveBeenCalledWith(
       expect.objectContaining({ customFieldId: "cf-bool", value: "true" }),
