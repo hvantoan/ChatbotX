@@ -110,9 +110,9 @@ describe("attempt budget behaviour", () => {
       },
     })
 
-    // Without the total budget this read would never settle. The cut keeps the
-    // text that already arrived, which is exactly what the reply chain treats as
-    // a delivered answer (no failover after partial delivery).
+    // Without the total budget this read would never settle. The SDK keeps the
+    // text that already arrived at stream level; buffered reply callers must
+    // still inspect the finish result before treating that prefix as complete.
     const text = await readText(result.textStream).catch(() => "")
     expect(text).toBe("Hello")
     expect(Date.now() - startedAt).toBeLessThan(2000)

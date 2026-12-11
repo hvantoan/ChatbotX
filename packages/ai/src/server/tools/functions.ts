@@ -90,6 +90,10 @@ export async function getAIFunctionTools(
                   return [{ customFieldId: entry.to, value: String(rawValue) }]
                 })
                 if (fieldsToSave.length > 0) {
+                  // Marked before the write: a timeout mid-write leaves an
+                  // ambiguous save, so a fallback provider must not overwrite
+                  // these fields either.
+                  context.recordDataWrite?.()
                   await contactCustomFieldService.setValues({
                     workspaceId,
                     contactId: context.contactId,

@@ -14,9 +14,10 @@ import { sendMessageAndWait } from "../../utils/message"
 import { parseRichResponse } from "../rich-response"
 import { executeRichActions } from "../rich-response/action-executor"
 import { sendRichMessages } from "../rich-response/message-sender"
-import type {
-  DirectSendTracker,
-  ReplyChainSideEffects,
+import {
+  type DirectSendTracker,
+  didStreamFinish,
+  type ReplyChainSideEffects,
 } from "../shared/reply-chain-guard"
 import type {
   ReplyAIProvider,
@@ -47,6 +48,7 @@ type HandleRichAIReplyOptions = {
   provider: ReplyAIProvider
   startTime: number
   textStream: AsyncIterable<string>
+  finishReason: PromiseLike<unknown>
   salesGuardContext?: RichReplySalesGuardContext
 }
 
@@ -58,6 +60,7 @@ export async function handleRichAIReply({
   provider,
   startTime,
   textStream,
+  finishReason,
   salesGuardContext,
 }: HandleRichAIReplyOptions): Promise<null | ReplyByAIExecutionResult> {
   const { conversation } = props
@@ -99,6 +102,19 @@ export async function handleRichAIReply({
     return buildSuccessResult({ buildToolStats, modelId, provider })
   }
 
+  const streamFinished = await didStreamFinish(finishReason)
+  const completedFullText = streamFinished ? fullText : ""
+  if (!streamFinished && fullText) {
+    logger.warn(
+      {
+        provider,
+        modelId,
+        conversationId: conversation.id,
+      },
+      "[automated-response] timed-out rich provider stream discarded before failover",
+    )
+  }
+
   const executionId = props.triggerMessageId as string
   const trackingContext = buildTrackingContext({
     conversationId: conversation.id,
@@ -110,7 +126,7 @@ export async function handleRichAIReply({
     workspaceId: conversation.workspaceId,
   })
 
-  const parseResult = parseRichResponse(fullText)
+  const parseResult = parseRichResponse(completedFullText)
 
   // The `connectUserToHuman` tool already handed off but the model left no
   // text the guard could check: send the waiting message here, otherwise the
@@ -298,7 +314,7 @@ export async function handleRichAIReply({
     })
   }
 
-  await appendAssistantHistory(conversation.id, fullText)
+  await appendAssistantHistory(conversation.id, completedFullText)
 
   return buildSuccessResult({ buildToolStats, modelId, provider })
 }

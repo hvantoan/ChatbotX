@@ -38,12 +38,14 @@ const getAIIntegrationInDBMock = vi.hoisted(() =>
 )
 const handoffExecuteMock = vi.hoisted(() => vi.fn(async () => undefined))
 const processStreamingTextMock = vi.hoisted(() => vi.fn())
+const findOpenaiCompatibleMock = vi.hoisted(() => vi.fn())
 
 // Captures the toolset options `createReplyToolset` hands to `getAIToolset` so
 // tests can invoke the system tools the AI SDK would call.
 const capturedToolset = vi.hoisted(() => ({
   current: null as null | {
     systemFunctionContextGetter?: () => Promise<{
+      recordDataWrite?: () => void
       sendMessage: (text: string) => Promise<void>
       triggerFlow: (flowId: string) => Promise<void>
     }>
@@ -124,7 +126,7 @@ vi.mock("@inboxos.io/business", () => ({
     ),
   },
   integrationOpenaiCompatibleService: {
-    findByWorkspaceIdAndId: vi.fn(),
+    findByWorkspaceIdAndId: findOpenaiCompatibleMock,
   },
 }))
 
@@ -292,6 +294,39 @@ describe("replyByAI — per-attempt provider timeout", () => {
     expect(streamTextCalls()).toHaveLength(5)
   })
 
+  test("does not let disabled integrations crowd out an eligible backup", async () => {
+    findOpenaiCompatibleMock.mockImplementation(
+      async ({ id }: { id: string }) =>
+        id === "working"
+          ? { id, enabled: true, autoReply: true }
+          : { id, enabled: false, autoReply: false },
+    )
+    processStreamingTextMock.mockResolvedValueOnce({
+      messageCount: 1,
+      fullText: "working backup answer",
+    })
+
+    const models = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        kind: "openaiCompatible" as const,
+        integrationId: `disabled-${index}`,
+        model: `disabled-model-${index}`,
+      })),
+      {
+        kind: "openaiCompatible" as const,
+        integrationId: "working",
+        model: "working-model",
+      },
+    ]
+
+    await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({ models: models as AIAgentModel["models"] }),
+    })
+
+    expect(streamTextCalls()).toHaveLength(1)
+  })
+
   test("fails over when a provider's stream cannot even be created", async () => {
     vi.mocked(streamText).mockRejectedValueOnce(new Error("connection refused"))
     processStreamingTextMock.mockResolvedValueOnce({
@@ -393,6 +428,28 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     expect(streamTextCalls()).toHaveLength(1)
     expect(result?.responded).toBe(true)
   })
+
+  test("does not fail over after a custom function wrote contact data", async () => {
+    processStreamingTextMock.mockImplementationOnce(async () => {
+      const context =
+        await capturedToolset.current?.systemFunctionContextGetter?.()
+      context?.recordDataWrite?.()
+      throw new Error("stream broke")
+    })
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamTextCalls()).toHaveLength(1)
+    expect(result?.responded).toBe(true)
+  })
 })
 
 describe("generateAIReplyText — per-attempt provider timeout", () => {
@@ -429,5 +486,35 @@ describe("generateAIReplyText — per-attempt provider timeout", () => {
       provider: "openai",
       modelId: "gpt-4.1",
     })
+  })
+
+  test("discards a timed-out partial stream and tries the backup", async () => {
+    vi.mocked(streamText)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.resolve("stop"),
+      } as never)
+    processStreamingTextMock
+      .mockResolvedValueOnce({ messageCount: 1, fullText: "truncated" })
+      .mockResolvedValueOnce({ messageCount: 1, fullText: "complete answer" })
+
+    const result = await generateAIReplyText({
+      conversation: baseProps.conversation,
+      contactInbox: baseProps.contactInbox,
+      messages: [],
+      aiAgent: makeAIAgent(),
+      providers: [
+        { provider: "openai", model: "gpt-4o" },
+        { provider: "openai", model: "gpt-4.1" },
+      ] as never,
+    })
+
+    expect(streamTextCalls()).toHaveLength(2)
+    expect(result?.text).toBe("complete answer")
+    expect(result?.modelId).toBe("gpt-4.1")
   })
 })

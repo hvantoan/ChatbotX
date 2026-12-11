@@ -415,4 +415,67 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     expect(signals[0]).toBeDefined()
     expect(signals[0]).not.toBe(signals[1])
   })
+
+  test("discards a timed-out partial stream and tries the backup", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({ fullText: "truncated" } as never)
+      .mockResolvedValueOnce({ fullText: "complete answer" } as never)
+    vi.mocked(streamText)
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never)
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("complete answer")
+    expect(result?.modelId).toBe("gpt-5.4")
+  })
+
+  test("does not let disabled integrations crowd out an eligible backup", async () => {
+    findOpenaiCompatibleMock.mockImplementation(
+      async ({ id }: { id: string }) =>
+        id === "working"
+          ? { id, enabled: true, autoReply: false }
+          : { id, enabled: false, autoReply: false },
+    )
+
+    const models = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        kind: "openaiCompatible" as const,
+        integrationId: `disabled-${index}`,
+        model: `disabled-model-${index}`,
+      })),
+      {
+        kind: "openaiCompatible" as const,
+        integrationId: "working",
+        model: "working-model",
+      },
+    ]
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({ models: models as AIAgentModel["models"] }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result?.provider).toBe("openaiCompatible")
+    expect(result?.modelId).toBe("working-model")
+  })
 })

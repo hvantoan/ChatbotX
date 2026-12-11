@@ -42,7 +42,7 @@ import {
   createAgentToolStatsCollector,
 } from "./agent-tool-stats"
 import { logProviderAttempt } from "./provider-attempt-logger"
-import { capProviderAttempts } from "./reply-chain-guard"
+import { capProviderAttempts, didStreamFinish } from "./reply-chain-guard"
 import { createMcpTokenResolver } from "./resolve-mcp-token"
 
 export type ReplyByAIProps = {
@@ -88,11 +88,20 @@ export async function runAIAgentRunner(
     )
   }
 
-  providersToRun = capProviderAttempts(providersToRun, {
-    conversationId: props.conversation.id,
-    logPrefix: "[ai-agent-runner]",
-    workspaceId: props.conversation.workspaceId,
-  })
+  const attempts = capProviderAttempts(
+    providersToRun,
+    {
+      conversationId: props.conversation.id,
+      logPrefix: "[ai-agent-runner]",
+      workspaceId: props.conversation.workspaceId,
+    },
+    (providerInfo) =>
+      createAgentModel({
+        conversationId: props.conversation.id,
+        providerInfo,
+        workspaceId: props.conversation.workspaceId,
+      }),
+  )
 
   const { tools, cleanup } = await getAIToolset({
     workspaceId: aiAgent.workspaceId,
@@ -117,9 +126,10 @@ export async function runAIAgentRunner(
   })
 
   try {
-    for (const [index, providerInfo] of providersToRun.entries()) {
+    for await (const attempt of attempts) {
+      const { index, provider: providerInfo, resolution: model } = attempt
       const attemptStartedAt = Date.now()
-      const result = await runAIReplyInternal(props, providerInfo, tools)
+      const result = await runAIReplyInternal(props, providerInfo, tools, model)
       const durationMs = Date.now() - attemptStartedAt
       logProviderAttempt(
         logger,
@@ -130,7 +140,7 @@ export async function runAIAgentRunner(
           agentId: props.aiAgent.id,
           provider: getProviderName(providerInfo),
           providerIndex: index,
-          providerCount: providersToRun.length,
+          configuredProviderCount: providersToRun.length,
           durationMs,
           responded: Boolean(result?.responded),
         },
@@ -151,6 +161,7 @@ async function runAIReplyInternal(
   props: ReplyByAIProps,
   providerInfo: AIAgentModelConfig,
   tools: ToolSet,
+  model: NonNullable<Awaited<ReturnType<typeof createAgentModel>>>,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
@@ -171,16 +182,6 @@ async function runAIReplyInternal(
   })
   try {
     const selectedModelId = providerInfo.model
-    const model = await createAgentModel({
-      conversationId: conversation.id,
-      providerInfo,
-      workspaceId: conversation.workspaceId,
-    })
-
-    if (!model) {
-      return null
-    }
-
     const variables = await contactVariableService.getAll({
       contactId: conversation.contactId,
       contactInbox: props.contactInbox,
@@ -258,14 +259,27 @@ async function runAIReplyInternal(
       return { fullText: "" }
     })
 
-    if (fullText) {
+    const streamFinished = await didStreamFinish(result.finishReason)
+    const completedFullText = streamFinished ? fullText : ""
+    if (!streamFinished && fullText) {
+      logger.warn(
+        {
+          provider,
+          modelId: selectedModelId,
+          conversationId: conversation.id,
+        },
+        "[ai-agent-runner] timed-out provider stream discarded before failover",
+      )
+    }
+
+    if (completedFullText) {
       await aiContextService.appendHistory({
         conversationId: conversation.id,
         newMessages: [
           {
             message: {
               role: "assistant",
-              content: fullText,
+              content: completedFullText,
             },
             createdAt: Date.now(),
           },
@@ -277,7 +291,7 @@ async function runAIReplyInternal(
         provider,
         modelId: selectedModelId,
         usedFallbackText: false,
-        fullText,
+        fullText: completedFullText,
         toolStats: toolStats.toToolStats(),
       }
     }

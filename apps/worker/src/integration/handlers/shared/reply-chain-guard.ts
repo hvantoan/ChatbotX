@@ -27,6 +27,8 @@ export type ReplyChainSideEffects = {
   richMessagesSent: number
   /** Rich mode already executed actions. */
   richActionsExecuted: number
+  /** Custom AI functions already wrote contact data. */
+  dataWrites: number
 }
 
 export const createReplyChainSideEffects = (): ReplyChainSideEffects => ({
@@ -37,6 +39,7 @@ export const createReplyChainSideEffects = (): ReplyChainSideEffects => ({
   executedRuleIds: new Set<string>(),
   richMessagesSent: 0,
   richActionsExecuted: 0,
+  dataWrites: 0,
 })
 
 /**
@@ -53,35 +56,85 @@ export function hasCommittedReplySideEffects(
     chain.sentPartCount > 0 ||
     chain.executedRuleIds.size > 0 ||
     chain.richMessagesSent > 0 ||
-    chain.richActionsExecuted > 0
+    chain.richActionsExecuted > 0 ||
+    chain.dataWrites > 0
   )
 }
 
 /**
- * Trims a provider list to `AI_PROVIDER_CHAIN_MAX_ATTEMPTS`.
+ * Lazily resolves providers in order and yields no more than
+ * `AI_PROVIDER_CHAIN_MAX_ATTEMPTS` eligible attempts.
  *
- * The cap is what makes `aiProviderChainTimeoutMs` a true bound on one reply
+ * Resolution is lazy so backup integrations are not even loaded while an
+ * earlier provider succeeds. Disabled or missing integrations are only
+ * skipped rows, not attempts, so
+ * they cannot consume the fallback budget. The cap is what makes
+ * `aiProviderChainTimeoutMs` a true bound on one reply
  * chain: the Global Router takes its distributed lock before an agent's
  * provider list is resolved, so the lease can only be sized from this ceiling.
  * A list longer than the cap is logged rather than silently ignored.
  */
-export function capProviderAttempts<T>(
+export async function* capProviderAttempts<T, R>(
   providers: T[],
   context: { conversationId: string; logPrefix: string; workspaceId: string },
-): T[] {
-  if (providers.length <= AI_PROVIDER_CHAIN_MAX_ATTEMPTS) {
-    return providers
+  resolveProvider: (provider: T) => Promise<R | null>,
+): AsyncGenerator<{ index: number; provider: T; resolution: R }> {
+  let eligibleCount = 0
+  let inspectedCount = 0
+
+  for (const provider of providers) {
+    if (eligibleCount >= AI_PROVIDER_CHAIN_MAX_ATTEMPTS) {
+      break
+    }
+    inspectedCount += 1
+
+    let resolution: R | null
+    try {
+      resolution = await resolveProvider(provider)
+    } catch (error) {
+      logger.warn(
+        {
+          conversationId: context.conversationId,
+          workspaceId: context.workspaceId,
+          err: error,
+        },
+        `${context.logPrefix} provider skipped because model resolution failed`,
+      )
+      continue
+    }
+
+    if (resolution === null) {
+      continue
+    }
+
+    const index = eligibleCount
+    eligibleCount += 1
+    yield { index, provider, resolution }
   }
 
-  logger.warn(
-    {
-      conversationId: context.conversationId,
-      workspaceId: context.workspaceId,
-      providerCount: providers.length,
-      maxAttempts: AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
-    },
-    `${context.logPrefix} provider list truncated to the fallback chain cap`,
-  )
+  if (
+    eligibleCount >= AI_PROVIDER_CHAIN_MAX_ATTEMPTS &&
+    inspectedCount < providers.length
+  ) {
+    logger.warn(
+      {
+        conversationId: context.conversationId,
+        workspaceId: context.workspaceId,
+        providerCount: providers.length,
+        maxAttempts: AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
+      },
+      `${context.logPrefix} eligible provider list truncated to the fallback chain cap`,
+    )
+  }
+}
 
-  return providers.slice(0, AI_PROVIDER_CHAIN_MAX_ATTEMPTS)
+export async function didStreamFinish(
+  finishReason: PromiseLike<unknown>,
+): Promise<boolean> {
+  try {
+    const reason = await finishReason
+    return reason !== "error" && reason !== "interrupted"
+  } catch {
+    return false
+  }
 }

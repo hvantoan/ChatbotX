@@ -82,6 +82,7 @@ import { logProviderAttempt } from "../shared/provider-attempt-logger"
 import {
   capProviderAttempts,
   createReplyChainSideEffects,
+  didStreamFinish,
   hasCommittedReplySideEffects,
   type ReplyChainSideEffects,
 } from "../shared/reply-chain-guard"
@@ -145,18 +146,29 @@ export async function replyByAI(
     override: aiAgent.models as AIAgentProviderModels,
   })
 
-  const attempts = capProviderAttempts(providers, {
-    conversationId: conversation.id,
-    logPrefix: "[automated-response]",
-    workspaceId: conversation.workspaceId,
-  })
+  const attempts = capProviderAttempts(
+    providers,
+    {
+      conversationId: conversation.id,
+      logPrefix: "[automated-response]",
+      workspaceId: conversation.workspaceId,
+    },
+    (providerInfo) =>
+      createReplyModel({
+        providerInfo,
+        workspaceId: conversation.workspaceId,
+      }),
+  )
   // Chain-wide by design: every provider attempt gets its own timeout and abort
   // signal, so what must survive an attempt is what the customer already saw.
   const chain = createReplyChainSideEffects()
 
-  for (const [index, providerInfo] of attempts.entries()) {
+  let providerAttemptCount = 0
+  for await (const attempt of attempts) {
+    const { index, provider: providerInfo, resolution: modelConfig } = attempt
+    providerAttemptCount += 1
     const attemptStartedAt = Date.now()
-    const result = await runAIReply(props, providerInfo, chain)
+    const result = await runAIReply(props, providerInfo, chain, modelConfig)
     const durationMs = Date.now() - attemptStartedAt
     // A `null` result can also mean the provider was intentionally skipped
     // (not configured / auto-reply off) or an empty completion / error —
@@ -172,7 +184,7 @@ export async function replyByAI(
         agentId: aiAgent.id,
         provider: getProviderName(providerInfo),
         providerIndex: index,
-        providerCount: attempts.length,
+        configuredProviderCount: providers.length,
         durationMs,
         responded: Boolean(result?.responded),
       },
@@ -209,8 +221,8 @@ export async function replyByAI(
       conversationId: conversation.id,
       workspaceId: conversation.workspaceId,
       agentId: aiAgent.id,
-      providerCount: attempts.length,
-      providers: attempts.map((p) => getProviderName(p)),
+      providerCount: providerAttemptCount,
+      configuredProviderCount: providers.length,
     },
     "[automated-response] all fallback providers exhausted without a response",
   )
@@ -297,11 +309,19 @@ export async function generateAIReplyText(
 ): Promise<GeneratedAIReply | null> {
   const { conversation, contactInbox, messages, aiAgent, summary } = props
   const providers = props.providers ?? (aiAgent.models as AIAgentProviderModels)
-  const attempts = capProviderAttempts(providers, {
-    conversationId: conversation.id,
-    logPrefix: "[comment-ai-reply]",
-    workspaceId: conversation.workspaceId,
-  })
+  const attempts = capProviderAttempts(
+    providers,
+    {
+      conversationId: conversation.id,
+      logPrefix: "[comment-ai-reply]",
+      workspaceId: conversation.workspaceId,
+    },
+    (providerInfo) =>
+      createReplyModel({
+        providerInfo,
+        workspaceId: conversation.workspaceId,
+      }),
+  )
 
   const variables = await contactVariableService.getAll({
     contactId: conversation.contactId,
@@ -319,7 +339,8 @@ export async function generateAIReplyText(
     : baseSystemPrompt
   const guardedSystemPrompt = buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
 
-  for (const providerInfo of attempts) {
+  for await (const attempt of attempts) {
+    const { provider: providerInfo, resolution: modelConfig } = attempt
     const provider = getProviderName(providerInfo)
     // A fresh controller and budget per attempt: a provider that hangs must not
     // consume the next provider's time.
@@ -330,14 +351,6 @@ export async function generateAIReplyText(
     )
 
     try {
-      const modelConfig = await createReplyModel({
-        workspaceId: conversation.workspaceId,
-        providerInfo,
-      })
-      if (!modelConfig) {
-        continue
-      }
-
       const result = await streamText({
         model: modelConfig.model,
         instructions: guardedSystemPrompt,
@@ -377,6 +390,19 @@ export async function generateAIReplyText(
         )
         return { fullText: "" }
       })
+
+      const streamFinished = await didStreamFinish(result.finishReason)
+      if (!streamFinished) {
+        logger.warn(
+          {
+            provider,
+            modelId: providerInfo.model,
+            conversationId: conversation.id,
+          },
+          "[comment-ai-reply] timed-out provider stream discarded before failover",
+        )
+        continue
+      }
 
       const text = fullText.trim()
       if (text) {
@@ -461,6 +487,9 @@ function createReplyToolset(options: {
       workspaceId: conversation.workspaceId,
       conversationId: conversation.id,
       contactId: conversation.contactId,
+      recordDataWrite: () => {
+        options.chain.dataWrites += 1
+      },
       // When a sales profile is active, omit direct `sendMessage` so tool outputs
       // return to the model and pass through `evaluateSalesGuard` before sending.
       ...(options.isSalesProfileActive
@@ -804,6 +833,10 @@ async function runAIReply(
   props: ReplyByAIProps,
   providerInfo: AIAgentModelConfig,
   chain: ReplyChainSideEffects,
+  modelConfig: {
+    model: LanguageModel
+    providerInstance?: AIProviderInstance
+  },
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
@@ -820,15 +853,6 @@ async function runAIReply(
 
   try {
     const selectedModelId = providerInfo.model
-    const modelConfig = await createReplyModel({
-      workspaceId: conversation.workspaceId,
-      providerInfo,
-    })
-
-    if (!modelConfig) {
-      return null
-    }
-
     const startTime = Date.now()
 
     const successTrackingContext: BotResponseTrackingContext | undefined =
@@ -1081,6 +1105,7 @@ async function runAIReply(
         // Rich mode parses one JSON document: drop prose written before a tool
         // call (`textStream` would glue it to the JSON and fail the parse).
         textStream: toFinalStepTextStream(result.stream),
+        finishReason: result.finishReason,
         chain,
         provider,
         modelId: selectedModelId,
@@ -1142,9 +1167,26 @@ async function runAIReply(
       return { messageCount: chain.sentPartCount, fullText: "" }
     })
 
+    const streamFinished =
+      directSendTracker.sent || chain.sentPartCount > 0 || !fullText
+        ? true
+        : await didStreamFinish(result.finishReason)
+    const completedFullText =
+      streamFinished || chain.sentPartCount > 0 ? fullText : ""
+    if (!streamFinished && fullText && chain.sentPartCount === 0) {
+      logger.warn(
+        {
+          provider,
+          modelId: selectedModelId,
+          conversationId: conversation.id,
+        },
+        "[automated-response] timed-out provider stream discarded before failover",
+      )
+    }
+
     // The stream broke after text reached the customer. Retrying on another
     // provider would answer them a second time, so this turn is done.
-    if (chain.sentPartCount > 0 && !fullText) {
+    if (chain.sentPartCount > 0 && !completedFullText) {
       logger.warn(
         {
           provider,
@@ -1185,7 +1227,7 @@ async function runAIReply(
       }
     }
 
-    const guardCandidateText = fullText.trim()
+    const guardCandidateText = completedFullText.trim()
     if (
       activeSalesProfile &&
       salesState &&
@@ -1246,14 +1288,14 @@ async function runAIReply(
       }
     }
 
-    if (messageCount > 0 && fullText) {
+    if (messageCount > 0 && completedFullText) {
       await aiContextService.appendHistory({
         conversationId: conversation.id,
         newMessages: [
           {
             message: {
               role: "assistant",
-              content: fullText,
+              content: completedFullText,
             },
             createdAt: Date.now(),
           },
