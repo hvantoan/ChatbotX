@@ -11,6 +11,8 @@ export const localeMeta: Record<
   vi: { nativeLabel: "Tiếng Việt", dir: "ltr" },
 }
 
+const LOCALE_SEPARATOR = /[-_]/
+
 export function isLocale(value: string): value is Locale {
   return (locales as readonly string[]).includes(value)
 }
@@ -30,6 +32,6 @@ export function resolveLocale(value: string | undefined): Locale {
     return normalizedValue
   }
 
-  const language = normalizedValue.toLowerCase().split(/[-_]/)[0]
+  const language = normalizedValue.toLowerCase().split(LOCALE_SEPARATOR)[0]
   return language === "vi" ? "vi" : "en"
 }

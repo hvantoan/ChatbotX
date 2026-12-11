@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { FormProvider, useForm } from "react-hook-form"
 import { describe, expect, test, vi } from "vitest"
 import en from "../messages/en.json"
-import vi from "../messages/vi.json"
+import viMessages from "../messages/vi.json"
 
 vi.mock("@/components/tiptap/tiptap-editor", () => ({
   TiptapEditor: () => <div />,
@@ -44,7 +44,7 @@ const FormHarness = ({ children }: { children: ReactNode }) => {
 
 const render = (
   locale: "en" | "vi",
-  messages: typeof en | typeof vi,
+  messages: typeof en | typeof viMessages,
   children: ReactNode,
 ) =>
   renderToStaticMarkup(
@@ -57,7 +57,7 @@ const render = (
 
 describe("optional field marker follows the UI language", () => {
   test("shared form fields read it from FormOptionalLabelBridge", () => {
-    expect(render("vi", vi, <InputField label="Name" name="name" />)).toContain(
+    expect(render("vi", viMessages, <InputField label="Name" name="name" />)).toContain(
       "(không bắt buộc)",
     )
     expect(render("en", en, <InputField label="Name" name="name" />)).toContain(
@@ -68,7 +68,7 @@ describe("optional field marker follows the UI language", () => {
   test("PlainTextEditorField translates it", () => {
     const html = render(
       "vi",
-      vi,
+      viMessages,
       <PlainTextEditorField label="Body" name="body" />,
     )
     expect(html).toContain("(không bắt buộc)")
@@ -78,7 +78,7 @@ describe("optional field marker follows the UI language", () => {
   test("TiptapEditorField translates it", () => {
     const html = render(
       "vi",
-      vi,
+      viMessages,
       <TiptapEditorField label="Body" name="body" />,
     )
     expect(html).toContain("(không bắt buộc)")
@@ -88,7 +88,7 @@ describe("optional field marker follows the UI language", () => {
   test("CustomFieldSelect translates it", () => {
     const html = render(
       "vi",
-      vi,
+      viMessages,
       <CustomFieldSelect label="Field" name="field" />,
     )
     expect(html).toContain("(không bắt buộc)")

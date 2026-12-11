@@ -30,11 +30,9 @@ const flattenMessages = (
 const englishMessages = flattenMessages(messagesByLocale.en)
 const englishKeys = Object.keys(englishMessages).sort()
 const placeholderPattern = /\{[A-Za-z][\w.-]*\}/g
-const forbiddenGeneratedTokenPattern = /⟪TK\d+⟫|\bTK\d+\b|ROW_/
 const icuHeaderPattern =
   /\{([A-Za-z][\w.-]*),\s*(plural|select|selectordinal)\s*,/g
 const icuCategoryPattern = /^\s*(=?[\w-]+)\s*\{/
-const zeroWidthPattern = /\u200b|\u200c|\u200d|\ufeff/
 const completeCatalogLocales = ["en", "vi"] as const
 
 type IcuStructure = {
