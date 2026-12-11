@@ -234,10 +234,16 @@ export async function handleExhaustedAiTurn(
 
   // The customer message is sent in every case; only the analytics attribution
   // needs the triggering message id.
-  await sendMessageAndWait(
-    conversation.id,
+  //
+  // The handoff above is already committed, so a retried job would hit the
+  // `botEnabled` guard and never send anything. The send is therefore retried
+  // here, in-process, and a final failure is logged instead of thrown: the
+  // internal notice below must still reach the team so a human picks the
+  // conversation up.
+  const customerMessageSent = await sendFallbackCustomerMessage({
+    conversationId: conversation.id,
     customerMessage,
-    triggerMessageId
+    trackingContext: triggerMessageId
       ? {
           aiProvider: "none",
           conversationId: conversation.id,
@@ -248,7 +254,8 @@ export async function handleExhaustedAiTurn(
           workspaceId,
         }
       : undefined,
-  )
+    workspaceId,
+  })
 
   await recordAiFallbackActivity({
     conversation,
@@ -267,7 +274,7 @@ export async function handleExhaustedAiTurn(
       channel: contactInbox.channel,
       conversationId: conversation.id,
       eventType: "message:bot_received",
-      hasResponse: true,
+      hasResponse: customerMessageSent,
       inboxId: contactInbox.inboxId,
       messageId: triggerMessageId,
       metadata: {
@@ -289,6 +296,42 @@ export async function handleExhaustedAiTurn(
   }
 
   return "fallbackSent"
+}
+
+const FALLBACK_SEND_ATTEMPTS = 3
+
+/**
+ * Sends the customer fallback with a few in-process attempts. Never throws:
+ * after the handoff a job retry cannot resend, so the caller keeps going and
+ * the team still gets the notice. Returns whether the message was enqueued.
+ */
+async function sendFallbackCustomerMessage(input: {
+  conversationId: string
+  customerMessage: string
+  trackingContext: Parameters<typeof sendMessageAndWait>[2]
+  workspaceId: string
+}): Promise<boolean> {
+  for (let attempt = 1; attempt <= FALLBACK_SEND_ATTEMPTS; attempt++) {
+    try {
+      await sendMessageAndWait(
+        input.conversationId,
+        input.customerMessage,
+        input.trackingContext,
+      )
+      return true
+    } catch (error) {
+      logger.error(
+        {
+          attempt,
+          conversationId: input.conversationId,
+          err: normalizeError(error),
+          workspaceId: input.workspaceId,
+        },
+        "[automated-response] unable to send the AI fallback customer message",
+      )
+    }
+  }
+  return false
 }
 
 /**

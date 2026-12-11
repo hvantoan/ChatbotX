@@ -235,6 +235,36 @@ describe("resolveAiFallbackCustomerMessage", () => {
 })
 
 describe("handleExhaustedAiTurn", () => {
+  test("customer send keeps failing after the handoff: retries, still writes the notice, does not throw", async () => {
+    for (let i = 0; i < 3; i++) {
+      mockSendMessageAndWait.mockRejectedValueOnce(new Error("redis down"))
+    }
+
+    await expect(handleExhaustedAiTurn(baseInput())).resolves.toBe(
+      "fallbackSent",
+    )
+
+    expect(mockHandoffExecute).toHaveBeenCalledTimes(1)
+    expect(mockSendMessageAndWait).toHaveBeenCalledTimes(3)
+    expect(mockCreateOrUpdate).toHaveBeenCalledTimes(1)
+    expect(mockEmit).toHaveBeenCalledWith(
+      "analytics:dashboard",
+      expect.objectContaining({ hasResponse: false }),
+    )
+  })
+
+  test("customer send fails once then succeeds: one delivered message", async () => {
+    mockSendMessageAndWait.mockRejectedValueOnce(new Error("blip"))
+
+    await handleExhaustedAiTurn(baseInput())
+
+    expect(mockSendMessageAndWait).toHaveBeenCalledTimes(2)
+    expect(mockEmit).toHaveBeenCalledWith(
+      "analytics:dashboard",
+      expect.objectContaining({ hasResponse: true }),
+    )
+  })
+
   test("no Default Reply configured: hands off once, sends one fallback, writes one ai_error notice", async () => {
     await expect(handleExhaustedAiTurn(baseInput())).resolves.toBe(
       "fallbackSent",
