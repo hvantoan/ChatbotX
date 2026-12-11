@@ -489,6 +489,40 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     expect(result?.usedFallbackText).toBe(false)
   })
 
+  test("uses the canned lookup answer only after every backup is exhausted", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "truncated",
+    } as never)
+    vi.mocked(streamText).mockImplementationOnce((options) => {
+      options.onStepEnd?.({
+        content: [{ type: "tool-call" }],
+        finishReason: "tool-calls",
+        stepNumber: 0,
+        toolCalls: [
+          { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+        ],
+        toolResults: [],
+      } as never)
+      return {
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never
+    })
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent(),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result?.usedFallbackText).toBe(true)
+    expect(result?.fullText).toBe(
+      "I found something, but cannot summarize it yet.",
+    )
+  })
+
   test("does not fail over after an MCP tool starts", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     const { getAIToolset } = await import("@inboxos.io/ai/server")

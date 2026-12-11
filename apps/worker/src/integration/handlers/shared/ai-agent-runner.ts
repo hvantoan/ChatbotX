@@ -66,6 +66,10 @@ export type ReplyByAIExecutionResult = {
   toolStats: AgentToolStats
 }
 
+function hasRecordedToolActivity(stats: AgentToolStats): boolean {
+  return stats.toolCallsCount > 0 || stats.toolResultsCount > 0
+}
+
 export async function runAIAgentRunner(
   props: ReplyByAIProps,
 ): Promise<null | ReplyByAIExecutionResult> {
@@ -129,6 +133,7 @@ export async function runAIAgentRunner(
     },
   })
 
+  let deferredToolFallback: ReplyByAIExecutionResult | null = null
   try {
     for await (const attempt of attempts) {
       const { index, provider: providerInfo, resolution: model } = attempt
@@ -159,9 +164,21 @@ export async function runAIAgentRunner(
       if (result?.responded) {
         return result
       }
+      if (result && hasRecordedToolActivity(result.toolStats)) {
+        deferredToolFallback = result
+      }
     }
   } finally {
     await cleanup()
+  }
+
+  if (deferredToolFallback) {
+    return {
+      ...deferredToolFallback,
+      responded: true,
+      usedFallbackText: true,
+      fullText: helpTexts.fallbackLookup,
+    }
   }
 
   return null
@@ -319,6 +336,18 @@ async function runAIReplyInternal(
       }
     }
 
+    const emptyToolStats = toolStats.toToolStats()
+    if (hasRecordedToolActivity(emptyToolStats)) {
+      return {
+        responded: false,
+        provider,
+        modelId: selectedModelId,
+        usedFallbackText: false,
+        fullText: "",
+        toolStats: emptyToolStats,
+      }
+    }
+
     return null
   } catch (error) {
     const normalizedError = normalizeError(error)
@@ -342,6 +371,17 @@ async function runAIReplyInternal(
         usedFallbackText: true,
         fullText: helpTexts.fallbackLookup,
         toolStats: collectToolStats(),
+      }
+    }
+    const failedToolStats = collectToolStats()
+    if (hasRecordedToolActivity(failedToolStats)) {
+      return {
+        responded: false,
+        provider,
+        modelId: providerInfo.model,
+        usedFallbackText: false,
+        fullText: "",
+        toolStats: failedToolStats,
       }
     }
     return null

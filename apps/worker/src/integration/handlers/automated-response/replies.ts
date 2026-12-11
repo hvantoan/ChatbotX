@@ -135,6 +135,62 @@ export type ReplyByAIExecutionResult = {
 
 export type { ReplyAIProvider } from "../../../lib/ai/reply-model"
 
+function hasRecordedToolActivity(stats: AgentToolStats): boolean {
+  return stats.toolCallsCount > 0 || stats.toolResultsCount > 0
+}
+
+async function runAIReplyFallback(
+  props: ReplyByAIProps,
+  input: { provider: ReplyAIProvider; startTime: number },
+): Promise<void> {
+  const { conversation } = props
+  const defaultReplyResult = await triggerDefaultReplyFlow({
+    workspaceId: conversation.workspaceId,
+    defaultReplyFlowId: props.defaultReplyFlowId,
+    defaultReplyFrequency: props.defaultReplyFrequency,
+    conversation,
+    contactInbox: props.contactInbox,
+    triggerMessageId: props.triggerMessageId,
+    triggerMessageCreatedAt: props.triggerMessageCreatedAt,
+    trackingContext: props.triggerMessageId
+      ? {
+          aiProvider: input.provider,
+          conversationId: conversation.id,
+          messageId: props.triggerMessageId,
+          responseType: "flow",
+          startTime: input.startTime,
+          triggerType:
+            props.trackingTriggerType ??
+            "bot_response_ai_agent_default_reply_flow",
+          workspaceId: conversation.workspaceId,
+        }
+      : undefined,
+  })
+  // `skipped` (no flow configured / flow invalid) preserves the old behavior:
+  // send the canned clarifying text. `throttled` means a valid default reply
+  // flow exists but its activation window is still open, so stay silent rather
+  // than double-message with a canned line on top of a recently-fired flow.
+  if (defaultReplyResult === "skipped") {
+    await sendMessageWithRender(
+      conversation.id,
+      helpTexts.fallbackLookup,
+      props.triggerMessageId
+        ? {
+            aiProvider: input.provider,
+            conversationId: conversation.id,
+            messageId: props.triggerMessageId,
+            responseType: "ai_agent",
+            startTime: input.startTime,
+            triggerType:
+              props.trackingTriggerType ??
+              "bot_response_ai_agent_default_reply_flow",
+            workspaceId: conversation.workspaceId,
+          }
+        : undefined,
+    )
+  }
+}
+
 export async function replyByAI(
   props: ReplyByAIProps,
 ): Promise<null | ReplyByAIExecutionResult> {
@@ -164,6 +220,10 @@ export async function replyByAI(
   const chain = createReplyChainSideEffects()
 
   let providerAttemptCount = 0
+  let deferredToolFallback: {
+    result: ReplyByAIExecutionResult
+    startedAt: number
+  } | null = null
   for await (const attempt of attempts) {
     const { index, provider: providerInfo, resolution: modelConfig } = attempt
     providerAttemptCount += 1
@@ -193,6 +253,9 @@ export async function replyByAI(
     if (result?.responded) {
       return result
     }
+    if (result && hasRecordedToolActivity(result.toolStats)) {
+      deferredToolFallback = { result, startedAt: attemptStartedAt }
+    }
     // Safety net: runAIReply already reports a committed side effect as
     // `responded`, so reaching here means something changed customer-visible
     // state outside its accounting. Never fail over regardless — a second
@@ -213,6 +276,18 @@ export async function replyByAI(
         modelId: providerInfo.model,
         toolStats: emptyReplyToolStats(),
       })
+    }
+  }
+
+  if (deferredToolFallback) {
+    await runAIReplyFallback(props, {
+      provider: deferredToolFallback.result.provider,
+      startTime: deferredToolFallback.startedAt,
+    })
+    return {
+      ...deferredToolFallback.result,
+      responded: true,
+      usedFallbackText: true,
     }
   }
 
@@ -1320,58 +1395,24 @@ async function runAIReply(
     // Do NOT leak raw tool outputs; prefer the workspace's configured default
     // reply flow, and only fall back to a clarifying question if none is set.
     if (hasCommittedReplySideEffects(chain)) {
-      const defaultReplyResult = await triggerDefaultReplyFlow({
-        workspaceId: conversation.workspaceId,
-        defaultReplyFlowId: props.defaultReplyFlowId,
-        defaultReplyFrequency: props.defaultReplyFrequency,
-        conversation,
-        contactInbox: props.contactInbox,
-        triggerMessageId: props.triggerMessageId,
-        triggerMessageCreatedAt: props.triggerMessageCreatedAt,
-        trackingContext: props.triggerMessageId
-          ? {
-              aiProvider: provider,
-              conversationId: conversation.id,
-              messageId: props.triggerMessageId,
-              responseType: "flow",
-              startTime,
-              triggerType:
-                props.trackingTriggerType ??
-                "bot_response_ai_agent_default_reply_flow",
-              workspaceId: conversation.workspaceId,
-            }
-          : undefined,
-      })
-      // `skipped` (no flow configured / flow invalid) preserves the old
-      // behavior: send the canned clarifying text. `throttled` means a valid
-      // default reply flow exists but its activation window is still open for
-      // this contact/channel — stay silent rather than double-message with a
-      // canned line on top of a flow that already fired recently.
-      if (defaultReplyResult === "skipped") {
-        await sendMessageWithRender(
-          conversation.id,
-          helpTexts.fallbackLookup,
-          props.triggerMessageId
-            ? {
-                aiProvider: provider,
-                conversationId: conversation.id,
-                messageId: props.triggerMessageId,
-                responseType: "ai_agent",
-                startTime,
-                triggerType:
-                  props.trackingTriggerType ??
-                  "bot_response_ai_agent_default_reply_flow",
-                workspaceId: conversation.workspaceId,
-              }
-            : undefined,
-        )
-      }
+      await runAIReplyFallback(props, { provider, startTime })
       return {
         responded: true,
         provider,
         modelId: selectedModelId,
         usedFallbackText: true,
         toolStats: logActionToolSelection(),
+      }
+    }
+
+    const emptyToolStats = logActionToolSelection()
+    if (hasRecordedToolActivity(emptyToolStats)) {
+      return {
+        responded: false,
+        provider,
+        modelId: selectedModelId,
+        usedFallbackText: false,
+        toolStats: emptyToolStats,
       }
     }
 
@@ -1414,6 +1455,16 @@ async function runAIReply(
         modelId: providerInfo.model,
         toolStats: collectToolStats(),
       })
+    }
+    const failedToolStats = collectToolStats()
+    if (hasRecordedToolActivity(failedToolStats)) {
+      return {
+        responded: false,
+        provider,
+        modelId: providerInfo.model,
+        usedFallbackText: false,
+        toolStats: failedToolStats,
+      }
     }
     return null
   } finally {
