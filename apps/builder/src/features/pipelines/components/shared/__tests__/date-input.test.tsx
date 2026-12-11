@@ -78,7 +78,7 @@ describe("DateInput", () => {
 describe("toDateFnsLocale", () => {
   test("maps app locales and falls back to English", () => {
     expect(toDateFnsLocale("vi").code).toBe("vi")
-    expect(toDateFnsLocale("pt-BR").code).toBe("pt-BR")
+    expect(toDateFnsLocale("pt-BR").code).toBe("en-US")
     expect(toDateFnsLocale("xx").code).toBe("en-US")
   })
 })

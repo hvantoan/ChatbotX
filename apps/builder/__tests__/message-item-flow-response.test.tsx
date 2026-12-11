@@ -276,18 +276,17 @@ describe("a WhatsApp Flow response in the inbox", () => {
 })
 
 describe("the card's counts with a real catalog", () => {
-  // Every catalog keeps English's `one`/`other` branches (i18n-messages test);
-  // Arabic's other plural categories fall back to `other`.
+  // English's `one`/`other` plural branches, read from the real catalog.
   test.each([
-    [1, "لم يتم حفظ 1 ملف"],
-    [2, "لم يتم حفظ 2 ملفات"],
-    [11, "لم يتم حفظ 11 ملفات"],
-  ])("Arabic, %i not saved", async (count, expected) => {
+    [1, "1 file wasn't saved"],
+    [2, "2 files weren't saved"],
+    [11, "11 files weren't saved"],
+  ])("English, %i not saved", async (count, expected) => {
     const { createTranslator } =
       await vi.importActual<typeof import("next-intl")>("next-intl")
-    const messages = (await import("../messages/ar.json")).default
+    const messages = (await import("../messages/en.json")).default
     const t = createTranslator({
-      locale: "ar",
+      locale: "en",
       messages,
       namespace: "messages.flowResponse",
     })

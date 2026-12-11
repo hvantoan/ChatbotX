@@ -10,6 +10,6 @@
    `continue`** — plus the new value in `commentAutomationMissReasons` (pgEnum → migration).
 4. Surface the toggle in `apps/builder/src/features/fb-comments/components/fb-comment-form.tsx`
    and add i18n keys to **every** locale file in `apps/builder/messages/` (the i18n parity
-   check in `pnpm lint` fails on a missing key in any of the 20 locales).
+   check in `pnpm lint` fails on a missing key in either locale (`en`, `vi`)).
 5. Extend `apps/worker/__tests__/comment-automation.test.ts` — including a row in the
    `gateCases` table under `describe("processCommentAutomation misses")`.

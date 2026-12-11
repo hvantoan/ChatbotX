@@ -34,9 +34,9 @@ describe("i18n request config", () => {
 
   test("an explicit locale wins over the cookie, so the web shop can speak the workspace language", async () => {
     const config = await (requestConfig as unknown as RequestConfigFactory)({
-      locale: "ja",
+      locale: "en",
       requestLocale: Promise.resolve(undefined),
     })
-    expect(config.locale).toBe("ja")
+    expect(config.locale).toBe("en")
   })
 })

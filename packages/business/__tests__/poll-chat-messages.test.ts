@@ -28,9 +28,8 @@ describe("bot strings", () => {
   it("translates vi", () => {
     expect(getPollBotStrings("vi").vote).not.toBe("Vote")
   })
-  it("matches by base language", () => {
-    expect(getPollBotStrings("pt-AO")).toBe(getPollBotStrings("pt-BR"))
-    expect(getPollBotStrings("zh").polls).toBe(getPollBotStrings("zh-CN").polls)
+  it("falls back to English for a removed locale", () => {
+    expect(getPollBotStrings("pt-BR")).toBe(getPollBotStrings("en"))
   })
 })
 
@@ -69,9 +68,7 @@ describe("formatPollSubtitle", () => {
       language: "de",
       timezone: "UTC",
     })
-    expect(text).toBe(
-      "Abstimmung gestartet | 05.07.2026, 00:00 - 12.07.2026, 13:30",
-    )
+    expect(text).toBe("Voting started | 05.07.2026, 00:00 - 12.07.2026, 13:30")
   })
 })
 

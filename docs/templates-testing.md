@@ -144,7 +144,7 @@ so retry after a pause instead of firing hundreds at once.
 | Template share panel | Template ID and Key shown with the link, key masked until revealed, both copyable; hidden while sharing is off |
 | Narrow screen (≤ 500 px) | No horizontal page scroll on My templates, Installed and the detail page |
 | Light and dark theme | Status badges, warning counts and disabled switches readable in both |
-| Locales | With the `NEXT_LOCALE` cookie set to each of the 21 locales in `apps/builder/messages`, the tabs show that locale's `templates.tabs.mine` / `templates.tabs.installed` and no raw `templates.*` key |
+| Locales | With the `NEXT_LOCALE` cookie set to each of the 2 locales (`en`, `vi`) in `apps/builder/messages`, the tabs show that locale's `templates.tabs.mine` / `templates.tabs.installed` and no raw `templates.*` key |
 
 ## Known behavior that is not a template bug
 

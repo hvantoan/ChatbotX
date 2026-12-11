@@ -5,7 +5,7 @@ import { z } from "zod"
  * Structured compiler diagnostics for the flow-spec DSL. Deliberately NOT
  * routed through `flowValidationCodes`/`resolveFlowValidationMessageKey`
  * (`../validation-codes`) — that mechanism maps a fixed set of codes to a
- * `messages.<code>` i18n key across 20 locales for the builder UI. A
+ * `messages.<code>` i18n key across the `en` and `vi` locales for the builder UI. A
  * flow-spec authoring error is API-consumer-facing (an agent, not a person
  * reading the builder UI), so it is returned as plain structured data
  * instead of paying that i18n tax for a growing, agent-only code set.
