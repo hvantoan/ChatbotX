@@ -82,6 +82,23 @@ const aiFallbackActivityMessage = (
 const activityLabel = (view: HTMLElement) =>
   view.querySelector("span.text-muted-foreground.text-xs")
 
+/** Echoed key the CB-78 notice renders (the `next-intl` mock returns keys). */
+const AI_FALLBACK_LABEL = "messages.aiFallbackActivity.aiError"
+
+/**
+ * Scopes the query to the CB-78 notice itself. The muted `text-xs` classes are
+ * shared with `ThreadControlDivider`, so the bare `activityLabel` selector above
+ * also matches an unrelated routing row — this helper additionally requires the
+ * notice's own sentence.
+ */
+const aiFallbackLabel = (view: HTMLElement) =>
+  Array.from(view.querySelectorAll("span")).find(
+    (span) =>
+      span.className.includes("text-muted-foreground") &&
+      span.className.includes("text-xs") &&
+      span.textContent === AI_FALLBACK_LABEL,
+  ) ?? null
+
 describe("an AI fallback activity row in the inbox", () => {
   test("renders one centered muted notice with a warning icon", () => {
     const view = renderItem(aiFallbackActivityMessage())
@@ -119,6 +136,15 @@ describe("an AI fallback activity row in the inbox", () => {
       }),
     )
 
-    expect(activityLabel(view)).toBeNull()
+    // The row keeps its own renderer: the CB-78 notice is never built for it, so
+    // neither its sentence nor its warning icon is present.
+    expect(aiFallbackLabel(view)).toBeNull()
+    expect(view.querySelector("svg")).toBeNull()
+    // The routing divider renders the same muted classes, which is exactly why
+    // the bare `activityLabel` selector cannot identify the CB-78 notice; the
+    // row still shows its own localized divider text.
+    expect(activityLabel(view)?.textContent).toBe(
+      "conversationRouting.divider.takenOver",
+    )
   })
 })
