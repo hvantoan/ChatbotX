@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { FormProvider, useForm } from "react-hook-form"
 import { describe, expect, test, vi } from "vitest"
 import en from "../messages/en.json"
-import es from "../messages/es.json"
+import vi from "../messages/vi.json"
 
 vi.mock("@/components/tiptap/tiptap-editor", () => ({
   TiptapEditor: () => <div />,
@@ -43,8 +43,8 @@ const FormHarness = ({ children }: { children: ReactNode }) => {
 }
 
 const render = (
-  locale: "en" | "es",
-  messages: typeof en | typeof es,
+  locale: "en" | "vi",
+  messages: typeof en | typeof vi,
   children: ReactNode,
 ) =>
   renderToStaticMarkup(
@@ -57,8 +57,8 @@ const render = (
 
 describe("optional field marker follows the UI language", () => {
   test("shared form fields read it from FormOptionalLabelBridge", () => {
-    expect(render("es", es, <InputField label="Name" name="name" />)).toContain(
-      "(opcional)",
+    expect(render("vi", vi, <InputField label="Name" name="name" />)).toContain(
+      "(không bắt buộc)",
     )
     expect(render("en", en, <InputField label="Name" name="name" />)).toContain(
       "(optional)",
@@ -67,31 +67,31 @@ describe("optional field marker follows the UI language", () => {
 
   test("PlainTextEditorField translates it", () => {
     const html = render(
-      "es",
-      es,
+      "vi",
+      vi,
       <PlainTextEditorField label="Body" name="body" />,
     )
-    expect(html).toContain("(opcional)")
+    expect(html).toContain("(không bắt buộc)")
     expect(html).not.toContain("(optional)")
   })
 
   test("TiptapEditorField translates it", () => {
     const html = render(
-      "es",
-      es,
+      "vi",
+      vi,
       <TiptapEditorField label="Body" name="body" />,
     )
-    expect(html).toContain("(opcional)")
+    expect(html).toContain("(không bắt buộc)")
     expect(html).not.toContain("(optional)")
   })
 
   test("CustomFieldSelect translates it", () => {
     const html = render(
-      "es",
-      es,
+      "vi",
+      vi,
       <CustomFieldSelect label="Field" name="field" />,
     )
-    expect(html).toContain("(opcional)")
+    expect(html).toContain("(không bắt buộc)")
     expect(html).not.toContain("(optional)")
   })
 })

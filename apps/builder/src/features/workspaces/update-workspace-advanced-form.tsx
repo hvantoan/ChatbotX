@@ -15,6 +15,7 @@ import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { SettingRow } from "@/components/setting-row"
 import type { WorkspaceResource } from "@/features/workspaces/schema/resource"
+import { resolveLocale } from "@/i18n/config"
 import { useFlowSelectOptions } from "../flows/provider/flow-hook"
 import { useInvalidatePipelines } from "../pipelines/lib/use-invalidate-pipelines"
 import { updateWorkspaceAdvancedAction } from "./actions/update-workspace-action"
@@ -81,7 +82,7 @@ export function UpdateWorkspaceAdvancedForm({
           defaultReply: workspace.defaultReply ?? "",
           defaultReplyFrequency: workspace.defaultReplyFrequency,
           targetCountry: workspace.targetCountry ?? UNKNOWN_COUNTRY,
-          language: workspace.language,
+          language: resolveLocale(workspace.language),
           timezone: normalizeTimezone(workspace.timezone),
           brandColor: workspace.brandColor,
           developmentMode: workspace.developmentMode,

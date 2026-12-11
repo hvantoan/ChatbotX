@@ -131,7 +131,7 @@ describe("/privacy", () => {
   })
 
   test("declares English as the copy language for a fallback catalog", async () => {
-    mocks.getUserLocale.mockResolvedValue("ar")
+    mocks.getUserLocale.mockResolvedValue("fr")
 
     const html = await render(PrivacyPolicyPage)
 
