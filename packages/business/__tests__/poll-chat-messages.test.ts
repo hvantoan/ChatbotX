@@ -68,9 +68,7 @@ describe("formatPollSubtitle", () => {
       language: "de",
       timezone: "UTC",
     })
-    expect(text).toBe(
-      "Voting started | 05.07.2026, 00:00 - 12.07.2026, 13:30",
-    )
+    expect(text).toBe("Voting started | 05.07.2026, 00:00 - 12.07.2026, 13:30")
   })
 })
 
