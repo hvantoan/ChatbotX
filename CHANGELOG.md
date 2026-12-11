@@ -11,3 +11,10 @@ on, every merge to `main` prepends a generated section here; see
 hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
+
+## [2.4.0] - 2026-12-11
+
+### Added
+
+- **release**: bump the version and fast-forward stg on every merge to main (#64) ([`37b7607`](https://github.com/hvantoan/ChatbotX/commit/37b7607))
+- **worker**: default reply, customer fallback message and human handoff when AI retries are exhausted (CB-78) (#63) ([`e387b8c`](https://github.com/hvantoan/ChatbotX/commit/e387b8c))
