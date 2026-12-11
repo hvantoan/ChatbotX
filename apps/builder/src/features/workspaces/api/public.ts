@@ -33,6 +33,18 @@ const smartResponseDelaySeconds = z
     `Seconds the bot waits before replying (${SMART_RESPONSE_DELAY_OPTIONS.join(", ")}), or null for no delay. Shared by every AI agent in the workspace.`,
   )
 
+const autoReplyUnrepliedEnabledDescription =
+  "Sweep switch: while it is on, a worker re-queues the automated response for every conversation whose latest message is a customer message nothing has answered yet. It runs every 5 minutes and still respects the conversation's bot switch and the AI pause, so it only catches messages the live path missed. Off by default."
+const autoReplyUnrepliedWindowHoursDescription =
+  "How far back the sweep looks, in whole hours, 1 to 168. A conversation whose unanswered message is older than this window is left alone; default 24."
+
+const autoReplyUnrepliedWindowHours = z
+  .number()
+  .int()
+  .min(1)
+  .max(168)
+  .describe(autoReplyUnrepliedWindowHoursDescription)
+
 // Settings → Advanced, checked against the same value lists as the builder
 // form. Country and timezone are refined strings rather than enums so the spec
 // does not list several hundred values.
@@ -98,6 +110,10 @@ const workspaceSettingsResource = z.object({
     "How often the Default Reply may fire for the same contact and channel.",
   ),
   smartResponseDelaySeconds,
+  autoReplyUnrepliedEnabled: z
+    .boolean()
+    .describe(autoReplyUnrepliedEnabledDescription),
+  autoReplyUnrepliedWindowHours,
   capiLimitedDataUse: z
     .boolean()
     .describe("Send Meta Conversions API events with Limited Data Use."),
@@ -116,6 +132,11 @@ const updateWorkspaceSettingsRequest = z.object({
     .optional()
     .describe("How often the Default Reply may fire for the same contact."),
   smartResponseDelaySeconds: smartResponseDelaySeconds.optional(),
+  autoReplyUnrepliedEnabled: z
+    .boolean()
+    .optional()
+    .describe(autoReplyUnrepliedEnabledDescription),
+  autoReplyUnrepliedWindowHours: autoReplyUnrepliedWindowHours.optional(),
   capiLimitedDataUse: z
     .boolean()
     .optional()
@@ -135,6 +156,8 @@ const toResource = (
     defaultReply: string | null
     defaultReplyFrequency: z.infer<typeof defaultReplyFrequencies>
     smartResponseDelaySeconds: number | null
+    autoReplyUnrepliedEnabled: boolean
+    autoReplyUnrepliedWindowHours: number
     capiLimitedDataUse: boolean
     logo: string | null
     targetCountry: string | null
@@ -148,6 +171,8 @@ const toResource = (
     defaultReply: workspace.defaultReply,
     defaultReplyFrequency: workspace.defaultReplyFrequency,
     smartResponseDelaySeconds: workspace.smartResponseDelaySeconds,
+    autoReplyUnrepliedEnabled: workspace.autoReplyUnrepliedEnabled,
+    autoReplyUnrepliedWindowHours: workspace.autoReplyUnrepliedWindowHours,
     capiLimitedDataUse: workspace.capiLimitedDataUse,
     // Uploaded logos are stored as storage paths; the API speaks URLs.
     logo: workspace.logo ? getPublicFileUrl(workspace.logo, storageUrl) : null,
@@ -165,7 +190,7 @@ export const workspaceSettingsPublicRouter = {
       path: "/v1/workspace/settings",
       summary: "Get workspace settings",
       description:
-        "Returns the workspace settings editable through the API: the Default Reply flow and its frequency, the bot reply delay, Meta Conversions API Limited Data Use, the logo URL, and the Settings → Advanced values (target country, default language and timezone, brand color, development mode). Change them with `workspaceSettings.update`.",
+        "Returns the workspace settings editable through the API: the Default Reply flow and its frequency, the bot reply delay, the unanswered-message sweep switch and its lookback window, Meta Conversions API Limited Data Use, the logo URL, and the Settings → Advanced values (target country, default language and timezone, brand color, development mode). Change them with `workspaceSettings.update`.",
       tags: ["Workspace"],
     })
     .output(workspaceSettingsResource)
@@ -184,7 +209,7 @@ export const workspaceSettingsPublicRouter = {
       path: "/v1/workspace/settings",
       summary: "Update workspace settings",
       description:
-        "Changes the Default Reply flow/frequency, the bot reply delay, Conversions API Limited Data Use, the logo, or the Settings → Advanced values (target country, default language and timezone, brand color, development mode). Only the fields you send change. It cannot change the workspace's name, plan, status, owner or members. Read the current values with `workspaceSettings.get` first.",
+        "Changes the Default Reply flow/frequency, the bot reply delay, the unanswered-message sweep switch and its lookback window, Conversions API Limited Data Use, the logo, or the Settings → Advanced values (target country, default language and timezone, brand color, development mode). Only the fields you send change. It cannot change the workspace's name, plan, status, owner or members. Read the current values with `workspaceSettings.get` first.",
       tags: ["Workspace"],
     })
     .input(updateWorkspaceSettingsRequest)

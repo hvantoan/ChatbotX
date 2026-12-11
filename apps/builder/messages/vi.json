@@ -1381,6 +1381,16 @@
     "deleteConfirmation": "Bạn có thực sự chắc chắn?\nHành động này không thể hoàn tác.\nĐiều này sẽ xóa vĩnh viễn {feature} khỏi máy chủ của chúng tôi."
   },
   "fields": {
+    "autoReplyUnrepliedEnabled": {
+      "description": "Mỗi 5 phút, worker đưa lại tin nhắn vào luồng trả lời tự động cho những hội thoại có tin cuối cùng là tin của khách mà chưa ai trả lời. Công tắc bot và trạng thái tạm dừng AI của hội thoại vẫn được tôn trọng, nên chỉ những tin bị luồng trực tiếp bỏ sót mới được trả lời.",
+      "dialogDescription": "Khi bật, tin nhắn của khách chưa được trả lời sẽ được trả lời tự động, miễn là tin đó vẫn nằm trong khoảng thời gian tra cứu và chưa có ai trả lời sau đó.",
+      "label": "Tự động trả lời tin chưa được phản hồi"
+    },
+    "autoReplyUnrepliedWindowHours": {
+      "description": "Tra cứu ngược bao nhiêu giờ (1 đến 168). Tin chưa được trả lời cũ hơn sẽ bị bỏ qua.",
+      "label": "Khoảng thời gian tra cứu",
+      "suffix": "giờ"
+    },
     "optionalHint": "(không bắt buộc)",
     "marketingMessagesConfigId": {
       "label": "ID cấu hình Marketing Messages",

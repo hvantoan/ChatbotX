@@ -87,6 +87,8 @@ const row = {
   defaultReply: null,
   defaultReplyFrequency: "allTime",
   smartResponseDelaySeconds: 10,
+  autoReplyUnrepliedEnabled: false,
+  autoReplyUnrepliedWindowHours: 24,
   capiLimitedDataUse: false,
   logo: null,
   targetCountry: "VN",
@@ -111,6 +113,8 @@ describe("/v1/workspace/settings", () => {
       defaultReply: null,
       defaultReplyFrequency: "allTime",
       smartResponseDelaySeconds: 10,
+      autoReplyUnrepliedEnabled: false,
+      autoReplyUnrepliedWindowHours: 24,
       capiLimitedDataUse: false,
       logo: null,
       targetCountry: "VN",
@@ -151,6 +155,51 @@ describe("/v1/workspace/settings", () => {
     })
     expect(result).toMatchObject({ capiLimitedDataUse: true })
     expect(result).not.toHaveProperty("name")
+  })
+
+  test("a stale client that sends only one of the two fields leaves the other untouched", async () => {
+    // A form rendered before the window field shipped still submits the switch.
+    // `undefined` must reach the service untouched: an explicit default here
+    // would silently reset a workspace's configured window.
+    service.updateSettings.mockResolvedValue({
+      ...row,
+      autoReplyUnrepliedEnabled: true,
+    })
+
+    await find("PATCH")?.handler?.({
+      context,
+      input: { autoReplyUnrepliedEnabled: true },
+    })
+
+    expect(service.updateSettings).toHaveBeenCalledWith({
+      id: "ws-1",
+      data: { autoReplyUnrepliedEnabled: true },
+    })
+    expect(
+      (service.updateSettings.mock.calls.at(-1) as [{ data: object }])[0].data,
+    ).not.toHaveProperty("autoReplyUnrepliedWindowHours")
+  })
+
+  test("the request accepts only an in-range lookback window", () => {
+    const schema = find("PATCH")?.schema
+    expect(schema?.safeParse({ autoReplyUnrepliedEnabled: true }).success).toBe(
+      true,
+    )
+    expect(
+      schema?.safeParse({ autoReplyUnrepliedWindowHours: 1 }).success,
+    ).toBe(true)
+    expect(
+      schema?.safeParse({ autoReplyUnrepliedWindowHours: 168 }).success,
+    ).toBe(true)
+    expect(
+      schema?.safeParse({ autoReplyUnrepliedWindowHours: 0 }).success,
+    ).toBe(false)
+    expect(
+      schema?.safeParse({ autoReplyUnrepliedWindowHours: 169 }).success,
+    ).toBe(false)
+    expect(
+      schema?.safeParse({ autoReplyUnrepliedWindowHours: 2.5 }).success,
+    ).toBe(false)
   })
 
   test("the request accepts only valid delays, frequencies and logo URLs", () => {

@@ -3,6 +3,7 @@
 import type { AIAgentModel, WorkspaceModel } from "@inboxos.io/database/types"
 import { DataTable } from "@inboxos.io/ui/components/data-table/data-table"
 import { DataTableToolbar } from "@inboxos.io/ui/components/data-table/data-table-toolbar"
+import { Button } from "@inboxos.io/ui/components/ui/button"
 import {
   Card,
   CardContent,
@@ -11,6 +12,7 @@ import {
   CardTitle,
 } from "@inboxos.io/ui/components/ui/card"
 import { useDataTable } from "@inboxos.io/ui/hooks/use-data-table"
+import { MessagesSquareIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { use, useMemo, useState } from "react"
@@ -21,6 +23,7 @@ import { UpdateAIAgentDialog } from "@/features/ai-agents/update-ai-agent"
 import type { listIntegrationOpenaiCompatible } from "@/features/integration-openai-compatible/queries"
 import { TemplateLockedList } from "@/features/templates/components/lock-context"
 import type { AIAgentActionOptions } from "./components/ai-actions-field"
+import { AutoReplyUnrepliedDialog } from "./components/auto-reply-unreplied-dialog"
 import { BotReplyDelayDialog } from "./components/bot-reply-delay-dialog"
 import { ChangeDefault } from "./components/change-default"
 import { CreateAIAgentDialog } from "./create-ai-agent"
@@ -55,6 +58,9 @@ export function AIAgentsTable({ workspaceId, promises }: AIAgentsTableProps) {
 
   const [rowAction, setRowAction] =
     useState<AIAgentDataTableRowAction<AIAgentModel> | null>(null)
+  // The unanswered-message sweep is a workspace setting, not a per-agent one,
+  // so its dialog is opened from the card header instead of a row menu.
+  const [autoReplyDialogOpen, setAutoReplyDialogOpen] = useState(false)
 
   const columns = useMemo(
     () =>
@@ -80,9 +86,21 @@ export function AIAgentsTable({ workspaceId, promises }: AIAgentsTableProps) {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="font-bold text-xl">{t("aiAgent.name")}</CardTitle>
-        <CardDescription>{t("aiAgent.description")}</CardDescription>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div className="space-y-1.5">
+          <CardTitle className="font-bold text-xl">
+            {t("aiAgent.name")}
+          </CardTitle>
+          <CardDescription>{t("aiAgent.description")}</CardDescription>
+        </div>
+        <Button
+          onClick={() => setAutoReplyDialogOpen(true)}
+          type="button"
+          variant="outline"
+        >
+          <MessagesSquareIcon aria-hidden className="size-4" />
+          {t("fields.autoReplyUnrepliedEnabled.label")}
+        </Button>
       </CardHeader>
       <CardContent>
         <TemplateLockedList
@@ -147,6 +165,22 @@ export function AIAgentsTable({ workspaceId, promises }: AIAgentsTableProps) {
             }}
             open={rowAction?.variant === "botReplyDelay"}
             smartResponseDelaySeconds={workspace.smartResponseDelaySeconds}
+            workspaceId={workspaceId}
+          />
+
+          <AutoReplyUnrepliedDialog
+            autoReplyUnrepliedEnabled={workspace.autoReplyUnrepliedEnabled}
+            autoReplyUnrepliedWindowHours={
+              workspace.autoReplyUnrepliedWindowHours
+            }
+            onOpenChange={setAutoReplyDialogOpen}
+            onSuccess={() => {
+              // The card is server-rendered from `workspaceService`; refreshing
+              // re-reads it, and the service invalidates the workspace cache
+              // tag on write, so this is the invalidation for these fields.
+              router.refresh()
+            }}
+            open={autoReplyDialogOpen}
             workspaceId={workspaceId}
           />
         </TemplateLockedList>
