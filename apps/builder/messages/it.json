@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Sei assolutamente sicuro?\nQuesta azione non può essere annullata.\nIl tuo {feature} verrà eliminato definitivamente dai nostri server."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "L'IA ha riscontrato un errore, quindi questa conversazione è stata trasferita al tuo team"
+    },
     "timeAgo": {
       "now": "adesso",
       "minutes": "{count} min",

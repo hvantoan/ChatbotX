@@ -5147,6 +5147,9 @@
     "backToHome": "Əsas səhifəyə qayıt"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI xəta ilə üzləşdi, ona görə bu söhbət komandanıza ötürüldü"
+    },
     "timeAgo": {
       "now": "indi",
       "minutes": "{count} dəq",

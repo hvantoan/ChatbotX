@@ -5652,6 +5652,9 @@
     "toolsGroup": "Verktyg"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI:n stötte på ett fel, så den här konversationen överlämnades till ditt team"
+    },
     "timeAgo": {
       "now": "nu",
       "minutes": "{count} min",

@@ -5652,6 +5652,9 @@
     "toolsGroup": "工具"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI 出现错误，此对话已转交给您的团队"
+    },
     "timeAgo": {
       "now": "刚刚",
       "minutes": "{count}分钟",

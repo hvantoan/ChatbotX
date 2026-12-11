@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Weet je het absoluut zeker?\nDeze actie kan niet ongedaan worden gemaakt.\nHiermee wordt je {feature} permanent van onze servers verwijderd."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "De AI ondervond een fout, dus dit gesprek is overgedragen aan je team"
+    },
     "timeAgo": {
       "now": "nu",
       "minutes": "{count} min",

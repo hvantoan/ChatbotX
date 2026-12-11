@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Ești absolut sigur?\nAceastă acțiune nu poate fi anulată.\nAceasta va șterge definitiv {feature} de pe serverele noastre."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "IA a întâmpinat o eroare, așa că această conversație a fost preluată de echipa ta"
+    },
     "timeAgo": {
       "now": "acum",
       "minutes": "{count} min",

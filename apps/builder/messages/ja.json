@@ -4442,6 +4442,9 @@
     "deleteConfirmation": "本当によろしいですか？\nこの操作は元に戻せません。\n{feature}はサーバーから完全に削除されます。"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI でエラーが発生したため、この会話はチームに引き継がれました"
+    },
     "timeAgo": {
       "now": "今",
       "minutes": "{count}分",

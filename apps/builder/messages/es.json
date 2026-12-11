@@ -4465,6 +4465,9 @@
     "backToHome": "Volver al inicio"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "La IA tuvo un error, así que esta conversación se transfirió a tu equipo"
+    },
     "timeAgo": {
       "now": "ahora",
       "minutes": "{count} min",

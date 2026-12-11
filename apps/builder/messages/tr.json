@@ -4465,6 +4465,9 @@
     "backToHome": "Ana sayfaya dön"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI bir hata ile karşılaştı, bu konuşma ekibinize devredildi"
+    },
     "timeAgo": {
       "now": "şimdi",
       "minutes": "{count} dk",

@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Er du absolutely sure?\nDenne action kan ikke være undone.\nDenne vil permanently slet din {feature} fra our servers."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI stødte på en fejl, så denne samtale blev overdraget til dit team"
+    },
     "timeAgo": {
       "now": "nu",
       "minutes": "{count} min.",
