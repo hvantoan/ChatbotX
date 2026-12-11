@@ -1,6 +1,6 @@
 {
   "name": "@hvantoan/inboxos",
-  "version": "0.0.0-dev",
+  "version": "2.2.0",
   "description": "InboxOS CLI - Command line interface for the InboxOS API",
   "repository": {
     "type": "git",
@@ -24,7 +24,7 @@
     "build": "tsdown",
     "check-types": "tsc --noEmit",
     "dev:cli": "tsx src/index.ts",
-    "prepublishOnly": "node --input-type=commonjs -e \"const v=require('./package.json').version; if (v === '0.0.0-dev') { console.error('@hvantoan/inboxos: version is the 0.0.0-dev placeholder — publish via .github/workflows/publish-cli.yml'); process.exit(1) }\"",
+    "prepublishOnly": "node --input-type=commonjs -e \"const v=require('./package.json').version; if (v === '0.0.0-dev') { console.error('@hvantoan/inboxos: refusing to publish the 0.0.0-dev placeholder — releases are published from a v* tag by .github/workflows/publish-cli.yml (see docs/deploy/release-flow.md)'); process.exit(1) }\"",
     "start": "node ./dist/index.cjs",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"

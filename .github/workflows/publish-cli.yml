@@ -1,14 +1,16 @@
 name: Publish CLI to npm
 
-# Publishes apps/cli to npmjs.com as `@hvantoan/inboxos`, in lockstep with the product
-# release tag: tag `v1.9.0` publishes `@hvantoan/inboxos@1.9.0`.
+# Publishes apps/cli to npmjs.com as `@hvantoan/inboxos`, in lockstep with the
+# product release tag: tag `v1.9.0` publishes `@hvantoan/inboxos@1.9.0`.
 #
-# The version is NOT stored in the repo. `apps/cli/package.json` holds the
-# placeholder `0.0.0-dev` and this workflow stamps the tag's version into it
-# before building, so nothing has to commit a version bump back to `main`
-# (which branch protection forbids) and the repo can never drift from npm.
-# `apps/cli/src/index.ts` reads that stamped value for `inboxos --version`
-# (the bin command stays `inboxos`; only the npm package name changed).
+# The version IS stored in the repo: `.github/workflows/auto-release.yml`
+# writes the release version into `package.json` on every merge to `main` and
+# pushes the tag, so the checked-out manifest and the tag agree. This workflow
+# still stamps the tag's version into `apps/cli/package.json` before building,
+# because a re-run of an older tag must publish that tag's version, not the
+# version of the checkout it resolves. `apps/cli/src/index.ts` reads the
+# stamped value for `inboxos --version` (the bin command stays `inboxos`; only
+# the npm package name changed).
 #
 # Quality gate: ci.yml (PR/push-to-main) and release.yml's `check` job already
 # run the repo-wide lint/types/test. This workflow cannot `needs:` a job in
@@ -20,9 +22,10 @@ name: Publish CLI to npm
 # writes an .npmrc that reads NODE_AUTH_TOKEN; the publish step exports it.
 #
 # One-time setup:
-#   1. Create an npm token that can publish `@hvantoan/inboxos` (Settings → Access
-#      Tokens on npmjs.com). If the npm account enforces 2FA on writes, the
-#      token must be permitted to bypass it or every publish fails EOTP.
+#   1. Create an npm token that can publish `@hvantoan/inboxos`
+#      (Settings → Access Tokens on npmjs.com). If the npm account enforces 2FA
+#      on writes, the token must be permitted to bypass it or every publish
+#      fails EOTP.
 #   2. Add it as a repository secret named NPM_TOKEN
 #      (Settings → Secrets and variables → Actions).
 
@@ -100,7 +103,8 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Publishing @hvantoan/inboxos@${VERSION} under dist-tag ${DIST_TAG}"
+          echo "Publishing @hvantoan/inboxos@${VERSION}" \
+            "under dist-tag ${DIST_TAG}"
 
       # Re-running a tag's workflow must not fail on E403 "cannot publish over
       # an existing version". Only guarded for tag pushes: a manual dispatch is
@@ -111,15 +115,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if npm view "@hvantoan/inboxos@${VERSION}" version >/dev/null 2>&1; then
-            echo "@hvantoan/inboxos@${VERSION} is already on npm — skipping publish."
+          if npm view "@hvantoan/inboxos@${VERSION}" version \
+            >/dev/null 2>&1; then
+            echo "@hvantoan/inboxos@${VERSION} is already on npm —" \
+              "skipping publish."
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # jq ships on ubuntu-latest. Not committed anywhere — the runner's copy of
-      # package.json is the only thing that changes.
+      # jq ships on ubuntu-latest. The stamped value lives only in the runner's
+      # copy of package.json — the tag's version, which for a release cut by
+      # auto-release is what the repo already holds.
       - name: Stamp version into apps/cli/package.json
         if: steps.guard.outputs.should_publish != 'false'
         env:

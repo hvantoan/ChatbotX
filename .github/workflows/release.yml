@@ -8,6 +8,13 @@ on:
   #   - manual dispatch → the tag path, for any other ref.
   # A branch push publishes one moving tag (its branch name); no sha tag, so a
   # deploy is `pull` + `up -d` and never a tag lookup.
+  #
+  # Production NEVER runs a branch tag: it pins the explicit version tag
+  # (`inboxos-<app>:X.Y.Z`, the same digest `latest` points at), so a deploy
+  # names exactly what it ships and a rollback is "use the previous X.Y.Z"
+  # (docs/deploy/release-flow.md). `:main` is a convenience tag only — the
+  # release commit pushed by `auto-release.yml` carries `[skip ci]`, so `:main`
+  # legitimately lags the tag by that one commit.
   # Build locally instead of waiting on CI (same Dockerfiles, root context):
   #   docker build -f apps/<app>/docker/Dockerfile -t inboxos-<app>:local .
   push:

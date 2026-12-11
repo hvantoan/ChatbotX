@@ -193,6 +193,7 @@ See **`.agents/rules/git.md`** for the full canonical rules (commit format, bran
 - Architecture decisions: `docs/adr/`
 - Broadcast audience (direct-chat-only default, reaching contacts without one by chat history with **Last interaction**, moving back to draft): `docs/broadcasts.md`
 - Messaging scaling runbook: `docs/scaling-messaging.md`
+- Release flow (auto version bump on every merge to `main`, generated `CHANGELOG.md`, tag → images/npm, `stg` fast-forward, production pinned to a `vX.Y.Z` tag, promote/rollback): `docs/deploy/release-flow.md`
 - Request flow diagrams: `docs/request-workflow.md`
 - White-label tenancy model: `docs/tenancy.md`
 - Workspace API tokens (hashing, scopes, `{{api_key}}` default token): `docs/developer/workspace-api-tokens.md`

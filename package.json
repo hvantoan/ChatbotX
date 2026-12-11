@@ -1,5 +1,6 @@
 {
   "name": "inboxos-monorepo",
+  "version": "2.2.0",
   "private": true,
   "scripts": {
     "build": "turbo build",
@@ -14,6 +15,7 @@
     "check:agent-instructions": "node scripts/sync-agent-instructions.mjs --check && node scripts/check-skills.mjs",
     "check:invariants": "node scripts/check-invariants.mjs",
     "test": "turbo run test --concurrency=2",
+    "test:release": "vitest run --config scripts/release/vitest.config.mjs",
     "test:watch": "vitest",
     "test:coverage": "turbo run test --concurrency=2 -- --coverage",
     "clean": "pnpm store prune && pnpm dlx rimraf --glob '**/{node_modules,.next,.turbo}'",
