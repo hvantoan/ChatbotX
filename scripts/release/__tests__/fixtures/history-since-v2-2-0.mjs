@@ -7,6 +7,9 @@
  * history is the thing these tests pin down, so the fixture must not be a
  * paraphrase. Regenerate with `git log --oneline v2.2.0..main`.
  */
+/** `type(scope)!:` at the start of a conventional subject. */
+const CONVENTIONAL_TYPE_PATTERN = /^([a-z]+)(?:\([^)]+\))?!?:/
+
 export const HISTORY_SINCE_V2_2_0 = [
   {
     sha: "c2201e4",
@@ -30,7 +33,8 @@ export const HISTORY_SINCE_V2_2_0 = [
   },
   {
     sha: "5dd7292",
-    subject: "fix(inbox): raise conversation list text contrast to WCAG AA (#58)",
+    subject:
+      "fix(inbox): raise conversation list text contrast to WCAG AA (#58)",
   },
   {
     sha: "77e93f7",
@@ -114,15 +118,18 @@ export const HISTORY_SINCE_V2_2_0 = [
   },
   {
     sha: "0ee0343",
-    subject: "fix(builder): keep workspace-member dialogs inside the viewport (CB-44) (#39)",
+    subject:
+      "fix(builder): keep workspace-member dialogs inside the viewport (CB-44) (#39)",
   },
   {
     sha: "efd9f4e",
-    subject: "fix(zalo-personal): refresh contact name and avatar on sync (CB-43) (#38)",
+    subject:
+      "fix(zalo-personal): refresh contact name and avatar on sync (CB-43) (#38)",
   },
   {
     sha: "4f73b12",
-    subject: "feat(zalo-personal): list a group's members from the gateway (CB-17) (#37)",
+    subject:
+      "feat(zalo-personal): list a group's members from the gateway (CB-17) (#37)",
   },
   {
     sha: "135ad4a",
@@ -131,7 +138,8 @@ export const HISTORY_SINCE_V2_2_0 = [
   },
   {
     sha: "4d7fb7b",
-    subject: "feat(master-agent): rebuild the chat popup with AI Elements markdown (CB-37) (#35)",
+    subject:
+      "feat(master-agent): rebuild the chat popup with AI Elements markdown (CB-37) (#35)",
   },
   {
     sha: "f473160",
@@ -143,7 +151,8 @@ export const HISTORY_SINCE_V2_2_0 = [
   },
   {
     sha: "7c3c718",
-    subject: "chore(ci): bump rharkor/caching-for-turbo from 2.5.2 to 2.5.4 (#30)",
+    subject:
+      "chore(ci): bump rharkor/caching-for-turbo from 2.5.2 to 2.5.4 (#30)",
   },
   {
     sha: "a261ba3",
@@ -162,7 +171,8 @@ export const HISTORY_SINCE_V2_2_0 = [
   },
   {
     sha: "7a3bd47",
-    subject: "feat(ui): unify thin themed scrollbars across the app (CB-34) (#29)",
+    subject:
+      "feat(ui): unify thin themed scrollbars across the app (CB-34) (#29)",
   },
   {
     sha: "95ccf03",
@@ -179,8 +189,10 @@ export const HISTORY_SINCE_V2_2_0 = [
 export function countTypes(commits) {
   const counts = { feat: 0, fix: 0, chore: 0 }
   for (const commit of commits) {
-    const type = /^([a-z]+)(?:\([^)]+\))?!?:/.exec(commit.subject)?.[1]
-    if (type && type in counts) counts[type] += 1
+    const type = CONVENTIONAL_TYPE_PATTERN.exec(commit.subject)?.[1]
+    if (type && type in counts) {
+      counts[type] += 1
+    }
   }
   return counts
 }

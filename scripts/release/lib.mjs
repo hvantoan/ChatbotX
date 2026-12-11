@@ -63,7 +63,23 @@ const BREAKING_FOOTER_PATTERN = /^BREAKING[ -]CHANGE:/m
 
 const RELEASE_COMMIT_PATTERN = /^chore\(release\): /
 
-const SEMVER_PATTERN = /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<pre>[\w.-]+))?$/
+/** Leading `v` on a version, as in `v2.2.0`. */
+const LEADING_V_PATTERN = /^v/
+
+/** Trailing slashes on a repository URL. */
+const TRAILING_SLASHES_PATTERN = /\/+$/
+
+/** Regex metacharacters, for escaping a version in a dynamic pattern. */
+const REGEX_SPECIAL_CHARACTERS_PATTERN = /[.*+?^${}()|[\]\\]/g
+
+/** The first release heading in a Keep a Changelog file. */
+const RELEASE_HEADING_PATTERN = /^## \[/m
+
+/** A previous `## [Unreleased]` block, heading included. */
+const UNRELEASED_BLOCK_PATTERN = /^## \[Unreleased\][^\n]*\n*/
+
+const SEMVER_PATTERN =
+  /^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-(?<pre>[\w.-]+))?$/
 
 /**
  * Turns one commit into the shape every other helper expects.
@@ -117,7 +133,7 @@ export function parseCommits(commits) {
  */
 export function withoutReleaseCommits(entries) {
   return entries.filter(
-    (entry) => !RELEASE_COMMIT_PATTERN.test(entry.subject || "")
+    (entry) => !RELEASE_COMMIT_PATTERN.test(entry.subject || ""),
   )
 }
 
@@ -153,8 +169,12 @@ export function classifyCommits(entries) {
  * @returns {"major" | "minor" | "patch"}
  */
 export function resolveBump(entries) {
-  if (entries.some((entry) => entry.breaking)) return "major"
-  if (entries.some((entry) => entry.type === "feat")) return "minor"
+  if (entries.some((entry) => entry.breaking)) {
+    return "major"
+  }
+  if (entries.some((entry) => entry.type === "feat")) {
+    return "minor"
+  }
   return "patch"
 }
 
@@ -164,10 +184,12 @@ export function resolveBump(entries) {
  * @returns {string}
  */
 export function nextVersion(baseVersion, bump) {
-  const match = SEMVER_PATTERN.exec(String(baseVersion).replace(/^v/, ""))
+  const match = SEMVER_PATTERN.exec(
+    String(baseVersion).replace(LEADING_V_PATTERN, ""),
+  )
   if (!match?.groups) {
     throw new Error(
-      `Cannot bump "${baseVersion}": expected <major>.<minor>.<patch>`
+      `Cannot bump "${baseVersion}": expected <major>.<minor>.<patch>`,
     )
   }
 
@@ -175,8 +197,12 @@ export function nextVersion(baseVersion, bump) {
   const minor = Number(match.groups.minor)
   const patch = Number(match.groups.patch)
 
-  if (bump === "major") return `${major + 1}.0.0`
-  if (bump === "minor") return `${major}.${minor + 1}.0`
+  if (bump === "major") {
+    return `${major + 1}.0.0`
+  }
+  if (bump === "minor") {
+    return `${major}.${minor + 1}.0`
+  }
   return `${major}.${minor}.${patch + 1}`
 }
 
@@ -209,7 +235,7 @@ export function renderEntry(entry, repoUrl) {
   const scope = entry.scope ? `**${entry.scope}**: ` : ""
   let reference = shortSha ? `\`${shortSha}\`` : ""
   if (shortSha && repoUrl) {
-    reference = `[\`${shortSha}\`](${repoUrl.replace(/\/+$/, "")}/commit/${shortSha})`
+    reference = `[\`${shortSha}\`](${repoUrl.replace(TRAILING_SLASHES_PATTERN, "")}/commit/${shortSha})`
   }
   const description = entry.description || entry.subject || ""
   return `- ${scope}${description}${reference ? ` (${reference})` : ""}`
@@ -231,7 +257,9 @@ export function buildChangelogSection({ version, date, entries, repoUrl }) {
 
   for (const group of CHANGELOG_GROUPS) {
     const items = groups[group.key]
-    if (!items || items.length === 0) continue
+    if (!items || items.length === 0) {
+      continue
+    }
     lines.push("", `### ${group.title}`, "")
     for (const entry of items) {
       lines.push(renderEntry(entry, repoUrl))
@@ -255,24 +283,24 @@ export function upsertChangelog(existing, { version, section }) {
     ? String(existing)
     : DEFAULT_CHANGELOG_HEADER
   const text = source.replace(/\r\n/g, "\n").trimEnd()
-  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const escaped = version.replace(REGEX_SPECIAL_CHARACTERS_PATTERN, "\\$&")
 
   if (new RegExp(`^## \\[${escaped}\\]`, "m").test(text)) {
     return { content: `${text}\n`, changed: false }
   }
 
-  const firstHeading = text.search(/^## \[/m)
+  const firstHeading = text.search(RELEASE_HEADING_PATTERN)
   const preamble =
     firstHeading === -1 ? text : text.slice(0, firstHeading).trimEnd()
   const releases = firstHeading === -1 ? "" : text.slice(firstHeading)
   // Drop the previous Unreleased block: it is re-inserted above the new
   // release, and keeping the old copy would leave two of them.
-  const olderReleases = releases
-    .replace(/^## \[Unreleased\][^\n]*\n*/, "")
-    .trimEnd()
+  const olderReleases = releases.replace(UNRELEASED_BLOCK_PATTERN, "").trimEnd()
 
   const blocks = [UNRELEASED_HEADING, section.trimEnd()]
-  if (olderReleases) blocks.push(olderReleases)
+  if (olderReleases) {
+    blocks.push(olderReleases)
+  }
 
   return {
     content: `${preamble}\n\n${blocks.join("\n\n")}\n`,

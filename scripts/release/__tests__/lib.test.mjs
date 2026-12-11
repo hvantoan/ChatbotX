@@ -12,9 +12,18 @@ import {
   upsertChangelog,
   withoutReleaseCommits,
 } from "../lib.mjs"
-import { countTypes, HISTORY_SINCE_V2_2_0 } from "./fixtures/history-since-v2-2-0.mjs"
+import {
+  countTypes,
+  HISTORY_SINCE_V2_2_0,
+} from "./fixtures/history-since-v2-2-0.mjs"
 
 const SECTION_DATE = "2026-12-11"
+
+/** `)!: ` in a subject, i.e. a scope followed by the breaking marker. */
+const BREAKING_MARKER_PATTERN = /\)!: /
+
+/** The message `nextVersion` throws for a non-semver input. */
+const SEMVER_ERROR_PATTERN = /expected <major>\.<minor>/
 
 describe("parseCommit", () => {
   it("splits a conventional subject into type, scope and description", () => {
@@ -89,10 +98,9 @@ describe("resolveBump", () => {
       fix: 11,
       chore: 3,
     })
-    expect(entries.filter((entry) => entry.breaking).map((entry) => entry.sha)).toEqual([
-      "3df335f",
-      "ec7f9cf",
-    ])
+    expect(
+      entries.filter((entry) => entry.breaking).map((entry) => entry.sha),
+    ).toEqual(["3df335f", "ec7f9cf"])
     expect(resolveBump(entries)).toBe("major")
     expect(nextVersion("2.2.0", resolveBump(entries))).toBe("3.0.0")
   })
@@ -103,7 +111,7 @@ describe("resolveBump", () => {
     // dry-run must be read before merging a breaking change.
     const withoutBang = HISTORY_SINCE_V2_2_0.map((commit) => ({
       ...commit,
-      subject: commit.subject.replace(/\)!: /, "): "),
+      subject: commit.subject.replace(BREAKING_MARKER_PATTERN, "): "),
     }))
     const entries = parseCommits(withoutBang)
 
@@ -124,7 +132,10 @@ describe("resolveBump", () => {
 
   it("resolves a chore-only fixture to a patch bump", () => {
     const entries = parseCommits([
-      { sha: "ccc3333", subject: "chore(deps): bump next from 16.1.7 to 16.2.4" },
+      {
+        sha: "ccc3333",
+        subject: "chore(deps): bump next from 16.1.7 to 16.2.4",
+      },
       { sha: "ddd4444", subject: "chore(ci): bump caching-for-turbo" },
       { sha: "eee5555", subject: "Merge branch 'main' into feat/x" },
     ])
@@ -158,8 +169,8 @@ describe("nextVersion", () => {
   })
 
   it("rejects anything that is not semver", () => {
-    expect(() => nextVersion("latest", "patch")).toThrow(/expected <major>\.<minor>/)
-    expect(() => nextVersion("", "patch")).toThrow(/expected <major>\.<minor>/)
+    expect(() => nextVersion("latest", "patch")).toThrow(SEMVER_ERROR_PATTERN)
+    expect(() => nextVersion("", "patch")).toThrow(SEMVER_ERROR_PATTERN)
   })
 })
 
@@ -182,7 +193,7 @@ describe("classifyCommits", () => {
         "chore(deps): bump next",
         "Merge pull request #1 from x/y",
         "an unconventional subject",
-      ])
+      ]),
     )
 
     expect(groups.added).toHaveLength(1)
@@ -198,7 +209,9 @@ describe("classifyCommits", () => {
   })
 
   it("lists a breaking feat under both its group and Breaking Changes", () => {
-    const groups = classifyCommits(parseCommits(["feat(license)!: remove keys"]))
+    const groups = classifyCommits(
+      parseCommits(["feat(license)!: remove keys"]),
+    )
 
     expect(groups.added).toHaveLength(1)
     expect(groups.breaking).toHaveLength(1)
@@ -211,15 +224,20 @@ describe("withoutReleaseCommits", () => {
       parseCommits([
         "chore(release): v2.3.0 [skip ci]",
         "feat(ui): add a badge",
-      ])
+      ]),
     )
 
-    expect(entries.map((entry) => entry.subject)).toEqual(["feat(ui): add a badge"])
+    expect(entries.map((entry) => entry.subject)).toEqual([
+      "feat(ui): add a badge",
+    ])
   })
 })
 
 describe("renderEntry", () => {
-  const entry = parseCommit({ sha: "c2201e473", subject: "feat(worker): retry 3x" })
+  const entry = parseCommit({
+    sha: "c2201e473",
+    subject: "feat(worker): retry 3x",
+  })
 
   it("renders scope, description and the short sha", () => {
     expect(renderEntry(entry)).toBe("- **worker**: retry 3x (`c2201e4`)")
@@ -227,7 +245,7 @@ describe("renderEntry", () => {
 
   it("links the sha when the repository is known", () => {
     expect(renderEntry(entry, "https://github.com/hvantoan/ChatbotX")).toBe(
-      "- **worker**: retry 3x ([`c2201e4`](https://github.com/hvantoan/ChatbotX/commit/c2201e4))"
+      "- **worker**: retry 3x ([`c2201e4`](https://github.com/hvantoan/ChatbotX/commit/c2201e4))",
     )
   })
 })
@@ -281,7 +299,9 @@ describe("upsertChangelog", () => {
   const section = buildChangelogSection({
     version: "2.3.0",
     date: SECTION_DATE,
-    entries: parseCommits([{ sha: "aaa1111", subject: "feat(ui): add a badge" }]),
+    entries: parseCommits([
+      { sha: "aaa1111", subject: "feat(ui): add a badge" },
+    ]),
   })
   const existing = [
     "# Changelog",
@@ -299,7 +319,10 @@ describe("upsertChangelog", () => {
   ].join("\n")
 
   it("creates the file from the default header when the changelog is missing", () => {
-    const { content, changed } = upsertChangelog("", { version: "2.3.0", section })
+    const { content, changed } = upsertChangelog("", {
+      version: "2.3.0",
+      section,
+    })
 
     expect(changed).toBe(true)
     expect(content.startsWith(DEFAULT_CHANGELOG_HEADER)).toBe(true)
@@ -333,11 +356,14 @@ describe("upsertChangelog", () => {
     const { content } = upsertChangelog(existing, { version: "2.3.0", section })
 
     expect(content).toContain("## [2.2.0] - 2026-11-30")
-    expect(content).toContain("- **stack**: run published ci images (`abc1234`)")
+    expect(content).toContain(
+      "- **stack**: run published ci images (`abc1234`)",
+    )
   })
 
   it("adds the Unreleased slot to a changelog that has none", () => {
-    const withoutUnreleased = "# Changelog\n\n## [2.2.0] - 2026-11-30\n\n### Fixed\n\n- x\n"
+    const withoutUnreleased =
+      "# Changelog\n\n## [2.2.0] - 2026-11-30\n\n### Fixed\n\n- x\n"
     const { content } = upsertChangelog(withoutUnreleased, {
       version: "2.3.0",
       section,
@@ -345,7 +371,7 @@ describe("upsertChangelog", () => {
 
     expect(content).toContain("## [Unreleased]")
     expect(content.indexOf("## [2.3.0]")).toBeLessThan(
-      content.indexOf("## [2.2.0]")
+      content.indexOf("## [2.2.0]"),
     )
   })
 
