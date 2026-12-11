@@ -5,7 +5,10 @@ import {
   MAX_GENERIC_ELEMENT_TEXT_LENGTH,
 } from "./constants"
 
-const MARKDOWN_JSON_FENCE_RE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i
+const MARKDOWN_FENCE_BLOCK_RE = /```[a-z]*\s*([\s\S]*?)```/gi
+// A stream cut mid-fence (finishReason "length") leaves the opener without a closer.
+const DANGLING_MARKDOWN_FENCE_RE = /^```[a-z]*\s*([\s\S]*)$/i
+const FIRST_JSON_OPENER_RE = /[[{]/
 
 const delaySecondsSchema = z.number().int().min(0).max(30)
 
@@ -175,37 +178,33 @@ export type RichResponseParseResult =
   | { ok: false; reason: "plain_text"; text: string }
   | { ok: false; reason: "invalid_json" | "schema_error"; text: string }
 
-export function parseRichResponse(text: string): RichResponseParseResult {
-  const stripped = stripMarkdownJsonFence(text.trim())
-  if (!stripped) {
+export function parseRichResponse(
+  text: string,
+  options: { truncated?: boolean } = {},
+): RichResponseParseResult {
+  const trimmed = text.trim()
+  if (!trimmed) {
     return { ok: false, reason: "invalid_json", text }
   }
 
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(stripped)
-  } catch {
-    const jsonPrefix = extractJsonPrefix(stripped)
-    if (jsonPrefix) {
-      try {
-        parsed = JSON.parse(jsonPrefix)
-      } catch {
-        return { ok: false, reason: "invalid_json", text }
-      }
-    } else {
-      if (looksLikePlainText(stripped)) {
-        return { ok: false, reason: "plain_text", text }
-      }
-      // Last resort: repair common JSON issues (extra/mismatched braces, trailing commas, etc.)
-      try {
-        parsed = JSON.parse(jsonrepair(stripped))
-      } catch {
-        return { ok: false, reason: "invalid_json", text }
-      }
-    }
+  // The provider hit its output-token ceiling: the text is a prefix of the real
+  // answer, so a complete-looking document may still be missing actions. Treat
+  // it as a model failure (CB-77 retries / fails over) instead of acting on it.
+  if (options.truncated) {
+    return { ok: false, reason: "invalid_json", text }
   }
 
-  const result = richResponseSchema.safeParse(parsed)
+  const candidate = extractJsonCandidate(trimmed)
+  if (!candidate) {
+    return { ok: false, reason: "plain_text", text }
+  }
+
+  const parsed = parseJsonCandidate(candidate)
+  if (!parsed.ok) {
+    return { ok: false, reason: "invalid_json", text }
+  }
+
+  const result = richResponseSchema.safeParse(parsed.value)
   if (!result.success) {
     return { ok: false, reason: "schema_error", text }
   }
@@ -213,21 +212,91 @@ export function parseRichResponse(text: string): RichResponseParseResult {
   return { ok: true, data: result.data }
 }
 
-function stripMarkdownJsonFence(text: string): string {
-  const fenceMatch = text.match(MARKDOWN_JSON_FENCE_RE)
-  return fenceMatch?.[1]?.trim() ?? text
+/**
+ * Locates the JSON document inside a reply that may carry explanatory prose
+ * and/or markdown fences around it. Returns `undefined` when the reply holds no
+ * JSON structure at all, i.e. a genuine plain-text answer.
+ */
+function extractJsonCandidate(text: string): string | undefined {
+  const body = extractFencedBody(text) ?? text
+  const openerIndex = body.search(FIRST_JSON_OPENER_RE)
+  if (openerIndex === -1) {
+    // No object/array. A bare JSON scalar (`"Hello"`, `42`) is still model
+    // JSON, so keep it out of the plain-text path instead of sending its
+    // syntax to the customer.
+    return tryParseJson(body).ok ? body.trim() : undefined
+  }
+  // Prose before the document ("Here is your response: {...}") is dropped; the
+  // balanced-prefix scan below drops prose after it.
+  return body.slice(openerIndex).trim()
 }
 
-function looksLikePlainText(text: string): boolean {
-  const trimmed = text.trim()
-  const first = trimmed.at(0)
-  if (!first || first === "{" || first === "[") {
-    return false
+function extractFencedBody(text: string): string | undefined {
+  const bodies: string[] = []
+  for (const match of text.matchAll(MARKDOWN_FENCE_BLOCK_RE)) {
+    const body = match[1]?.trim()
+    if (body) {
+      bodies.push(body)
+    }
   }
-  // Text containing brace/bracket structures is likely broken JSON wrapped in prose —
-  // treat as invalid_json to avoid sending garbled content to the user.
-  const containsJsonStructure = trimmed.includes("{") || trimmed.includes("[")
-  return !containsJsonStructure
+  const danglingBody = text.match(DANGLING_MARKDOWN_FENCE_RE)?.[1]?.trim()
+  if (danglingBody) {
+    bodies.push(danglingBody)
+  }
+  if (bodies.length === 0) {
+    return
+  }
+  return bodies.find(startsWithJsonOpener) ?? bodies[0]
+}
+
+function startsWithJsonOpener(text: string): boolean {
+  const first = text.at(0)
+  return first === "{" || first === "["
+}
+
+type JsonParseOutcome = { ok: true; value: unknown } | { ok: false }
+
+function parseJsonCandidate(candidate: string): JsonParseOutcome {
+  const wholeParse = tryParseJson(candidate)
+  if (wholeParse.ok) {
+    return wholeParse
+  }
+
+  // A balanced prefix means the model finished the document and only added
+  // trailing prose after it ("...}  Hope that helps!").
+  const balancedPrefix = extractJsonPrefix(candidate)
+  if (!balancedPrefix) {
+    // No balanced document: the output is truncated or structurally broken.
+    // `jsonrepair` would synthesize the missing closing braces for us and hand
+    // back partial `actions`, so it must never see this text (CB-81 / D3).
+    return { ok: false }
+  }
+
+  const prefixParse = tryParseJson(balancedPrefix)
+  if (prefixParse.ok) {
+    return prefixParse
+  }
+
+  // Balanced but with a syntax error inside (trailing comma, single quotes,
+  // raw newline in a string). Repair cannot invent missing structure here, so
+  // it only normalises what the model already closed (CB-81 / D1).
+  return tryParseRepairedJson(balancedPrefix)
+}
+
+function tryParseJson(text: string): JsonParseOutcome {
+  try {
+    return { ok: true, value: JSON.parse(text) }
+  } catch {
+    return { ok: false }
+  }
+}
+
+function tryParseRepairedJson(text: string): JsonParseOutcome {
+  try {
+    return { ok: true, value: JSON.parse(jsonrepair(text)) }
+  } catch {
+    return { ok: false }
+  }
 }
 
 function extractJsonPrefix(text: string): string | undefined {

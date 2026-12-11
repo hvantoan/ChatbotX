@@ -16,8 +16,8 @@ import { executeRichActions } from "../rich-response/action-executor"
 import { sendRichMessages } from "../rich-response/message-sender"
 import {
   type DirectSendTracker,
-  didStreamFinish,
   type ReplyChainSideEffects,
+  resolveStreamFinish,
 } from "../shared/reply-chain-guard"
 import type {
   ReplyAIProvider,
@@ -95,9 +95,9 @@ export async function handleRichAIReply({
     return { messageCount: 0, fullText: "" }
   })
 
-  const streamFinished = await didStreamFinish(finishReason)
-  const completedFullText = streamFinished ? fullText : ""
-  if (!streamFinished && fullText) {
+  const streamFinish = await resolveStreamFinish(finishReason)
+  const completedFullText = streamFinish.finished ? fullText : ""
+  if (!streamFinish.finished && fullText) {
     logger.warn(
       {
         provider,
@@ -126,7 +126,9 @@ export async function handleRichAIReply({
     workspaceId: conversation.workspaceId,
   })
 
-  const parseResult = parseRichResponse(completedFullText)
+  const parseResult = parseRichResponse(completedFullText, {
+    truncated: streamFinish.truncated,
+  })
 
   // The `connectUserToHuman` tool already handed off but the model left no
   // text the guard could check: send the waiting message here, otherwise the
@@ -144,11 +146,14 @@ export async function handleRichAIReply({
     salesGuardContext?.handoffTracker?.executed,
   )
   if (!parseResult.ok) {
+    // Diagnostics only: never log the model text itself (it is customer data).
     logger.warn(
       {
         workspaceId: conversation.workspaceId,
         conversationId: conversation.id,
         reason: parseResult.reason,
+        truncated: streamFinish.truncated,
+        responseLength: completedFullText.length,
       },
       "[rich-response] invalid AI rich response",
     )

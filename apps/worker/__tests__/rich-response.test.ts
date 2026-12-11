@@ -179,6 +179,97 @@ describe("rich response parser", () => {
     })
   })
 
+  test("strips markdown fences surrounded by explanatory prose", () => {
+    const result = parseRichResponse(
+      `Sure, here is the response:\n\n\`\`\`json\n{"messages":[{"message":{"text":"Hello"}}],"actions":[]}\n\`\`\`\n\nLet me know if you need anything else.`,
+    )
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { messages: [{ message: { text: "Hello" } }] },
+    })
+  })
+
+  test("extracts a JSON document that explanatory prose precedes", () => {
+    const result = parseRichResponse(
+      'Here is your response: {"messages":[{"message":{"text":"Hello"}}],"actions":[]}',
+    )
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: { messages: [{ message: { text: "Hello" } }] },
+    })
+  })
+
+  test("repairs a complete document whose internal syntax is invalid", () => {
+    const trailingComma = parseRichResponse(
+      '{"messages":[{"message":{"text":"Hello"}}],"actions":[],}',
+    )
+    expect(trailingComma).toMatchObject({ ok: true })
+
+    const singleQuotes = parseRichResponse(
+      "{'messages':[{'message':{'text':'Hello'}}],'actions':[]}",
+    )
+    expect(singleQuotes).toMatchObject({
+      ok: true,
+      data: { messages: [{ message: { text: "Hello" } }] },
+    })
+
+    // A model that emitted a literal newline inside a JSON string.
+    const unescapedNewline = parseRichResponse(
+      '{"messages":[{"message":{"text":"line one\nline two"}}],"actions":[]}',
+    )
+    expect(unescapedNewline.ok).toBe(true)
+    if (unescapedNewline.ok) {
+      expect(unescapedNewline.data.messages[0]).toMatchObject({
+        message: { text: expect.stringContaining("line one") },
+      })
+    }
+
+    const unescapedQuotes = parseRichResponse(
+      '{"messages":[{"message":{"text":"He said "hi" to me"}}],"actions":[]}',
+    )
+    expect(unescapedQuotes).toMatchObject({
+      ok: true,
+      data: { messages: [{ message: { text: 'He said "hi" to me' } }] },
+    })
+  })
+
+  test("rejects truncated JSON instead of repairing partial actions", () => {
+    expect(
+      parseRichResponse('{"messages":[{"message":{"text":"Hel'),
+    ).toMatchObject({ ok: false, reason: "invalid_json" })
+
+    expect(
+      parseRichResponse(
+        '{"messages":[{"message":{"text":"Hello"}}],"actions":[{"action":"add_tag","tag_name":"le',
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid_json" })
+
+    // Balanced inner objects but the root object never closes: `jsonrepair`
+    // would close it and hand the worker a half-hallucinated action list.
+    expect(
+      parseRichResponse(
+        '{"messages":[{"message":{"text":"Hello"}}],"actions":[{"action":"transfer_conversation_to","value":"human"}]',
+      ),
+    ).toMatchObject({ ok: false, reason: "invalid_json" })
+  })
+
+  test("rejects a structurally complete document when the stream was length-capped", () => {
+    const result = parseRichResponse(
+      '{"messages":[{"message":{"text":"Hello"}}],"actions":[]}',
+      { truncated: true },
+    )
+
+    expect(result).toMatchObject({ ok: false, reason: "invalid_json" })
+  })
+
+  test("classifies an empty document as a schema error", () => {
+    expect(
+      parseRichResponse(JSON.stringify({ messages: [], actions: [] })),
+    ).toMatchObject({ ok: false, reason: "schema_error" })
+  })
+
   test("classifies plain text and schema errors explicitly", () => {
     expect(parseRichResponse("I can help with that.")).toMatchObject({
       ok: false,
@@ -191,6 +282,12 @@ describe("rich response parser", () => {
         reason: "schema_error",
       },
     )
+
+    // A bare JSON scalar is model JSON, not prose: never send its syntax as text.
+    expect(parseRichResponse('"Hello"')).toMatchObject({
+      ok: false,
+      reason: "schema_error",
+    })
   })
 
   test("truncates button and quick reply titles longer than Messenger limit", () => {
