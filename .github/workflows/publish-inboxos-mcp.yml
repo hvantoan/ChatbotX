@@ -14,9 +14,11 @@ name: Publish @hvantoan/inboxos-mcp to npm
 # is allowed to bypass 2FA for these packages), matching publish-cli.yml.
 # Set it once in Settings → Secrets and variables → Actions → NPM_TOKEN.
 #
-# First publish note: package.json holds the `0.0.0-dev` placeholder; the
-# workflow stamps the tag's version before building, so a tag push or
-# workflow_dispatch works even for the very first version.
+# First publish note: `.github/workflows/auto-release.yml` writes the release
+# version into `apps/mcp-server/package.json` on every merge to `main`, and
+# this workflow stamps the tag's version before building — so a tag push, a
+# `workflow_dispatch`, and a re-run of an older tag all publish the version the
+# tag names.
 
 on:
   push:

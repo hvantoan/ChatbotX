@@ -167,6 +167,34 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+  # `scripts/release` is not a pnpm workspace, so `pnpm test` (turbo) never
+  # reaches it and the root vitest config never collects its files. The
+  # resolver behind `auto-release.yml` is the one piece of tooling allowed to
+  # write versions into every manifest and to cut a tag, so its unit tests get
+  # their own small job instead of riding along with a shard.
+  release-tools:
+    name: Release tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the release resolver
+        run: pnpm test:release
+
   # Tests are split into eight shards, each on its own 4-vCPU runner. Import cost,
   # not test bodies, dominates every suite (business measured `import 2812s`
   # vs `tests 86s` on CI), and a change to `database` or `business` makes

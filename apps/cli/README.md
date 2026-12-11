@@ -1766,6 +1766,6 @@ inboxos contacts message send --help    # Show options for a specific action
 
 ## Releasing (maintainers)
 
-`@hvantoan/inboxos` on npm is published automatically by `.github/workflows/publish-cli.yml` when a `v*` release tag is pushed: tag `v1.9.0` publishes `@hvantoan/inboxos@1.9.0`. A tag with a prerelease suffix (`v2.0.0-rc.1`) publishes under the `next` dist-tag instead of `latest`.
+`@hvantoan/inboxos` on npm is published automatically by `.github/workflows/publish-cli.yml` on a `v*` release tag: tag `v1.9.0` publishes `@hvantoan/inboxos@1.9.0`. A tag with a prerelease suffix (`v2.0.0-rc.1`) publishes under the `next` dist-tag instead of `latest`.
 
-`version` in `apps/cli/package.json` is intentionally the placeholder `0.0.0-dev` — the workflow stamps the tag's version in before building, so it is never committed. Do not publish by hand; use the workflow's `Run workflow` button (with `dry_run` to rehearse) if you need an off-cycle release.
+Nobody tags a release by hand: `.github/workflows/auto-release.yml` resolves the next version from the commits merged to `main`, writes it into `apps/cli/package.json` (and every other manifest) in a `chore(release): vX.Y.Z` commit, pushes the tag, and dispatches the publish workflow. The publish workflow still stamps the tag's version before building, so re-running an older tag publishes that tag's version. Do not publish by hand; the npm package and the repository therefore always name the same version. See [docs/deploy/release-flow.md](../../docs/deploy/release-flow.md).

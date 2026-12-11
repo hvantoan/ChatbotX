@@ -1,0 +1,303 @@
+name: Auto Release
+
+# Every merge to `main` cuts a complete release: the next version is resolved
+# from the commits since the last `v*` tag, written into the root and every
+# `apps/*/package.json`, recorded in `CHANGELOG.md`, committed back to `main`,
+# tagged, and announced as a GitHub Release. `stg` is fast-forwarded to the
+# release commit so the staging server always runs a published version.
+#
+# Image and npm publication stay in the workflows that already own them
+# (`release.yml`, `publish-cli.yml`, `publish-inboxos-mcp.yml`). A tag pushed
+# with the workflow's `GITHUB_TOKEN` does not start other workflows, so the
+# last step of this workflow dispatches each publisher explicitly against the
+# tag ref.
+#
+# Loop guard: the release commit is `chore(release): vX.Y.Z [skip ci]`. GitHub
+# does not start workflow runs for a push whose head commit says `[skip ci]`,
+# and every job below re-checks the message so a re-run cannot recurse.
+#
+# Production does not follow `main`: it pins an explicit `vX.Y.Z` image tag.
+# See docs/deploy/release-flow.md.
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Resolve and print the release, push nothing"
+        required: false
+        default: false
+        type: boolean
+
+# Nothing here publishes outside the release job, which asks for its own
+# wider permissions.
+permissions:
+  contents: read
+
+# Two releases must never race: the loser would resolve the same version from
+# the same tag and then fail on the tag guard, after the winner already pushed.
+# `cancel-in-progress: false` keeps a release from being killed between the tag
+# push and the GitHub Release.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_BRANCH: main
+  STAGING_BRANCH: stg
+
+jobs:
+  # The same gate a tag push runs (`release.yml` reuses ci.yml identically), so
+  # no release is ever tagged from a commit that did not type-check, lint and
+  # test. It is skipped together with the release job for a release commit.
+  check:
+    name: Quality gate
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (!startsWith(github.event.head_commit.message, 'chore(release): ')
+      && !contains(github.event.head_commit.message, '[skip ci]'))
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    name: Bump, tag and publish
+    runs-on: ubuntu-latest
+    needs: check
+    if: needs.check.result == 'success'
+    timeout-minutes: 20
+    permissions:
+      # Push the bump commit and the tag, create the GitHub Release.
+      contents: write
+      # Dispatch the image build and the two npm publishes.
+      actions: write
+    steps:
+      # Full history and tags: the resolver walks `git log` since the last
+      # release tag, and `--tags --force` repairs a locally moved tag.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Require the release branch
+        if: ${{ !inputs.dry_run }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # A manual dispatch can select any branch; pushing that branch's HEAD
+          # to `main` would be a silent merge. Dry runs may inspect any ref.
+          if [ "${BRANCH}" != "${RELEASE_BRANCH}" ]; then
+            echo "::error::Releases run from ${RELEASE_BRANCH}, not ${BRANCH}."
+            echo "::error::Use dry_run=true to inspect another branch."
+            exit 1
+          fi
+
+      - name: Resolve the release
+        id: plan
+        env:
+          REPO_URL: https://github.com/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PLAN="${RUNNER_TEMP}/release-plan.json"
+          NOTES="${RUNNER_TEMP}/release-notes.md"
+          node scripts/release/cli.mjs plan \
+            --plan-file "${PLAN}" --section-file "${NOTES}"
+
+          VERSION="$(jq -r '.version' "${PLAN}")"
+          BUMP="$(jq -r '.bump' "${PLAN}")"
+          BASE="$(jq -r '.baseVersion' "${PLAN}")"
+          COUNT="$(jq -r '.commitCount' "${PLAN}")"
+          BREAKING="$(jq -r '.breakingCommits | length' "${PLAN}")"
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "bump=${BUMP}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "Resolved **v${VERSION}** (${BUMP}) from ${COUNT} commits"
+            echo "since v${BASE}; ${BREAKING} breaking commit(s)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${BREAKING}" -gt 0 ]; then
+            jq -r '.breakingCommits[] | "- " + .' "${PLAN}" \
+              >> "$GITHUB_STEP_SUMMARY"
+            # A major bump is permanent; make each breaking commit unmissable
+            # in the run log as well as in the summary.
+            while IFS= read -r commit; do
+              echo "::warning::breaking change: ${commit}"
+            done < <(jq -r '.breakingCommits[]' "${PLAN}")
+          fi
+
+      - name: Dry run — print the release, push nothing
+        if: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          echo "### Dry run: nothing was pushed, tagged or published" \
+            >> "$GITHUB_STEP_SUMMARY"
+          cat "${RUNNER_TEMP}/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # A version tag is permanent: reusing one would rewrite a published
+      # version. The only exception is a re-run of this same release, where the
+      # tag already exists because attempt 1 pushed it — then the run resumes
+      # at the GitHub Release / stg step instead of bumping again.
+      - name: Check the tag
+        id: tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "state=new" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git merge-base --is-ancestor HEAD "${TAG}"; then
+            echo "::warning::${TAG} already exists and contains HEAD —"
+            echo "::warning::resuming this release instead of failing."
+            echo "state=existing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::${TAG} already exists on another commit."
+          echo "::error::Another merge was released first. Re-run from the"
+          echo "::error::latest ${RELEASE_BRANCH} so the range starts at the"
+          echo "::error::new tag:"
+          echo "::error::  gh workflow run auto-release.yml"
+          echo "::error::    --ref ${RELEASE_BRANCH}"
+          exit 1
+
+      - name: Bump the version and the changelog
+        if: ${{ !inputs.dry_run && steps.tag.outputs.state == 'new' }}
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          REPO_URL: https://github.com/${{ github.repository }}
+        run: node scripts/release/cli.mjs apply --version "${VERSION}"
+
+      - name: Commit and push the release commit
+        id: commit
+        if: ${{ !inputs.dry_run && steps.tag.outputs.state == 'new' }}
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          BRANCH: ${{ env.RELEASE_BRANCH }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Stage exactly what the bump wrote — never `git add -A`.
+          git add package.json CHANGELOG.md
+          for manifest in apps/*/package.json; do
+            git add "${manifest}"
+          done
+
+          if git diff --cached --quiet; then
+            echo "::warning::Nothing to commit: the repo already carries"
+            echo "::warning::${TAG}; tagging the current commit."
+          else
+            git commit -m "chore(release): ${TAG} [skip ci]"
+            git push origin "HEAD:refs/heads/${BRANCH}"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Push the tag
+        if: ${{ !inputs.dry_run && steps.tag.outputs.state == 'new' }}
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git tag -a "${TAG}" -m "Release ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Resolve the release commit
+        id: release_commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-list -n 1 "${TAG}")"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short "${SHA}")" >> "$GITHUB_OUTPUT"
+
+      # `gh release edit` on an existing release keeps a re-run idempotent:
+      # a resumed run republishes the same notes instead of failing with
+      # "release already exists".
+      - name: Publish the GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES="${RUNNER_TEMP}/release-notes.md"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --notes-file "${NOTES}"
+          else
+            gh release create "${TAG}" \
+              --title "${TAG}" \
+              --notes-file "${NOTES}" \
+              --verify-tag
+          fi
+
+      # Fast-forward only, never `--force`. `stg` must stay reachable from
+      # `main`; a rejected push means it holds a commit `main` does not, which
+      # is exactly the drift that left the `:stg` image a month stale. Failing
+      # loudly here is the whole point.
+      - name: Fast-forward the staging branch
+        if: ${{ !inputs.dry_run }}
+        env:
+          SHA: ${{ steps.release_commit.outputs.sha }}
+          SHORT: ${{ steps.release_commit.outputs.short }}
+          STAGING: ${{ env.STAGING_BRANCH }}
+        run: |
+          set -euo pipefail
+          if ! git push origin "${SHA}:refs/heads/${STAGING}"; then
+            echo "::error::Could not fast-forward ${STAGING} to ${SHORT}."
+            echo "::error::${STAGING} holds commits ${RELEASE_BRANCH} does not;"
+            echo "::error::reconcile it by hand. The :${STAGING} images stay"
+            echo "::error::stale until this is fixed."
+            exit 1
+          fi
+
+      # `environment=dev` is what a tag push would have used: the prod
+      # environment is a human promotion step, not part of the release.
+      - name: Dispatch the image build and the npm publishes
+        if: ${{ !inputs.dry_run && steps.tag.outputs.state == 'new' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref "${TAG}" -f environment=dev
+          gh workflow run publish-cli.yml --ref "${TAG}" \
+            -f version="${VERSION}" -f dry_run=false
+          gh workflow run publish-inboxos-mcp.yml --ref "${TAG}" \
+            -f version="${VERSION}" -f dry_run=false
+
+      - name: Summarize
+        if: always()
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.release_commit.outputs.short }}
+          STATE: ${{ steps.tag.outputs.state }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          STAGING: ${{ env.STAGING_BRANCH }}
+        run: |
+          {
+            echo "### ${TAG} (${STATE:-dry-run})"
+            if [ "${DRY_RUN}" = "true" ]; then
+              echo "Dry run — nothing pushed, tagged or published."
+            else
+              echo "- release commit: ${SHA}"
+              echo "- branch \`${STAGING}\` fast-forwarded to it"
+              echo "- image build and npm publishes dispatched on ${TAG}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
