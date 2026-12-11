@@ -42,6 +42,11 @@ import {
   createAgentToolStatsCollector,
 } from "./agent-tool-stats"
 import { logProviderAttempt } from "./provider-attempt-logger"
+import {
+  classifyProviderError,
+  type ProviderErrorClassification,
+  runProviderWithRetry,
+} from "./provider-retry"
 import { capProviderAttempts, didStreamFinish } from "./reply-chain-guard"
 import { createMcpTokenResolver } from "./resolve-mcp-token"
 
@@ -55,6 +60,8 @@ export type ReplyByAIProps = {
   preferredModel?: AIAgentModelConfig
   /** The inbox user who sent the running flow, for `{{admin_name}}` in the prompt. */
   sentByUserId?: string
+  /** Test seam for CB-77's per-provider backoff; defaults to a real timer. */
+  retrySleep?: (ms: number) => Promise<void>
 }
 
 export type ReplyByAIExecutionResult = {
@@ -132,32 +139,73 @@ export async function runAIAgentRunner(
   try {
     for await (const attempt of attempts) {
       const { index, provider: providerInfo, resolution: model } = attempt
-      const attemptStartedAt = Date.now()
-      const result = await runAIReplyInternal(
-        props,
-        providerInfo,
-        tools,
-        model,
-        () => mcpToolCallCount > 0,
-      )
-      const durationMs = Date.now() - attemptStartedAt
-      logProviderAttempt(
-        logger,
-        durationMs,
-        {
-          conversationId: props.conversation.id,
-          workspaceId: props.conversation.workspaceId,
-          agentId: props.aiAgent.id,
-          provider: getProviderName(providerInfo),
-          providerIndex: index,
-          configuredProviderCount: providersToRun.length,
-          durationMs,
-          responded: Boolean(result?.responded),
+      const provider = getProviderName(providerInfo)
+      const hasCommittedExternalToolEffect = () => mcpToolCallCount > 0
+
+      // CB-77: the same provider is retried before the next one is used, so a
+      // single transient failure no longer discards an agent's backup models.
+      const retry = await runProviderWithRetry<ReplyByAIExecutionResult>({
+        conversationId: props.conversation.id,
+        workspaceId: props.conversation.workspaceId,
+        provider,
+        providerIndex: index,
+        logPrefix: "[ai-agent-runner]",
+        sleep: props.retrySleep,
+        attempt: async ({ retryAttempt }) => {
+          const attemptStartedAt = Date.now()
+          // Rewritten by `runAIReplyInternal` with the real failure cause.
+          const failure: ProviderErrorClassification = {
+            retryable: true,
+            reason: "empty_completion",
+          }
+          const result = await runAIReplyInternal(
+            props,
+            providerInfo,
+            tools,
+            model,
+            hasCommittedExternalToolEffect,
+            failure,
+          )
+          const durationMs = Date.now() - attemptStartedAt
+          logProviderAttempt(
+            logger,
+            durationMs,
+            {
+              conversationId: props.conversation.id,
+              workspaceId: props.conversation.workspaceId,
+              agentId: props.aiAgent.id,
+              provider,
+              providerIndex: index,
+              retryAttempt,
+              configuredProviderCount: providersToRun.length,
+              durationMs,
+              responded: Boolean(result?.responded),
+            },
+            "[ai-agent-runner] fallback chain provider attempt",
+          )
+          if (result?.responded) {
+            return { status: "success", value: result }
+          }
+          // An MCP tool that already started may have written externally; no
+          // attempt may repeat it.
+          if (hasCommittedExternalToolEffect()) {
+            return { status: "stop", value: result ?? undefined }
+          }
+          return failure.retryable
+            ? { status: "retry", reason: failure.reason }
+            : { status: "next-provider", reason: failure.reason }
         },
-        "[ai-agent-runner] fallback chain provider attempt",
-      )
-      if (result?.responded) {
-        return result
+        beforeRetry: async () =>
+          hasCommittedExternalToolEffect()
+            ? { abort: "side_effect" }
+            : { continue: true },
+      })
+
+      if (retry.status === "success") {
+        return retry.value
+      }
+      if (retry.status === "stopped") {
+        return retry.value ?? null
       }
     }
   } finally {
@@ -173,6 +221,8 @@ async function runAIReplyInternal(
   tools: ToolSet,
   model: NonNullable<Awaited<ReturnType<typeof createAgentModel>>>,
   hasCommittedExternalToolEffect: () => boolean,
+  /** Filled in by the failure branches so the retry loop can classify them. */
+  failure: ProviderErrorClassification,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
@@ -322,6 +372,10 @@ async function runAIReplyInternal(
     return null
   } catch (error) {
     const normalizedError = normalizeError(error)
+    // A permanent failure (bad key, missing model) is not worth a 125s backoff.
+    const classification = classifyProviderError(error)
+    failure.retryable = classification.retryable
+    failure.reason = classification.reason
     logger.error(
       {
         err: normalizedError,
@@ -329,6 +383,8 @@ async function runAIReplyInternal(
         conversationId: conversation.id,
         workspaceId: conversation.workspaceId,
         hasToolActivity: hasToolActivity(),
+        retryable: classification.retryable,
+        reason: classification.reason,
       },
       "[ai-agent-runner] runAIReplyInternal failed",
     )

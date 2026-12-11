@@ -38,7 +38,11 @@ vi.mock("@inboxos.io/ai", () => ({
     totalMs: 30_000,
   },
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
+  isInvalidApiKeyError: () => false,
 
   aiTimeouts: { aiTotal: 30_000 },
 }))

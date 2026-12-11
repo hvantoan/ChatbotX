@@ -41,6 +41,23 @@ const tryAcquireMock = vi.hoisted(() =>
 const releaseMock = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock("@inboxos.io/business", () => ({
+  // CB-77: between provider retries the chain re-reads the conversation and
+  // the AI pause state. This suite keeps both "still ours".
+  conversationService: {
+    findByUncached: vi.fn(async () => ({
+      id: "conv-1",
+      workspaceId: "ws-1",
+      botEnabled: true,
+    })),
+  },
+  aiPauseService: {
+    resolve: vi.fn(async () => ({
+      paused: false,
+      reason: null,
+      resumeAt: null,
+      source: null,
+    })),
+  },
   // replyByAI resolves the model list through the workspace AI defaults first
   // (replies.ts → aiDefaultsService.resolveModels). The agents in these tests
   // always carry their own non-empty list, so mirror `resolveModelList`:
@@ -91,7 +108,11 @@ vi.mock("@inboxos.io/ai", () => ({
     totalMs: 30_000,
   },
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
+  isInvalidApiKeyError: () => false,
 
   aiProviders: { openai: "openai" },
   aiTimeouts: {
@@ -270,6 +291,7 @@ const baseProps = {
   fileOnlyTrigger: false,
   triggerMessageId: "msg-trigger-1",
   defaultReplyFrequency: "allTime" as const,
+  retrySleep: async () => undefined,
 }
 
 beforeEach(() => {
@@ -593,13 +615,13 @@ describe("replyByAI — default reply flow fallback", () => {
       currentVersionId: "v1",
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent(),
       defaultReplyFlowId: "flow-1",
     })
 
-    expect(result?.usedFallbackText).toBe(true)
+    expect(turn.result?.usedFallbackText).toBe(true)
     expect(integrationQueueAddMock).toHaveBeenCalledWith(
       "sendFlow",
       expect.objectContaining({
@@ -610,13 +632,13 @@ describe("replyByAI — default reply flow fallback", () => {
   })
 
   test("falls back to the canned help text when no default reply flow is configured", async () => {
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent(),
       defaultReplyFlowId: null,
     })
 
-    expect(result?.usedFallbackText).toBe(true)
+    expect(turn.result?.usedFallbackText).toBe(true)
     expect(integrationQueueAddMock).not.toHaveBeenCalled()
     expect(sendMessageWithRenderMock).toHaveBeenCalledWith(
       baseProps.conversation.id,
@@ -630,13 +652,13 @@ describe("replyByAI — default reply flow fallback", () => {
   test("falls back to the canned help text when the configured default reply flow is invalid", async () => {
     findByFlowMock.mockResolvedValueOnce(undefined)
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent(),
       defaultReplyFlowId: "flow-missing",
     })
 
-    expect(result?.usedFallbackText).toBe(true)
+    expect(turn.result?.usedFallbackText).toBe(true)
     expect(integrationQueueAddMock).not.toHaveBeenCalled()
     expect(sendMessageWithRenderMock).toHaveBeenCalledWith(
       baseProps.conversation.id,
@@ -655,15 +677,15 @@ describe("replyByAI — default reply flow fallback", () => {
     })
     tryAcquireMock.mockResolvedValueOnce({ result: "denied" })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent(),
       defaultReplyFlowId: "flow-1",
       defaultReplyFrequency: "oncePerHour",
     })
 
-    expect(result?.usedFallbackText).toBe(true)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.usedFallbackText).toBe(true)
+    expect(turn.result?.responded).toBe(true)
     expect(integrationQueueAddMock).not.toHaveBeenCalled()
     // Throttled → no flow enqueued AND no canned text either (silence within
     // the activation window), unlike the `skipped` (no/invalid flow) case
@@ -702,6 +724,7 @@ describe("generateAIReplyText guards", () => {
       contactInbox,
       messages: [{ role: "user", content: "hello" }],
       aiAgent: makeAIAgent({ prompt: "Base prompt" }),
+      retrySleep: async () => undefined,
     })
 
     expect(streamText).toHaveBeenCalledWith(

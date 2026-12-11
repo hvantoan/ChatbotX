@@ -1,8 +1,8 @@
 import {
+  type AiPauseState,
   aiAgentService,
   aiDefaultsService,
   aiDraftService,
-  aiPauseService,
 } from "@inboxos.io/business"
 import {
   type AIAgentModelConfig,
@@ -17,7 +17,14 @@ import type { ModelMessage } from "ai"
 import { normalizeError } from "universal-error-normalizer"
 import { isBotMessageQuotaReached } from "../../../lib/is-bot-message-quota-reached"
 import { logger } from "../../../lib/logger"
+import type { BeforeProviderRetryDecision } from "../shared/provider-retry"
 import { generateAIReplyText } from "./replies"
+import { resolveReplyTurnState } from "./turn-state"
+
+// Re-exported for the inbound path, which gates both AI call sites on one
+// decision. The implementation moved to `turn-state.ts` so `replies.ts` can
+// re-check the turn between retries without a circular import.
+export { resolveConversationAiPause } from "./turn-state"
 
 /**
  * Why a paused turn produced no suggestion. Logged, never stored: the draft row
@@ -38,21 +45,34 @@ export type PausedDraftOutcome =
   | { status: "skipped"; code: PausedDraftSkipCode }
 
 /**
- * Whether the AI agent may reply on this conversation right now, and why not.
+ * Whether a suggestion may still be worth composing after a provider backoff.
  *
- * Wraps the cached resolver so both AI call sites (the legacy default agent and
- * the Global Router dispatch) read exactly one decision per inbound job. The
- * resolver caches the workspace/channel settings for 5 minutes and reads the
- * conversation row behind its partial index, so this is cheap on the inbound
- * path.
+ * Composing a draft is expected to happen while the AI is paused or the bot is
+ * off, so the pause itself is never a reason to stop. What ends the retry is a
+ * changed situation: another job already stored this turn's suggestion, or the
+ * AI is available again, which means the live reply path owns the turn now.
  */
-export function resolveConversationAiPause(
-  conversation: Pick<ConversationModel, "id" | "workspaceId">,
-) {
-  return aiPauseService.resolve({
-    workspaceId: conversation.workspaceId,
-    conversationId: conversation.id,
-  })
+async function resolveDraftRetryDecision(input: {
+  conversationId: string
+  triggerMessageId: string
+  workspaceId: string
+}): Promise<BeforeProviderRetryDecision> {
+  const [turnState, existing] = await Promise.all([
+    resolveReplyTurnState(input),
+    aiDraftService.findByTrigger({
+      workspaceId: input.workspaceId,
+      conversationId: input.conversationId,
+      triggerMessageId: input.triggerMessageId,
+    }),
+  ])
+  if (existing) {
+    return { abort: "paused", detail: "already_drafted" }
+  }
+  if (!turnState.aborted) {
+    // The AI may answer again, so a silent suggestion for this turn is stale.
+    return { abort: "paused", detail: "ai_resumed" }
+  }
+  return { continue: true }
 }
 
 /**
@@ -76,7 +96,7 @@ export async function composePausedDraft(input: {
   contactInbox: ContactInboxModel
   triggerMessageId: string
   /** `kill_switch` and every other reason that forbids drafting at all. */
-  pausedReason: Awaited<ReturnType<typeof resolveConversationAiPause>>["reason"]
+  pausedReason: AiPauseState["reason"]
   /**
    * Builds the model messages for this turn exactly as the reply path would,
    * from the agent's resolved model list (the AI context is model-bound).
@@ -137,6 +157,14 @@ export async function composePausedDraft(input: {
       summary: context.summary,
       aiAgent,
       providers: models,
+      // A suggestion whose turn already got one (or whose bot was switched off)
+      // must not spend another 90s of retries on a stale question.
+      beforeProviderRetry: async () =>
+        await resolveDraftRetryDecision({
+          conversationId,
+          triggerMessageId,
+          workspaceId,
+        }),
     })
     if (!generated) {
       logger.info(

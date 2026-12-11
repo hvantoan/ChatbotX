@@ -80,6 +80,13 @@ import {
 } from "../shared/agent-tool-stats"
 import { logProviderAttempt } from "../shared/provider-attempt-logger"
 import {
+  type BeforeProviderRetryDecision,
+  classifyProviderError,
+  type ProviderAttemptOutcome,
+  type ProviderErrorClassification,
+  runProviderWithRetry,
+} from "../shared/provider-retry"
+import {
   capProviderAttempts,
   createReplyChainSideEffects,
   didStreamFinish,
@@ -98,6 +105,7 @@ import {
   consumeTrackingContext,
   type TrackingContextRef,
 } from "./tracking-context"
+import { isReplyTurnStillActive } from "./turn-state"
 
 export type ReplyByAIProps = {
   conversation: ConversationModel
@@ -125,6 +133,11 @@ export type ReplyByAIProps = {
    * mode a local canned reply must not mark the destination as handled.
    */
   callerOwnsFallback?: boolean
+  /**
+   * Test seam for CB-77's per-provider backoff: defaults to a real timer, so a
+   * unit test can assert the 5s/30s/90s schedule without waiting 125s.
+   */
+  retrySleep?: (ms: number) => Promise<void>
 }
 
 export type ReplyByAIExecutionResult = {
@@ -136,6 +149,25 @@ export type ReplyByAIExecutionResult = {
     actionToolAvailable: boolean
     actionToolCalled: boolean
   }
+}
+
+/**
+ * How one inbound turn ended, for the caller that decides what comes next
+ * (fallback flow today, handoff messaging in CB-78).
+ *
+ * `pausedOrBotOff` is not a failure: a human who replied, paused the AI or
+ * switched the bot off while the chain was in backoff made this turn theirs, so
+ * nothing may answer it afterwards.
+ */
+export type ReplyTurnOutcome =
+  | "responded"
+  | "sideEffectStopped"
+  | "pausedOrBotOff"
+  | "exhausted"
+
+export type ReplyByAITurnResult = {
+  result: null | ReplyByAIExecutionResult
+  outcome: ReplyTurnOutcome
 }
 
 export type { ReplyAIProvider } from "../../../lib/ai/reply-model"
@@ -196,9 +228,125 @@ async function runAIReplyFallback(
   }
 }
 
+type ReplyAttemptValue = {
+  result: null | ReplyByAIExecutionResult
+  startedAt: number
+}
+
+/**
+ * One attempt of one provider: run it, log it, and tell the retry loop what the
+ * outcome means (answered / stop the chain / retry / move on).
+ *
+ * Extracted from `replyByAI` so the chain's control flow stays readable: the
+ * loop owns retries and failover, this owns the attempt's contract.
+ */
+async function runReplyAttempt(input: {
+  chain: ReplyChainSideEffects
+  configuredProviderCount: number
+  modelConfig: {
+    model: LanguageModel
+    providerInstance?: AIProviderInstance
+  }
+  provider: ReplyAIProvider
+  providerIndex: number
+  providerInfo: AIAgentModelConfig
+  props: ReplyByAIProps
+  retryAttempt: number
+}): Promise<ProviderAttemptOutcome<ReplyAttemptValue>> {
+  const {
+    chain,
+    configuredProviderCount,
+    modelConfig,
+    provider,
+    providerIndex,
+    providerInfo,
+    props,
+    retryAttempt,
+  } = input
+  const { aiAgent, conversation } = props
+  const attemptStartedAt = Date.now()
+  // Rewritten by `runAIReply` as it learns why the attempt produced no answer;
+  // the default covers an attempt that returned nothing at all.
+  const failure: ProviderErrorClassification = {
+    retryable: true,
+    reason: "empty_completion",
+  }
+  const result = await runAIReply(
+    props,
+    providerInfo,
+    chain,
+    modelConfig,
+    failure,
+  )
+  const durationMs = Date.now() - attemptStartedAt
+  // `responded: false` and `null` are both logged at the right level inside
+  // runAIReply, so this summary stays a debug-level attempt record.
+  logProviderAttempt(
+    logger,
+    durationMs,
+    {
+      conversationId: conversation.id,
+      workspaceId: conversation.workspaceId,
+      agentId: aiAgent.id,
+      provider,
+      providerIndex,
+      retryAttempt,
+      configuredProviderCount,
+      durationMs,
+      responded: Boolean(result?.responded),
+    },
+    "[automated-response] fallback chain provider attempt",
+  )
+
+  if (result?.responded) {
+    return { status: "success", value: { result, startedAt: attemptStartedAt } }
+  }
+  // Safety net: runAIReply already reports a committed side effect as
+  // `responded`, so reaching here means something changed customer-visible state
+  // outside its accounting. Never retry or fail over regardless — a second
+  // attempt would duplicate the delivery or the handoff.
+  if (hasCommittedReplySideEffects(chain)) {
+    logger.error(
+      {
+        conversationId: conversation.id,
+        workspaceId: conversation.workspaceId,
+        agentId: aiAgent.id,
+        provider,
+        providerIndex,
+        retryAttempt,
+      },
+      "[automated-response] fallback chain stopped after a committed side effect",
+    )
+    return {
+      status: "stop",
+      value: {
+        result: buildSideEffectCommittedResult({
+          provider,
+          modelId: providerInfo.model,
+          toolStats: emptyReplyToolStats(),
+        }),
+        startedAt: attemptStartedAt,
+      },
+    }
+  }
+  if (result && hasRecordedToolActivity(result.toolStats)) {
+    // A read-only tool already ran and the model then produced no answer. Keep
+    // that result as the deferred fallback candidate and let the next provider
+    // try instead of repeating the lookups here.
+    return {
+      status: "next-provider",
+      reason: "tool_activity_without_text",
+      value: { result, startedAt: attemptStartedAt },
+    }
+  }
+  return failure.retryable
+    ? { status: "retry", reason: failure.reason }
+    : { status: "next-provider", reason: failure.reason }
+}
+
 export async function replyByAI(
   props: ReplyByAIProps,
-): Promise<null | ReplyByAIExecutionResult> {
+): Promise<ReplyByAITurnResult> {
   const { aiAgent, conversation } = props
   // An agent's own list wins; an empty one inherits the workspace LLM default.
   const providers = await aiDefaultsService.resolveModels({
@@ -232,55 +380,83 @@ export async function replyByAI(
   for await (const attempt of attempts) {
     const { index, provider: providerInfo, resolution: modelConfig } = attempt
     providerAttemptCount += 1
-    const attemptStartedAt = Date.now()
-    const result = await runAIReply(props, providerInfo, chain, modelConfig)
-    const durationMs = Date.now() - attemptStartedAt
-    // A `null` result can also mean the provider was intentionally skipped
-    // (not configured / auto-reply off) or an empty completion / error —
-    // those are already logged at the right level inside
-    // runAIReply/createReplyModel, so this summary log shouldn't re-flag
-    // them as warnings.
-    logProviderAttempt(
-      logger,
-      durationMs,
-      {
-        conversationId: conversation.id,
-        workspaceId: conversation.workspaceId,
-        agentId: aiAgent.id,
-        provider: getProviderName(providerInfo),
-        providerIndex: index,
-        configuredProviderCount: providers.length,
-        durationMs,
-        responded: Boolean(result?.responded),
+    const provider = getProviderName(providerInfo)
+
+    // CB-77: this provider gets its own 5s → 30s → 90s retries before the next
+    // one is loaded, so a momentary 429 or a dropped socket no longer spends the
+    // whole fallback list on one bad minute.
+    const retry = await runProviderWithRetry<ReplyAttemptValue>({
+      conversationId: conversation.id,
+      workspaceId: conversation.workspaceId,
+      provider,
+      providerIndex: index,
+      logPrefix: "[automated-response]",
+      sleep: props.retrySleep,
+      attempt: async ({ retryAttempt }) =>
+        await runReplyAttempt({
+          chain,
+          configuredProviderCount: providers.length,
+          modelConfig,
+          provider,
+          providerIndex: index,
+          providerInfo,
+          props,
+          retryAttempt,
+        }),
+      // Runs after each backoff sleep: by then the customer's message may have
+      // waited 90s, so a human reply (which pauses the AI) or a bot switch-off
+      // must end the chain before another model call goes out.
+      beforeRetry: async () => {
+        if (hasCommittedReplySideEffects(chain)) {
+          return { abort: "side_effect" }
+        }
+        const turn = await isReplyTurnStillActive({
+          conversationId: conversation.id,
+          workspaceId: conversation.workspaceId,
+          logPrefix: "[automated-response]",
+        })
+        return turn.active ? { continue: true } : { abort: "paused" }
       },
-      "[automated-response] fallback chain provider attempt",
-    )
-    if (result?.responded) {
-      return result
+    })
+
+    if (retry.status === "success") {
+      return { result: retry.value.result, outcome: "responded" }
     }
-    if (result && hasRecordedToolActivity(result.toolStats)) {
-      deferredToolFallback = { result, startedAt: attemptStartedAt }
+    if (retry.status === "stopped") {
+      return {
+        result: retry.value?.result ?? null,
+        outcome: "sideEffectStopped",
+      }
     }
-    // Safety net: runAIReply already reports a committed side effect as
-    // `responded`, so reaching here means something changed customer-visible
-    // state outside its accounting. Never fail over regardless — a second
-    // provider would duplicate the delivery or the handoff.
-    if (hasCommittedReplySideEffects(chain)) {
-      logger.error(
+    if (retry.status === "aborted") {
+      if (retry.reason === "side_effect") {
+        return {
+          result: buildSideEffectCommittedResult({
+            provider,
+            modelId: providerInfo.model,
+            toolStats: emptyReplyToolStats(),
+          }),
+          outcome: "sideEffectStopped",
+        }
+      }
+      logger.warn(
         {
           conversationId: conversation.id,
           workspaceId: conversation.workspaceId,
           agentId: aiAgent.id,
-          provider: getProviderName(providerInfo),
+          provider,
           providerIndex: index,
+          providerAttemptCount,
         },
-        "[automated-response] fallback chain stopped after a committed side effect",
+        "[automated-response] reply chain aborted: the AI no longer owns this turn",
       )
-      return buildSideEffectCommittedResult({
-        provider: getProviderName(providerInfo),
-        modelId: providerInfo.model,
-        toolStats: emptyReplyToolStats(),
-      })
+      return { result: null, outcome: "pausedOrBotOff" }
+    }
+    if (retry.status === "next-provider" && retry.value?.result) {
+      deferredToolFallback = {
+        result: retry.value.result,
+        startedAt: retry.value.startedAt,
+      }
     }
   }
 
@@ -290,9 +466,12 @@ export async function replyByAI(
       startTime: deferredToolFallback.startedAt,
     })
     return {
-      ...deferredToolFallback.result,
-      responded: true,
-      usedFallbackText: true,
+      result: {
+        ...deferredToolFallback.result,
+        responded: true,
+        usedFallbackText: true,
+      },
+      outcome: "responded",
     }
   }
 
@@ -306,7 +485,7 @@ export async function replyByAI(
     },
     "[automated-response] all fallback providers exhausted without a response",
   )
-  return null
+  return { result: null, outcome: "exhausted" }
 }
 
 export type GenerateAIReplyProps = {
@@ -322,6 +501,14 @@ export type GenerateAIReplyProps = {
    * Omitted by the comment/story callers, which use the agent's own list.
    */
   providers?: AIAgentModelConfig[]
+  /**
+   * Re-checked between provider retries. A generate-only caller that owns a
+   * turn-scoped record (the paused-turn drafter) aborts a retry once that record
+   * exists or the turn no longer needs a suggestion.
+   */
+  beforeProviderRetry?: () => Promise<BeforeProviderRetryDecision>
+  /** Test seam for CB-77's per-provider backoff; defaults to a real timer. */
+  retrySleep?: (ms: number) => Promise<void>
 }
 
 export type GeneratedAIReply = {
@@ -418,95 +605,128 @@ export async function generateAIReplyText(
     ? `Conversation Context: ${summary}\n\n${baseSystemPrompt}`
     : baseSystemPrompt
   const guardedSystemPrompt = buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
+  const beforeProviderRetry = props.beforeProviderRetry
 
   for await (const attempt of attempts) {
     const { provider: providerInfo, resolution: modelConfig } = attempt
     const provider = getProviderName(providerInfo)
-    // A fresh controller and budget per attempt: a provider that hangs must not
-    // consume the next provider's time.
-    const attemptController = new AbortController()
-    const attemptTimeoutId = setTimeout(
-      () => attemptController.abort(),
-      aiProviderAttemptTimeouts.totalMs,
-    )
 
-    try {
-      const result = await streamText({
-        model: modelConfig.model,
-        instructions: guardedSystemPrompt,
-        messages,
-        maxOutputTokens: aiAgent.maxOutputTokens,
-        temperature: aiAgent.temperature,
-        tools: {},
-        toolChoice: "none",
-        stopWhen: isStepCount(1),
-        timeout: {
-          totalMs: aiProviderAttemptTimeouts.totalMs,
-          stepMs: aiProviderAttemptTimeouts.stepMs,
-          firstChunkMs: aiProviderAttemptTimeouts.firstChunkMs,
-          chunkMs: aiProviderAttemptTimeouts.chunkMs,
-        },
-        // Failover is explicit here: the AI SDK's own retries would spend the
-        // same provider's budget twice before the next provider is tried.
-        maxRetries: 0,
-        abortSignal: attemptController.signal,
-      })
-
-      const { fullText } = await processStreamingText(
-        result.textStream,
-        async () => {
-          // generate-only: never send
-        },
-        { sendParts: false },
-      ).catch((streamError) => {
-        logger.error(
-          {
-            provider,
-            modelId: providerInfo.model,
-            conversationId: conversation.id,
-            err: normalizeError(streamError),
-          },
-          "[comment-ai-reply] processStreamingText threw error",
+    const retry = await runProviderWithRetry<GeneratedAIReply>({
+      conversationId: conversation.id,
+      workspaceId: conversation.workspaceId,
+      provider,
+      providerIndex: attempt.index,
+      logPrefix: "[comment-ai-reply]",
+      sleep: props.retrySleep,
+      attempt: async ({ retryAttempt }) => {
+        // A fresh controller and budget per attempt: a provider that hangs must
+        // not consume the next attempt's time.
+        const attemptController = new AbortController()
+        const attemptTimeoutId = setTimeout(
+          () => attemptController.abort(),
+          aiProviderAttemptTimeouts.totalMs,
         )
-        return { fullText: "" }
-      })
 
-      const streamFinished = await didStreamFinish(result.finishReason)
-      if (!streamFinished) {
-        logger.warn(
-          {
-            provider,
-            modelId: providerInfo.model,
-            conversationId: conversation.id,
-          },
-          "[comment-ai-reply] timed-out provider stream discarded before failover",
-        )
-        continue
-      }
+        try {
+          const result = await streamText({
+            model: modelConfig.model,
+            instructions: guardedSystemPrompt,
+            messages,
+            maxOutputTokens: aiAgent.maxOutputTokens,
+            temperature: aiAgent.temperature,
+            tools: {},
+            toolChoice: "none",
+            stopWhen: isStepCount(1),
+            timeout: {
+              totalMs: aiProviderAttemptTimeouts.totalMs,
+              stepMs: aiProviderAttemptTimeouts.stepMs,
+              firstChunkMs: aiProviderAttemptTimeouts.firstChunkMs,
+              chunkMs: aiProviderAttemptTimeouts.chunkMs,
+            },
+            // Failover is explicit here: the AI SDK's own retries would spend
+            // the same provider's budget twice before the next provider is tried.
+            maxRetries: 0,
+            abortSignal: attemptController.signal,
+          })
 
-      const text = fullText.trim()
-      if (text) {
-        return {
-          text,
-          provider,
-          modelId: providerInfo.model,
+          const { fullText } = await processStreamingText(
+            result.textStream,
+            async () => {
+              // generate-only: never send
+            },
+            { sendParts: false },
+          ).catch((streamError) => {
+            logger.error(
+              {
+                provider,
+                modelId: providerInfo.model,
+                conversationId: conversation.id,
+                retryAttempt,
+                err: normalizeError(streamError),
+              },
+              "[comment-ai-reply] processStreamingText threw error",
+            )
+            return { fullText: "" }
+          })
+
+          const streamFinished = await didStreamFinish(result.finishReason)
+          if (!streamFinished) {
+            logger.warn(
+              {
+                provider,
+                modelId: providerInfo.model,
+                conversationId: conversation.id,
+                retryAttempt,
+              },
+              "[comment-ai-reply] timed-out provider stream discarded before the next attempt",
+            )
+            return { status: "retry", reason: "attempt_timeout" }
+          }
+
+          const text = fullText.trim()
+          if (text) {
+            return {
+              status: "success",
+              value: { text, provider, modelId: providerInfo.model },
+            }
+          }
+          return { status: "retry", reason: "empty_completion" }
+        } catch (error) {
+          // Model resolution or stream initialisation failed. A permanent cause
+          // (bad key, missing model) must not spend the provider's backoff.
+          const classification = classifyProviderError(error)
+          logger.error(
+            {
+              provider,
+              modelId: providerInfo.model,
+              conversationId: conversation.id,
+              workspaceId: conversation.workspaceId,
+              retryAttempt,
+              retryable: classification.retryable,
+              reason: classification.reason,
+              err: normalizeError(error),
+            },
+            "[comment-ai-reply] provider attempt failed",
+          )
+          return classification.retryable
+            ? { status: "retry", reason: classification.reason }
+            : { status: "next-provider", reason: classification.reason }
+        } finally {
+          clearTimeout(attemptTimeoutId)
         }
-      }
-    } catch (error) {
-      // Model resolution or stream initialisation failed for this provider:
-      // log it and let the next provider try instead of aborting the chain.
-      logger.error(
-        {
-          provider,
-          modelId: providerInfo.model,
-          conversationId: conversation.id,
-          workspaceId: conversation.workspaceId,
-          err: normalizeError(error),
-        },
-        "[comment-ai-reply] provider attempt failed, trying next",
-      )
-    } finally {
-      clearTimeout(attemptTimeoutId)
+      },
+      // The paused-turn drafter passes a check so a suggestion whose turn was
+      // already drafted is not re-generated through the whole backoff.
+      beforeRetry: beforeProviderRetry
+        ? async () => await beforeProviderRetry()
+        : undefined,
+    })
+
+    if (retry.status === "success") {
+      return retry.value
+    }
+    if (retry.status === "aborted") {
+      return null
     }
   }
 
@@ -923,6 +1143,12 @@ async function runAIReply(
     model: LanguageModel
     providerInstance?: AIProviderInstance
   },
+  /**
+   * Filled in by every branch that ends the attempt without an answer, so the
+   * retry loop can tell a transient failure (retry this provider) from a
+   * permanent one (move on immediately).
+   */
+  failure: ProviderErrorClassification,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
@@ -1213,6 +1439,12 @@ async function runAIReply(
             : undefined,
       })
       logActionToolSelection()
+      if (!richResult) {
+        // Broken or missing rich JSON: another sample from the same provider can
+        // parse, so this is retryable rather than a provider failure.
+        failure.retryable = true
+        failure.reason = "invalid_rich_json"
+      }
       return richResult
     }
 
@@ -1257,6 +1489,8 @@ async function runAIReply(
     const completedFullText =
       streamFinished || chain.sentPartCount > 0 ? fullText : ""
     if (!streamFinished && fullText && chain.sentPartCount === 0) {
+      failure.retryable = true
+      failure.reason = "attempt_timeout"
       logger.warn(
         {
           provider,
@@ -1433,6 +1667,9 @@ async function runAIReply(
       },
       "[automated-response] AI produced an empty completion (no text, no tool calls)",
     )
+    // No answer but no side effect either: the provider is free to try again.
+    failure.retryable = true
+    failure.reason = "empty_completion"
     if (hasCommittedReplySideEffects(chain)) {
       // Something this attempt did already reached the customer or changed the
       // conversation, so a second provider must not run.
@@ -1445,12 +1682,19 @@ async function runAIReply(
     return null
   } catch (error) {
     const normalizedError = normalizeError(error)
+    // Permanent failures (bad key, missing model, rejected payload) skip the
+    // 5s/30s/90s backoff and move straight to the next provider.
+    const classification = classifyProviderError(error)
+    failure.retryable = classification.retryable
+    failure.reason = classification.reason
     logger.error(
       {
         err: normalizedError,
         provider,
         conversationId: conversation.id,
         workspaceId: conversation.workspaceId,
+        retryable: classification.retryable,
+        reason: classification.reason,
       },
       "[automated-response] runAIReply failed",
     )

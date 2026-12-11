@@ -72,7 +72,11 @@ vi.mock("@inboxos.io/ai", () => ({
     totalMs: 30_000,
   },
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
+  isInvalidApiKeyError: () => false,
 
   aiProviders: { openai: "openai" },
   aiTimeouts: {
@@ -128,6 +132,23 @@ vi.mock("@inboxos.io/ai/server", () => ({
 }))
 
 vi.mock("@inboxos.io/business", () => ({
+  // CB-77: between provider retries the chain re-reads the conversation and
+  // the AI pause state. This suite keeps both "still ours".
+  conversationService: {
+    findByUncached: vi.fn(async () => ({
+      id: "conv-1",
+      workspaceId: "ws-1",
+      botEnabled: true,
+    })),
+  },
+  aiPauseService: {
+    resolve: vi.fn(async () => ({
+      paused: false,
+      reason: null,
+      resumeAt: null,
+      source: null,
+    })),
+  },
   // replyByAI resolves the model list through the workspace AI defaults first
   // (replies.ts → aiDefaultsService.resolveModels). The agents in these tests
   // always carry their own non-empty list, so mirror `resolveModelList`:
@@ -301,6 +322,7 @@ const baseProps = {
   messages: [] as ModelMessage[],
   fileOnlyTrigger: false,
   triggerMessageId: "msg-trigger-1",
+  retrySleep: async () => undefined,
 }
 
 // ---------------------------------------------------------------------------
@@ -381,12 +403,12 @@ describe("replyByAI — rich mode routing", () => {
       actions: [{ action: "add_tag", tag_name: "lead" }],
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
     expect(sendRichMessagesMock).toHaveBeenCalledOnce()
     expect(sendRichMessagesMock).toHaveBeenCalledWith(
       expect.any(Array),
@@ -406,12 +428,12 @@ describe("replyByAI — rich mode routing", () => {
   test("plain_text AI response → sendMessageAndWait called, responded: true", async () => {
     state.aiResponseText = "I can help you with that!"
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
     expect(sendMessageAndWaitMock).toHaveBeenCalledWith(
       "conv-1",
       "I can help you with that!",
@@ -430,12 +452,12 @@ describe("replyByAI — rich mode routing", () => {
     // Valid JSON but wrong schema (missing messages AND actions)
     state.aiResponseText = JSON.stringify({ unrelated_key: "value" })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result).toBeNull()
+    expect(turn.result).toBeNull()
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
     expect(sendRichMessagesMock).not.toHaveBeenCalled()
     expect(executeRichActionsMock).not.toHaveBeenCalled()
@@ -451,7 +473,7 @@ describe("replyByAI — rich mode routing", () => {
     )
   })
 
-  test("truncated JSON response → no messages/actions sent, attempt retried on the backup provider", async () => {
+  test("truncated JSON response → no messages/actions sent, attempt retried on the same provider", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     const truncatedText =
       '{"messages":[{"message":{"text":"Hello"}}],"actions":[{"action":"add_tag","tag_name":"le'
@@ -469,7 +491,7 @@ describe("replyByAI — rich mode routing", () => {
         messageCount: 1,
       } as never)
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: true,
@@ -480,16 +502,17 @@ describe("replyByAI — rich mode routing", () => {
       }),
     })
 
-    // The truncated action must never execute; the parsed backup answer does.
+    // The truncated action must never execute; the parsed answer from the
+    // retry does. CB-77 retries this provider before touching the backup.
     expect(streamText).toHaveBeenCalledTimes(2)
     expect(executeRichActionsMock).toHaveBeenCalledOnce()
     expect(executeRichActionsMock).toHaveBeenCalledWith([], expect.any(Object))
     expect(sendRichMessagesMock).toHaveBeenCalledOnce()
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
-    expect(result?.modelId).toBe("gpt-4.1")
+    expect(turn.result?.modelId).toBe("gpt-4o")
   })
 
-  test("length-capped rich response is rejected and the backup provider answers", async () => {
+  test("length-capped rich response is rejected and the retry answers", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     const completeRichText = JSON.stringify({
       messages: [{ message: { text: "Complete answer" } }],
@@ -514,7 +537,7 @@ describe("replyByAI — rich mode routing", () => {
         finishReason: Promise.resolve("stop"),
       } as never)
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: true,
@@ -531,7 +554,7 @@ describe("replyByAI — rich mode routing", () => {
       "[rich-response] invalid AI rich response",
     )
     expect(sendRichMessagesMock).toHaveBeenCalledOnce()
-    expect(result?.modelId).toBe("gpt-4.1")
+    expect(turn.result?.modelId).toBe("gpt-4o")
   })
 
   test("missing triggerMessageId → rich mode disabled warning logged", async () => {
@@ -567,12 +590,12 @@ describe("replyByAI — rich mode routing", () => {
     })
     executeRichActionsMock.mockResolvedValueOnce({ executed: 1, failed: [] })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
     expect(executeRichActionsMock).toHaveBeenCalledOnce()
     expect(sendRichMessagesMock).not.toHaveBeenCalled()
     expect(emitMock).toHaveBeenCalledWith(
@@ -600,17 +623,21 @@ describe("replyByAI — rich mode routing", () => {
       ],
       actions: [],
     })
-    sendRichMessagesMock.mockResolvedValueOnce({ enqueued: 0, skipped: 1 })
-    executeRichActionsMock.mockResolvedValueOnce({ executed: 0, failed: [] })
+    // Every retry must reproduce "nothing sendable": CB-77 retries an attempt
+    // that reached no customer.
+    sendRichMessagesMock.mockResolvedValue({ enqueued: 0, skipped: 1 })
+    executeRichActionsMock.mockResolvedValue({ executed: 0, failed: [] })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result).toBeNull()
-    expect(sendRichMessagesMock).toHaveBeenCalledOnce()
-    expect(executeRichActionsMock).toHaveBeenCalledOnce()
+    expect(turn.result).toBeNull()
+    expect(turn.outcome).toBe("exhausted")
+    // First attempt plus the three CB-77 retries.
+    expect(sendRichMessagesMock).toHaveBeenCalledTimes(4)
+    expect(executeRichActionsMock).toHaveBeenCalledTimes(4)
     expect(appendHistoryMock).not.toHaveBeenCalled()
   })
 
@@ -623,12 +650,12 @@ describe("replyByAI — rich mode routing", () => {
       failed: [{ action: "send_flow", reason: "Flow not found" }],
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
 
-    expect(result).toBeNull()
+    expect(turn.result).toBeNull()
     expect(sendRichMessagesMock).not.toHaveBeenCalled()
     expect(appendHistoryMock).not.toHaveBeenCalled()
     expect(warnMock).toHaveBeenCalledWith(
@@ -642,7 +669,7 @@ describe("replyByAI — rich mode routing", () => {
   test("empty plain_text response → no message sent, null returned", async () => {
     state.aiResponseText = "   " // whitespace only, not a valid JSON
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({ isRichResponse: true }),
     })
@@ -650,10 +677,10 @@ describe("replyByAI — rich mode routing", () => {
     // whitespace-only text: parseRichResponse returns plain_text but text.trim() is empty
     // → no sendMessageAndWait, falls through to null
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
-    expect(result).toBeNull()
+    expect(turn.result).toBeNull()
   })
 
-  test("discards a timed-out partial rich response and tries the backup", async () => {
+  test("discards a timed-out partial rich response and retries the provider", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     const completeRichText = JSON.stringify({
       messages: [{ message: { text: "Complete answer" } }],
@@ -678,7 +705,7 @@ describe("replyByAI — rich mode routing", () => {
         finishReason: Promise.resolve("stop"),
       } as never)
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: true,
@@ -692,7 +719,7 @@ describe("replyByAI — rich mode routing", () => {
     expect(streamText).toHaveBeenCalledTimes(2)
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
     expect(sendRichMessagesMock).toHaveBeenCalledOnce()
-    expect(result?.modelId).toBe("gpt-4.1")
+    expect(turn.result?.modelId).toBe("gpt-4o")
   })
 })
 
@@ -722,7 +749,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
   test("runs an enabled auto-reply OpenAI-compatible provider", async () => {
     state.aiResponseText = "Hello from compatible"
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: false,
@@ -736,7 +763,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
       }),
     })
 
-    expect(result?.provider).toBe("openaiCompatible")
+    expect(turn.result?.provider).toBe("openaiCompatible")
     expect(findOpenaiCompatibleMock).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       id: "dynamic-1",
@@ -761,7 +788,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
       enabled: true,
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: false,
@@ -776,7 +803,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
       }),
     })
 
-    expect(result?.provider).toBe("openai")
+    expect(turn.result?.provider).toBe("openai")
     expect(createOpenaiCompatibleModelInstanceMock).not.toHaveBeenCalled()
     expect(getAIIntegrationInDBMock).toHaveBeenCalledWith({
       workspaceId: "ws-1",
@@ -789,7 +816,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
   test("keeps native provider priority when native provider appears first", async () => {
     state.aiResponseText = "Hello from native"
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         isRichResponse: false,
@@ -804,7 +831,7 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
       }),
     })
 
-    expect(result?.provider).toBe("openai")
+    expect(turn.result?.provider).toBe("openai")
     expect(findOpenaiCompatibleMock).not.toHaveBeenCalled()
     expect(createOpenaiCompatibleModelInstanceMock).not.toHaveBeenCalled()
     expect(createAIProviderInstanceMock).toHaveBeenCalled()

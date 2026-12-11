@@ -3,8 +3,12 @@ import { MockLanguageModelV4, simulateReadableStream } from "ai/test"
 import { describe, expect, test } from "vitest"
 import {
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
+  AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS,
+  AI_PROVIDER_MAX_RETRIES,
+  AI_PROVIDER_RETRY_BACKOFF_MS,
   aiProviderAttemptTimeouts,
   aiProviderChainTimeoutMs,
+  aiProviderRetryBudgetMs,
   aiTimeouts,
 } from "../src/constants"
 
@@ -71,9 +75,24 @@ describe("aiProviderAttemptTimeouts", () => {
   test("bounds a whole reply chain so a lock lease can cover it", () => {
     expect(AI_PROVIDER_CHAIN_MAX_ATTEMPTS).toBe(5)
     expect(aiProviderChainTimeoutMs).toBe(
-      aiProviderAttemptTimeouts.totalMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
+      Math.min(
+        aiProviderRetryBudgetMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
+        AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS,
+      ),
     )
-    expect(aiProviderChainTimeoutMs).toBe(150_000)
+    // CB-77: a chain may retry each provider, so the honest worst case is no
+    // longer one attempt per provider.
+    expect(aiProviderChainTimeoutMs).toBe(AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS)
+  })
+
+  test("budgets three retries per provider at 5s, 30s and 90s", () => {
+    expect(AI_PROVIDER_RETRY_BACKOFF_MS).toEqual([5000, 30_000, 90_000])
+    expect(AI_PROVIDER_MAX_RETRIES).toBe(3)
+    // 4 attempts of 30s plus the 125s of backoff between them.
+    expect(aiProviderRetryBudgetMs).toBe(
+      aiProviderAttemptTimeouts.totalMs * 4 + 5000 + 30_000 + 90_000,
+    )
+    expect(aiProviderRetryBudgetMs).toBe(245_000)
   })
 })
 

@@ -39,7 +39,11 @@ vi.mock("@inboxos.io/ai", () => ({
     totalMs: 30_000,
   },
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
+  isInvalidApiKeyError: () => false,
 
   aiProviders: { openai: "openai" },
   aiTimeouts: {
@@ -97,6 +101,23 @@ vi.mock("@inboxos.io/ai/server", () => ({
 }))
 
 vi.mock("@inboxos.io/business", () => ({
+  // CB-77: between provider retries the chain re-reads the conversation and
+  // the AI pause state. This suite keeps both "still ours".
+  conversationService: {
+    findByUncached: vi.fn(async () => ({
+      id: "conv-1",
+      workspaceId: "ws-1",
+      botEnabled: true,
+    })),
+  },
+  aiPauseService: {
+    resolve: vi.fn(async () => ({
+      paused: false,
+      reason: null,
+      resumeAt: null,
+      source: null,
+    })),
+  },
   // replyByAI resolves the model list through the workspace AI defaults first
   // (replies.ts → aiDefaultsService.resolveModels). The agent in these tests
   // always carries its own non-empty list, so mirror `resolveModelList`:
@@ -223,6 +244,7 @@ const baseProps = {
   fileOnlyTrigger: false,
   triggerMessageId: "msg-trigger-1",
   defaultReplyFrequency: "always" as const,
+  retrySleep: async () => undefined,
 }
 
 describe("replyByAI — sendMessage tool tracking-context guard", () => {
