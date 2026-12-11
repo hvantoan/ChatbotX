@@ -120,6 +120,11 @@ export type ReplyByAIProps = {
   defaultReplyFlowId?: string | null
   defaultReplyFrequency: DefaultReplyFrequency
   workspaceTimezone?: string
+  /**
+   * Global Router owns the next destination after an agent failure. In that
+   * mode a local canned reply must not mark the destination as handled.
+   */
+  callerOwnsFallback?: boolean
 }
 
 export type ReplyByAIExecutionResult = {
@@ -279,7 +284,7 @@ export async function replyByAI(
     }
   }
 
-  if (deferredToolFallback) {
+  if (deferredToolFallback && !props.callerOwnsFallback) {
     await runAIReplyFallback(props, {
       provider: deferredToolFallback.result.provider,
       startTime: deferredToolFallback.startedAt,

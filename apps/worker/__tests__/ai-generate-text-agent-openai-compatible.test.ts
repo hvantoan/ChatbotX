@@ -178,6 +178,33 @@ describe("handleAIGenerateTextAgent OpenAI-compatible provider", () => {
     })
   })
 
+  test("does not overwrite the output field when a side effect ends with no generated text", async () => {
+    runAIAgentRunnerMock.mockResolvedValueOnce({
+      responded: true,
+      provider: "openaiCompatible",
+      modelId: "local-model",
+      fullText: "",
+      usedFallbackText: false,
+      toolStats: {
+        steps: 1,
+        toolCallsCount: 1,
+        toolResultsCount: 0,
+        toolErrorsCount: 0,
+        toolNames: ["crm_update_contact"],
+        finishReasons: [],
+      },
+    })
+
+    const result = await handleAIGenerateTextAgent({
+      conversation: makeConversation(),
+      contactInbox: makeContactInbox(),
+      step: makeStep(),
+    } as Parameters<typeof handleAIGenerateTextAgent>[0])
+
+    expect(result).toEqual({ status: "success", result: null })
+    expect(saveResultToCustomFieldMock).not.toHaveBeenCalled()
+  })
+
   test("hands the inbox sender of the running flow to the AI agent runner", async () => {
     await handleAIGenerateTextAgent({
       conversation: makeConversation(),

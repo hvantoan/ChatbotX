@@ -489,7 +489,7 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     expect(result?.usedFallbackText).toBe(false)
   })
 
-  test("uses the canned lookup answer only after every backup is exhausted", async () => {
+  test("returns no generated output after a lookup when every backup is exhausted", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     vi.mocked(processStreamingText).mockResolvedValueOnce({
       fullText: "truncated",
@@ -517,10 +517,7 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     })
 
     expect(streamText).toHaveBeenCalledTimes(1)
-    expect(result?.usedFallbackText).toBe(true)
-    expect(result?.fullText).toBe(
-      "I found something, but cannot summarize it yet.",
-    )
+    expect(result).toBeNull()
   })
 
   test("does not fail over after an MCP tool starts", async () => {
@@ -550,10 +547,8 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     })
 
     expect(streamText).toHaveBeenCalledTimes(1)
-    expect(result?.usedFallbackText).toBe(true)
-    expect(result?.fullText).toBe(
-      "I found something, but cannot summarize it yet.",
-    )
+    expect(result?.usedFallbackText).toBe(false)
+    expect(result?.fullText).toBe("")
   })
 
   test("does not let disabled integrations crowd out an eligible backup", async () => {

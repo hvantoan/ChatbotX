@@ -251,6 +251,7 @@ async function dispatchDestination(input: {
       channel: router.contactInbox.channel,
       contactInbox: router.contactInbox,
       conversation: router.conversation,
+      callerOwnsFallback: true,
       defaultReplyFlowId: null,
       defaultReplyFrequency: router.defaultReplyFrequency,
       fileOnlyTrigger: false,

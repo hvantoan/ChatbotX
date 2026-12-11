@@ -470,6 +470,38 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     expect(result?.responded).toBe(true)
   })
 
+  test("returns no response when the caller owns the fallback destination", async () => {
+    vi.mocked(streamText).mockImplementationOnce((options) => {
+      options.onStepEnd?.({
+        content: [{ type: "tool-call" }],
+        finishReason: "tool-calls",
+        stepNumber: 0,
+        toolCalls: [
+          { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+        ],
+        toolResults: [],
+      } as never)
+      return {
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never
+    })
+    processStreamingTextMock.mockResolvedValueOnce({
+      messageCount: 1,
+      fullText: "truncated",
+    })
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent(),
+      callerOwnsFallback: true,
+    })
+
+    expect(streamTextCalls()).toHaveLength(1)
+    expect(result).toBeNull()
+    expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
+  })
+
   test("does not fail over after an MCP tool starts", async () => {
     processStreamingTextMock.mockImplementationOnce(() => {
       capturedToolset.current?.onMcpToolCall?.("crm_update_contact")

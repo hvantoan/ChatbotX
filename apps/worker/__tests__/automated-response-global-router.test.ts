@@ -98,6 +98,9 @@ vi.mock(
   () => ({ runAgentReply: vi.fn() }),
 )
 
+const { runAgentReply } = await import(
+  "../src/integration/handlers/automated-response/run-agent-reply"
+)
 const {
   isGlobalRouterEligibleMessage,
   runGlobalRouter,
@@ -231,6 +234,10 @@ describe("Global Router worker boundary", () => {
 
     await expect(runGlobalRouter(routerInput as never)).resolves.toBe(
       "retryableFailure",
+    )
+
+    expect(runAgentReply).toHaveBeenCalledWith(
+      expect.objectContaining({ callerOwnsFallback: true }),
     )
   })
 
