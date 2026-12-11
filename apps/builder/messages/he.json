@@ -2032,6 +2032,9 @@
     "deleteConfirmation": "האם אתם בטוחים לחלוטין?\nלא ניתן לבטל פעולה זו.\nפעולה זו תמחק לצמיתות את {feature} מהשרתים שלנו."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "אירעה שגיאה ב‑AI, ולכן השיחה הועברה לצוות שלך"
+    },
     "timeAgo": {
       "now": "עכשיו",
       "minutes": "{count} דק׳",

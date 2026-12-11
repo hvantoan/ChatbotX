@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Sind Sie sich ganz sicher?\nDiese Aktion kann nicht rückgängig gemacht werden.\nDadurch wird {feature} dauerhaft von unseren Servern gelöscht."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "Beim KI-Assistenten ist ein Fehler aufgetreten, daher wurde dieses Gespräch an Ihr Team übergeben"
+    },
     "timeAgo": {
       "now": "jetzt",
       "minutes": "{count} Min.",

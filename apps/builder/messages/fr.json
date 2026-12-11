@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Êtes-vous absolument sûr ?\nCette action est irréversible.\nVotre {feature} sera définitivement supprimé de nos serveurs."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "L'IA a rencontré une erreur, cette conversation a donc été transférée à votre équipe"
+    },
     "timeAgo": {
       "now": "à l’instant",
       "minutes": "{count} min",

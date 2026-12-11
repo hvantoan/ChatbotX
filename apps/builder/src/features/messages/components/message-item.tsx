@@ -59,6 +59,7 @@ import { useCopyToClipboard } from "usehooks-ts"
 import type { AttachmentResource } from "@/features/attachments/schema/resource"
 import { useAttachmentSource } from "@/features/attachments/utils"
 import { contactDisplayName } from "@/features/contacts/lib/contact-display-name"
+import { getAiFallbackActivity } from "../lib/ai-fallback-content"
 import {
   getSentPaymentRequests,
   getSentTemplateName,
@@ -69,6 +70,7 @@ import {
   isThreadControlEcho,
 } from "../lib/thread-control-content"
 import type { MessageResourceWithRelations } from "../schema/resource"
+import { AiFallbackDivider } from "./ai-fallback-divider"
 import { InboundOrderBubble } from "./inbound-order-bubble"
 import { MessageActions, MessageActionsEditor } from "./message-actions"
 import { MessageBubble } from "./message-bubble"
@@ -194,6 +196,13 @@ export const MessageItem = (props: MessageItemProps) => {
   // An inbound cart renders as its own bubble; the stored text is only its
   // plain-text summary for keywords and previews.
   const inboundOrder = getInboundOrder(message.contentAttributes)
+  // Internal "the AI failed, a human owns this now" notice. It is written by the
+  // worker as a system activity row and is for the team only: the guest Webchat
+  // widget must never render it (the row is never sent to a channel either).
+  const aiFallbackActivity = getAiFallbackActivity(message.contentAttributes)
+  if (aiFallbackActivity && guestDisplay) {
+    return null
+  }
   // A Flow response renders as one card (text, files, answers). The guest
   // widget is the customer's own view, and the answers are agent-only.
   const flowResponse =
@@ -208,7 +217,8 @@ export const MessageItem = (props: MessageItemProps) => {
       paymentMethod ||
       hasPaymentRequests ||
       threadControlActivity ||
-      threadControlContext,
+      threadControlContext ||
+      aiFallbackActivity,
   )
 
   // A call card defaults to the centered `full` variant, but a call still has
@@ -1003,6 +1013,11 @@ const RenderContentAttributes = (
   )
   if (threadControlActivity) {
     return <ThreadControlDivider activity={threadControlActivity} />
+  }
+
+  const aiFallbackActivity = getAiFallbackActivity(message.contentAttributes)
+  if (aiFallbackActivity) {
+    return <AiFallbackDivider activity={aiFallbackActivity} />
   }
 
   const threadControlContext = getThreadControlContextCard(

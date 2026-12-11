@@ -4465,6 +4465,9 @@
     "backToHome": "العودة إلى الصفحة الرئيسية"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "حدث خطأ في الذكاء الاصطناعي، لذا تم تحويل هذه المحادثة إلى فريقك"
+    },
     "timeAgo": {
       "now": "الآن",
       "minutes": "{count} د",

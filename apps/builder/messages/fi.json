@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Oletko aivan varma?\nTätä toimintoa ei voi kumota.\nTämä poistaa kohteen {feature} pysyvästi palvelimiltamme."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "Tekoälyssä tapahtui virhe, joten tämä keskustelu siirrettiin tiimillesi"
+    },
     "timeAgo": {
       "now": "nyt",
       "minutes": "{count} min",

@@ -1729,6 +1729,9 @@
     }
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI 發生錯誤，此對話已轉交給您的團隊"
+    },
     "timeAgo": {
       "now": "剛剛",
       "minutes": "{count}分鐘",

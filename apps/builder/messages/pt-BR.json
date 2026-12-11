@@ -4442,6 +4442,9 @@
     "deleteConfirmation": "Você tem certeza absoluta?\nEsta ação não pode ser desfeita.\nIsso excluirá permanentemente {feature} dos nossos servidores."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "A IA encontrou um erro, então esta conversa foi transferida para a sua equipe"
+    },
     "timeAgo": {
       "now": "agora",
       "minutes": "{count} min",

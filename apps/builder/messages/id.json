@@ -4465,6 +4465,9 @@
     "deleteConfirmation": "Apakah Anda benar-benar yakin?\nTindakan ini tidak dapat dibatalkan.\nTindakan ini akan menghapus {feature} Anda secara permanen dari server kami."
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI mengalami kesalahan, jadi percakapan ini dialihkan ke tim Anda"
+    },
     "timeAgo": {
       "now": "baru saja",
       "minutes": "{count} mnt",
