@@ -801,7 +801,7 @@ Colors must match `#rrggbb`, currency `^[A-Z]{3}$`.
   show the change kind only, since bodies are never stored.
 - **No pipeline conditions in the flow Condition step** (stored conditions
   there cannot express them).
-- **Locales:** all 21 locales are translated.
+- **Locales:** both locales (`en`, `vi`) are translated.
 
 ## Item writes: concurrency, required fields, references
 

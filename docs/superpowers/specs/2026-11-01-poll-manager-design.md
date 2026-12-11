@@ -159,7 +159,7 @@ now" text).
 "Voting started", "Voting is over", "Voting starts soon",
 "Your vote was successfully registered.". The worker has no i18n today; add a
 small server-side message catalogue for these strings covering the same
-locales as `apps/builder/messages/*.json` (21 locales). Where it lives is the
+locales as `apps/builder/messages/*.json` (`en` and `vi` only). Where it lives is the
 builder's call (e.g. a module in `packages/business/src/poll/`).
 
 **Channels:** Messenger, Instagram, WhatsApp, Telegram, Webchat. Gate sends
