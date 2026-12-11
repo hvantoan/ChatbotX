@@ -4507,6 +4507,9 @@
     "backToHome": "Về trang chủ"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI gặp lỗi nên đã chuyển hội thoại cho nhân viên"
+    },
     "timeAgo": {
       "now": "Vừa xong",
       "minutes": "{count} phút",

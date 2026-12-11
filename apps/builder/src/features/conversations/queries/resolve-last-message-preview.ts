@@ -5,6 +5,10 @@ import {
   type WhatsappCallActivityLabelKey,
 } from "@inboxos.io/sdk"
 import type { useTranslations } from "next-intl"
+import {
+  formatAiFallbackActivity,
+  getAiFallbackActivity,
+} from "@/features/messages/lib/ai-fallback-content"
 import { formatCallDurationSeconds } from "@/features/messages/lib/format-call-duration"
 import {
   formatThreadControlActivity,
@@ -91,6 +95,13 @@ export function resolveLastMessagePreview(
   }
   if (getThreadControlContextCard(message?.contentAttributes)) {
     return t("conversationRouting.context.title")
+  }
+
+  // The internal AI-failure notice stores the same sentence in `message.text`,
+  // but the list localizes it and never leaks the raw stored value.
+  const aiFallbackActivity = getAiFallbackActivity(message?.contentAttributes)
+  if (aiFallbackActivity) {
+    return formatAiFallbackActivity(aiFallbackActivity, t)
   }
 
   // A cart's stored text is a multi-line summary, so the list shows a count.

@@ -27,6 +27,7 @@ import {
 import { normalizeError } from "universal-error-normalizer"
 import { logger } from "../../../lib/logger"
 import { handoffExecutorService } from "../../../trigger/services/handoff-executor.service"
+import { handleExhaustedAiTurn } from "./fallback-handoff"
 import { runAgentReply } from "./run-agent-reply"
 
 type RouterInput = {
@@ -131,8 +132,10 @@ async function dispatchDestination(input: {
   enabled: UsableRouter
   mode: "fallback" | "primary"
   router: RouterInput
+  /** Start of this router turn, for the CB-78 fallback latency. */
+  startTime: number
 }): Promise<DispatchResult> {
-  const { destination, enabled, mode, router } = input
+  const { destination, enabled, mode, router, startTime } = input
   try {
     if (destination.type === "flow") {
       const flow = await flowService.findActiveById({
@@ -279,6 +282,38 @@ async function dispatchDestination(input: {
       )
       return { status: "terminal" }
     }
+    if (turn.outcome === "sideEffectStopped") {
+      // CB-78: part of this reply already reached the customer, so the job must
+      // never be retried from scratch (that would duplicate the text) and no
+      // fallback may follow it.
+      return { status: "terminal" }
+    }
+    if (turn.outcome === "exhausted") {
+      // CB-78: on a primary route the router still owns the next destination,
+      // so an exhausted agent is reported as a failed destination and the
+      // configured fallback is dispatched below.
+      if (mode === "primary") {
+        return { status: "retryableFailure" }
+      }
+      // The configured fallback IS the AI agent and it ran out of providers and
+      // retries with nothing committed: hand over to a human here and terminate,
+      // so `automated-response/index.ts` neither throws nor re-runs the job.
+      await handleExhaustedAiTurn({
+        contactId: router.contactId,
+        contactInbox: router.contactInbox,
+        conversation: router.conversation,
+        defaultReplyFlowId: router.workspace.defaultReply,
+        defaultReplyFrequency: router.defaultReplyFrequency,
+        language: router.workspace.language,
+        salesProfile: agent.salesProfile,
+        startTime,
+        triggerMessageCreatedAt: router.messageCreatedAt,
+        triggerMessageId: router.messageId,
+        triggerType: "bot_response_global_router_fallback",
+        workspaceId: router.workspaceId,
+      })
+      return { status: "terminal" }
+    }
     return turn.result?.responded
       ? { status: "success" }
       : { status: "retryableFailure" }
@@ -405,6 +440,7 @@ export async function runGlobalRouter(
             enabled,
             mode,
             router: input,
+            startTime,
           })
           if (result.status === "success" || result.status === "terminal") {
             if (destination.type === "user" || destination.type === "team") {
@@ -430,6 +466,7 @@ export async function runGlobalRouter(
               enabled,
               mode: "fallback",
               router: input,
+              startTime,
             })
             if (
               (fallbackResult.status === "success" ||
@@ -513,6 +550,7 @@ export async function runGlobalRouter(
             enabled,
             mode: "fallback",
             router: input,
+            startTime: Date.now(),
           })
           if (
             fallbackResult.status !== "success" &&

@@ -256,12 +256,17 @@ beforeEach(() => {
     provider: "openai",
     modelId: "gpt-test",
   })
+  // CB-77 turn contract: `outcome` decides whether a caller may go on to a
+  // fallback, so the default is a completed reply rather than a bare result.
   mocks.replyByAI.mockResolvedValue({
-    responded: true,
-    provider: "openai",
-    modelId: "gpt-test",
-    usedFallbackText: false,
-    toolStats: {},
+    result: {
+      responded: true,
+      provider: "openai",
+      modelId: "gpt-test",
+      usedFallbackText: false,
+      toolStats: {},
+    },
+    outcome: "responded",
   })
   mocks.findActiveFlow.mockResolvedValue({
     id: "flow-default",

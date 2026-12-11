@@ -12,7 +12,9 @@ const {
   mockHandoffExecute,
   mockFindActiveFlow,
   mockFindAgent,
+  mockHandleExhaustedAiTurn,
   mockListOnShiftUserIds,
+  mockRunAgentReply,
 } = vi.hoisted(() => ({
   mockEmit: vi.fn(),
   mockEvaluateInboundMessage: vi.fn(),
@@ -25,7 +27,9 @@ const {
   mockHandoffExecute: vi.fn(),
   mockFindActiveFlow: vi.fn(),
   mockFindAgent: vi.fn(),
+  mockHandleExhaustedAiTurn: vi.fn(),
   mockListOnShiftUserIds: vi.fn(),
+  mockRunAgentReply: vi.fn(),
 }))
 
 vi.mock("@inboxos.io/ai", () => ({
@@ -88,8 +92,17 @@ vi.mock("@inboxos.io/worker-config", () => ({
   IntegrationJobAction: { sendFlow: "sendFlow" },
   integrationQueue: { add: mockIntegrationQueueAdd },
 }))
+// The real logger is a pino instance: every level the code under test uses must
+// exist, or a log call inside a try block turns into a thrown TypeError and the
+// branch silently reports `retryableFailure` (which is what CB-78's first CI run
+// did to the `pausedOrBotOff` case).
 vi.mock("../src/lib/logger", () => ({
-  logger: { debug: vi.fn(), error: vi.fn() },
+  logger: {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  },
 }))
 vi.mock("../src/trigger/services/handoff-executor.service", () => ({
   handoffExecutorService: { execute: mockHandoffExecute },
@@ -99,7 +112,13 @@ vi.mock("../src/integration/handlers/automated-response/replies", () => ({
 }))
 vi.mock(
   "../src/integration/handlers/automated-response/run-agent-reply",
-  () => ({ runAgentReply: vi.fn() }),
+  () => ({
+    runAgentReply: mockRunAgentReply,
+  }),
+)
+vi.mock(
+  "../src/integration/handlers/automated-response/fallback-handoff",
+  () => ({ handleExhaustedAiTurn: mockHandleExhaustedAiTurn }),
 )
 
 const { runAgentReply } = await import(
@@ -481,5 +500,122 @@ describe("Global Router worker boundary", () => {
 
     expect(mockHandoffExecute).not.toHaveBeenCalled()
     expect(mockIntegrationQueueAdd).toHaveBeenCalledTimes(1)
+  })
+
+  // CB-78: an AI destination that ran out of providers and retries must never
+  // throw back into BullMQ (that would replay the whole job), and the fallback
+  // agent resolves the turn through the shared handoff helper.
+  test("hands an exhausted fallback AI agent to CB-78 and terminates", async () => {
+    mockFindEnabledForWorkspace.mockResolvedValue({
+      config: { fallback: { id: "agent-1", type: "aiAgent" } },
+      connection: {},
+      profile: { id: "profile-1" },
+      status: "usable",
+    })
+    mockEvaluateInboundMessage.mockResolvedValue({ status: "thresholdUnmet" })
+    mockFindAgent.mockResolvedValue({ id: "agent-1", salesProfile: null })
+    mockRunAgentReply.mockResolvedValue({ result: null, outcome: "exhausted" })
+
+    await expect(runGlobalRouter(routerInput as never)).resolves.toBe(
+      "terminal",
+    )
+
+    expect(mockHandleExhaustedAiTurn).toHaveBeenCalledTimes(1)
+    expect(mockHandleExhaustedAiTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contactId: "contact-1",
+        conversation: expect.objectContaining({ id: "conversation-1" }),
+        salesProfile: null,
+        triggerMessageId: "message-1",
+        triggerType: "bot_response_global_router_fallback",
+        workspaceId: "workspace-1",
+      }),
+    )
+    // No "fallback destination failed" analytics: the turn was resolved.
+    expect(mockEmit).not.toHaveBeenCalled()
+  })
+
+  test("keeps routing to the configured fallback when the primary AI agent exhausts", async () => {
+    mockFindEnabledForWorkspace.mockResolvedValue({
+      config: {
+        fallback: { id: "fallback-flow", type: "flow" },
+        routes: [
+          {
+            destination: { id: "primary-agent", type: "aiAgent" },
+            type: "choice",
+            value: "route_to_agent",
+          },
+        ],
+      },
+      connection: {},
+      profile: { id: "profile-1" },
+      status: "usable",
+    })
+    mockEvaluateInboundMessage.mockResolvedValue({
+      answer: { choice: "route_to_agent", confidence: 1, type: "choice" },
+      status: "answer",
+    })
+    mockResolveRoute.mockReturnValue({
+      destination: { id: "primary-agent", type: "aiAgent" },
+    })
+    mockWriteMetadata.mockResolvedValue({ status: "skipped" })
+    mockFindAgent.mockResolvedValue({ id: "primary-agent" })
+    mockRunAgentReply.mockResolvedValue({ result: null, outcome: "exhausted" })
+    mockFindActiveFlow.mockResolvedValue({ currentVersionId: "version-1" })
+
+    await expect(runGlobalRouter(routerInput as never)).resolves.toBe("success")
+
+    expect(mockHandleExhaustedAiTurn).not.toHaveBeenCalled()
+    expect(mockIntegrationQueueAdd).toHaveBeenCalledWith(
+      "sendFlow",
+      expect.objectContaining({
+        data: expect.objectContaining({ flowId: "fallback-flow" }),
+      }),
+      expect.objectContaining({
+        jobId: "global-router-flow-contact-inbox-1-message-1-fallback",
+      }),
+    )
+  })
+
+  test("terminates without CB-78 when part of the reply already went out", async () => {
+    mockFindEnabledForWorkspace.mockResolvedValue({
+      config: { fallback: { id: "agent-1", type: "aiAgent" } },
+      connection: {},
+      profile: { id: "profile-1" },
+      status: "usable",
+    })
+    mockEvaluateInboundMessage.mockResolvedValue({ status: "thresholdUnmet" })
+    mockFindAgent.mockResolvedValue({ id: "agent-1" })
+    mockRunAgentReply.mockResolvedValue({
+      result: { responded: true },
+      outcome: "sideEffectStopped",
+    })
+
+    await expect(runGlobalRouter(routerInput as never)).resolves.toBe(
+      "terminal",
+    )
+
+    expect(mockHandleExhaustedAiTurn).not.toHaveBeenCalled()
+  })
+
+  test("terminates without CB-78 when a human took the turn during the retries", async () => {
+    mockFindEnabledForWorkspace.mockResolvedValue({
+      config: { fallback: { id: "agent-1", type: "aiAgent" } },
+      connection: {},
+      profile: { id: "profile-1" },
+      status: "usable",
+    })
+    mockEvaluateInboundMessage.mockResolvedValue({ status: "thresholdUnmet" })
+    mockFindAgent.mockResolvedValue({ id: "agent-1" })
+    mockRunAgentReply.mockResolvedValue({
+      result: null,
+      outcome: "pausedOrBotOff",
+    })
+
+    await expect(runGlobalRouter(routerInput as never)).resolves.toBe(
+      "terminal",
+    )
+
+    expect(mockHandleExhaustedAiTurn).not.toHaveBeenCalled()
   })
 })

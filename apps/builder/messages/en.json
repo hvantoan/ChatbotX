@@ -5147,6 +5147,9 @@
     "backToHome": "Back to homepage"
   },
   "messages": {
+    "aiFallbackActivity": {
+      "aiError": "AI hit an error, so this conversation was handed to your team"
+    },
     "timeAgo": {
       "now": "now",
       "minutes": "{count}m",

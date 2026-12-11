@@ -38,6 +38,7 @@ import { logger } from "../../../lib/logger"
 import { TRIGGER_MESSAGE_LOOKBACK_MS } from "../shared/trigger-message"
 import { composePausedDraft, resolveConversationAiPause } from "./ai-pause"
 import { triggerDefaultReplyFlow } from "./default-reply"
+import { handleExhaustedAiTurn } from "./fallback-handoff"
 import {
   runGlobalRouter,
   shouldRunGlobalRouterAfterAutomatedResponse,
@@ -587,52 +588,30 @@ export async function processAutomatedResponse(
       return
     }
 
-    // AI agent exists but failed to produce any response at all → fallback flow.
-    const defaultReplyResult = await triggerDefaultReplyFlow({
-      workspaceId: conversation.workspaceId,
+    // CB-77/CB-78: every provider and every retry failed with nothing
+    // committed and the turn still belongs to the AI. A partial side effect or
+    // a human taking over is NOT this case — the outcome check above (and the
+    // `pausedOrBotOff` early return) already handled both, and neither may
+    // produce a fallback flow, a handoff, or a second message.
+    if (aiTurn.outcome !== "exhausted") {
+      return
+    }
+
+    // One shared resolver for both AI call sites: Default Reply first, then the
+    // human handoff + customer fallback + internal `ai_error` notice.
+    await handleExhaustedAiTurn({
+      contactId: contactInbox.contactId,
+      contactInbox,
+      conversation,
       defaultReplyFlowId: workspace.defaultReply,
       defaultReplyFrequency,
-      conversation,
-      contactInbox,
-      triggerMessageId: messageId,
+      language: workspace.language,
+      salesProfile: aiAgent.salesProfile,
+      startTime,
       triggerMessageCreatedAt: triggerMessage?.createdAt,
-      trackingContext: messageId
-        ? {
-            aiProvider: "none",
-            conversationId: conversation.id,
-            messageId,
-            responseType: "flow",
-            startTime,
-            triggerType: "bot_response_default_reply_flow_ai_failed",
-            workspaceId: conversation.workspaceId,
-          }
-        : undefined,
+      triggerMessageId: messageId,
+      workspaceId: conversation.workspaceId,
     })
-    if (defaultReplyResult !== "triggered" && messageId) {
-      await emit("analytics:dashboard", {
-        eventType: "message:bot_received",
-        workspaceId: conversation.workspaceId,
-        conversationId: conversation.id,
-        channel: contactInbox.channel,
-        inboxId: contactInbox.inboxId,
-        messageId,
-        occurredAt: new Date(),
-        hasResponse: false,
-        responseType: "ai_agent",
-        routeType: "agent",
-        result: "fallback",
-        aiProvider: "none",
-        metadata: {
-          latency: Date.now() - startTime,
-          fallbackReason: "no_intent_match",
-          triggerContext: {
-            triggerSource: "worker",
-            triggerHandler: "triggerAutomatedResponse",
-            triggerType: "bot_response_ai_agent_failed",
-          },
-        },
-      })
-    }
   } catch (error) {
     const normalizedError = normalizeError(error)
     logger.error(
