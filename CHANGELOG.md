@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-11
+
+### Added
+
+- **i18n**: support only Vietnamese and English (#65) ([`edf8992`](https://github.com/hvantoan/ChatbotX/commit/edf8992))
+
 ## [2.4.0] - 2026-12-11
 
 ### Added
