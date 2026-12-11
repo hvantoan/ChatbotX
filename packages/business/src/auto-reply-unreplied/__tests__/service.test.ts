@@ -34,7 +34,8 @@ vi.mock("../../audit/dispatcher", () => ({
   dispatchAuditRecord: vi.fn(async () => undefined),
 }))
 
-const { autoReplyUnrepliedService } = await import("../service")
+const { autoReplyUnrepliedCursorCondition, autoReplyUnrepliedService } =
+  await import("../service")
 
 const NEW_CANDIDATE_INPUT = {
   workspaceId: "ws-1",
@@ -43,12 +44,49 @@ const NEW_CANDIDATE_INPUT = {
   limit: 50,
 }
 
+const isSqlFragment = (value: unknown): value is SqlChunk =>
+  typeof value === "object" &&
+  value !== null &&
+  Array.isArray((value as SqlChunk).strings) &&
+  Array.isArray((value as SqlChunk).values)
+
+const fragmentOf = (value: unknown): SqlChunk => {
+  if (!isSqlFragment(value)) {
+    throw new Error("expected a sql fragment")
+  }
+  return value
+}
+
+/**
+ * Flattens a recorded query, following the fragments the service interpolates
+ * into the outer template (the keyset condition is one of them, so its text and
+ * parameters live one level down). Reads exactly what reaches the executor.
+ */
+const flattenQuery = (
+  fragment: SqlChunk,
+): { sqlText: string; values: unknown[] } => {
+  const values: unknown[] = []
+  let sqlText = fragment.strings.join("?")
+
+  for (const value of fragment.values) {
+    if (isSqlFragment(value)) {
+      const nested = flattenQuery(value)
+      sqlText = `${sqlText} ${nested.sqlText}`
+      values.push(...nested.values)
+    } else {
+      values.push(value)
+    }
+  }
+
+  return { sqlText, values }
+}
+
 const lastQuery = () => {
   const query = mocks.executed.at(-1)
   if (!query) {
     throw new Error("no query was executed")
   }
-  return { sqlText: query.strings.join("?"), values: query.values }
+  return flattenQuery(query)
 }
 
 beforeEach(() => {
@@ -98,9 +136,12 @@ describe("autoReplyUnrepliedService.findCandidates", () => {
     expect(values).toContain(NEW_CANDIDATE_INPUT.limit)
   })
 
-  test("has no cursor predicate on the first page and one afterwards", async () => {
+  test("the first page has no cursor condition, the next page does", async () => {
     await autoReplyUnrepliedService.findCandidates(NEW_CANDIDATE_INPUT)
-    expect(lastQuery().sqlText).not.toContain('m."createdAt", m."id") <')
+
+    const firstPage = lastQuery()
+    expect(firstPage.sqlText).not.toContain('(m."createdAt", m."id") <')
+    expect(firstPage.values).not.toContain("message-50")
 
     await autoReplyUnrepliedService.findCandidates({
       ...NEW_CANDIDATE_INPUT,
@@ -109,10 +150,31 @@ describe("autoReplyUnrepliedService.findCandidates", () => {
         messageId: "message-50",
       },
     })
-    const { sqlText, values } = lastQuery()
-    expect(sqlText).toContain('(m."createdAt", m."id") <')
-    expect(values).toContain("2026-05-01T10:00:00.000Z")
-    expect(values).toContain("message-50")
+
+    const secondPage = lastQuery()
+    expect(secondPage.sqlText).toContain('(m."createdAt", m."id") <')
+    expect(secondPage.values).toContain("2026-05-01T10:00:00.000Z")
+    expect(secondPage.values).toContain("message-50")
+  })
+
+  test("pages with the same tuple it orders by, so a shared createdAt cannot skip or repeat a row", async () => {
+    await autoReplyUnrepliedService.findCandidates(NEW_CANDIDATE_INPUT)
+
+    // Two messages with the identical `createdAt` are split by `id`: the page
+    // edge is (createdAt, id), and the ORDER BY breaks the tie on `id` in the
+    // same direction, so the next page resumes strictly after that pair.
+    expect(lastQuery().sqlText).toContain(
+      'ORDER BY m."createdAt" DESC, m."id" DESC',
+    )
+
+    const condition = fragmentOf(
+      autoReplyUnrepliedCursorCondition({
+        createdAt: new Date("2026-05-01T10:00:00.000Z"),
+        messageId: "message-50",
+      }),
+    )
+    expect(condition.strings.join("?")).toContain('(m."createdAt", m."id") <')
+    expect(condition.values).toEqual(["2026-05-01T10:00:00.000Z", "message-50"])
   })
 
   test("maps the row flags the sweep gates on", async () => {

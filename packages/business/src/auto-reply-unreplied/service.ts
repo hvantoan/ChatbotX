@@ -35,9 +35,19 @@ export type FindAutoReplyUnrepliedCandidatesInput = {
   limit: number
 }
 
-// The `(createdAt, id)` keyset keeps paging stable while new messages land: a
-// message inserted between two pages only ever appears above the cursor.
-const afterCursor = (
+/**
+ * The keyset predicate for the page after `cursor`, or an empty fragment for
+ * the first page.
+ *
+ * `(createdAt, id) < (cursor.createdAt, cursor.id)` is a row comparison, which
+ * is exactly the lexicographic order of the query's
+ * `ORDER BY "createdAt" DESC, "id" DESC`: every row after the cursor is
+ * strictly older, or equally old with a smaller id. That is what keeps paging
+ * correct when several messages share a `createdAt` — the id breaks the tie, so
+ * no row is skipped and none is returned twice. Exported so its shape is
+ * pinned by a test.
+ */
+export const autoReplyUnrepliedCursorCondition = (
   cursor: FindAutoReplyUnrepliedCandidatesInput["cursor"],
 ) =>
   cursor
@@ -114,7 +124,7 @@ class AutoReplyUnrepliedService extends BaseService {
         AND m."senderType" = 'contact'
         AND m."deletedAt" IS NULL
         AND c."archivedAt" IS NULL
-        ${afterCursor(input.cursor)}
+        ${autoReplyUnrepliedCursorCondition(input.cursor)}
         AND NOT EXISTS (
           SELECT 1
           FROM ${messageModel} newer
