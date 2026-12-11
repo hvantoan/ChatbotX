@@ -7198,9 +7198,9 @@
     "defaults": {
       "title": "Workspace defaults",
       "classify": "Classify models",
-      "classifyDescription": "Cheap models tried in order for classification: the Master Agent router, AI handoff re-entry, comment moderation and TikTok high-intent detection.",
+      "classifyDescription": "Cheap models tried in order for classification: the Master Agent router, AI handoff re-entry, comment moderation and TikTok high-intent detection. If a model errors or doesn't answer within ~15s, the next one is tried automatically.",
       "llm": "LLM models",
-      "llmDescription": "Reply models tried in order by any AI feature that has no model list of its own.",
+      "llmDescription": "Reply models tried in order by any AI feature that has no model list of its own. If a model errors or doesn't answer within ~15s, the next one is tried automatically.",
       "saved": "Defaults saved",
       "saveFailed": "Could not save the defaults"
     },
@@ -7214,7 +7214,8 @@
       "moveUp": "Move {name} up",
       "moveDown": "Move {name} down",
       "remove": "Remove {name}",
-      "openaiCompatibleFallback": "OpenAI-compatible"
+      "openaiCompatibleFallback": "OpenAI-compatible",
+      "singleModelHint": "Only 1 model configured — if this model fails, the bot has no backup. Add a second model so the bot can always reply."
     }
   },
   "smtp": {

@@ -732,7 +732,7 @@ class ContactCustomFieldService extends BaseService {
   async setValues(
     input: SetValuesInput,
     tx: DatabaseClient = db,
-  ): Promise<void> {
+  ): Promise<PendingContactCustomFieldChange[]> {
     // No caller transaction: own one so the reads and writes are consistent.
     // A caller-supplied `tx` writes inside their transaction and — like the
     // legacy behavior — emits before it commits; callers that need commit-safe
@@ -748,6 +748,8 @@ class ContactCustomFieldService extends BaseService {
       changes,
       contactInboxId: input.contactInboxId,
     })
+
+    return changes
   }
 
   /**

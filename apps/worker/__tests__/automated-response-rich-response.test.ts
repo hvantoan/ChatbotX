@@ -63,6 +63,17 @@ const richResponseFormatMock = vi.hoisted(() =>
 // ---------------------------------------------------------------------------
 
 vi.mock("@inboxos.io/ai", () => ({
+  // Per-provider-attempt budgets (packages/ai/src/constants). Mirrored here so
+  // the mocked module stays a faithful stand-in for the real module.
+  aiProviderAttemptTimeouts: {
+    firstChunkMs: 15_000,
+    chunkMs: 15_000,
+    stepMs: 15_000,
+    totalMs: 30_000,
+  },
+  AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
+  aiProviderChainTimeoutMs: 150_000,
+
   aiProviders: { openai: "openai" },
   aiTimeouts: {
     aiTotal: 30_000,
@@ -546,6 +557,48 @@ describe("replyByAI — rich mode routing", () => {
     // → no sendMessageAndWait, falls through to null
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
     expect(result).toBeNull()
+  })
+
+  test("discards a timed-out partial rich response and tries the backup", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const completeRichText = JSON.stringify({
+      messages: [{ message: { text: "Complete answer" } }],
+      actions: [],
+    })
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({
+        fullText: "truncated plain text",
+        messageCount: 1,
+      } as never)
+      .mockResolvedValueOnce({
+        fullText: completeRichText,
+        messageCount: 1,
+      } as never)
+    vi.mocked(streamText)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        isRichResponse: true,
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
+    expect(sendRichMessagesMock).toHaveBeenCalledOnce()
+    expect(result?.modelId).toBe("gpt-4.1")
   })
 })
 

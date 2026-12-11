@@ -14,6 +14,11 @@ import { sendMessageAndWait } from "../../utils/message"
 import { parseRichResponse } from "../rich-response"
 import { executeRichActions } from "../rich-response/action-executor"
 import { sendRichMessages } from "../rich-response/message-sender"
+import {
+  type DirectSendTracker,
+  didStreamFinish,
+  type ReplyChainSideEffects,
+} from "../shared/reply-chain-guard"
 import type {
   ReplyAIProvider,
   ReplyByAIExecutionResult,
@@ -26,11 +31,6 @@ import {
 } from "./sales-guard"
 import { buildTrackingContext } from "./tracking-context"
 
-type DirectSendTracker = {
-  sent: boolean
-  sentText: string
-}
-
 export type RichReplySalesGuardContext = {
   profile: AIAgentSalesProfile
   products: SalesPromptProduct[]
@@ -42,26 +42,29 @@ export type RichReplySalesGuardContext = {
 
 type HandleRichAIReplyOptions = {
   buildToolStats: () => ReplyByAIExecutionResult["toolStats"]
-  directSendTracker: DirectSendTracker
+  chain: ReplyChainSideEffects
   modelId: string
   props: ReplyByAIProps
   provider: ReplyAIProvider
   startTime: number
   textStream: AsyncIterable<string>
+  finishReason: PromiseLike<unknown>
   salesGuardContext?: RichReplySalesGuardContext
 }
 
 export async function handleRichAIReply({
   buildToolStats,
-  directSendTracker,
+  chain,
   modelId,
   props,
   provider,
   startTime,
   textStream,
+  finishReason,
   salesGuardContext,
 }: HandleRichAIReplyOptions): Promise<null | ReplyByAIExecutionResult> {
   const { conversation } = props
+  const directSendTracker: DirectSendTracker = chain.directSendTracker
   const { fullText } = await processStreamingText(
     textStream,
     async () => {
@@ -92,6 +95,19 @@ export async function handleRichAIReply({
     return { messageCount: 0, fullText: "" }
   })
 
+  const streamFinished = await didStreamFinish(finishReason)
+  const completedFullText = streamFinished ? fullText : ""
+  if (!streamFinished && fullText) {
+    logger.warn(
+      {
+        provider,
+        modelId,
+        conversationId: conversation.id,
+      },
+      "[automated-response] timed-out rich provider stream discarded before failover",
+    )
+  }
+
   if (directSendTracker.sent) {
     if (directSendTracker.sentText) {
       await appendAssistantHistory(conversation.id, directSendTracker.sentText)
@@ -110,7 +126,7 @@ export async function handleRichAIReply({
     workspaceId: conversation.workspaceId,
   })
 
-  const parseResult = parseRichResponse(fullText)
+  const parseResult = parseRichResponse(completedFullText)
 
   // The `connectUserToHuman` tool already handed off but the model left no
   // text the guard could check: send the waiting message here, otherwise the
@@ -251,6 +267,10 @@ export async function handleRichAIReply({
   const actionResult = await executeRichActions(richResponse.actions, context)
   const hasSentMessages = messageResult.enqueued > 0
   const hasExecutedAction = actionResult.executed > 0
+  // Recorded on the shared chain so a mid-stream failure in a later attempt
+  // cannot lead to a second provider replaying this response.
+  chain.richMessagesSent += messageResult.enqueued
+  chain.richActionsExecuted += actionResult.executed
 
   if (!(hasSentMessages || hasExecutedAction)) {
     logger.warn(
@@ -294,7 +314,7 @@ export async function handleRichAIReply({
     })
   }
 
-  await appendAssistantHistory(conversation.id, fullText)
+  await appendAssistantHistory(conversation.id, completedFullText)
 
   return buildSuccessResult({ buildToolStats, modelId, provider })
 }

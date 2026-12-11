@@ -28,6 +28,16 @@ const workerLoggerMock = vi.hoisted(() => ({
 }))
 
 vi.mock("@inboxos.io/ai", () => ({
+  // Per-provider-attempt budgets (packages/ai/src/constants). Mirrored here so
+  // the mocked module stays a faithful stand-in for the real one.
+  aiProviderAttemptTimeouts: {
+    firstChunkMs: 15_000,
+    chunkMs: 15_000,
+    stepMs: 15_000,
+    totalMs: 30_000,
+  },
+  AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
+  aiProviderChainTimeoutMs: 150_000,
   aiTimeouts: {
     aiTotal: 30_000,
     aiStep: 10_000,
@@ -354,7 +364,7 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     })
   })
 
-  test("bounds the wait for the first chunk of each step", async () => {
+  test("bounds the wait for the first chunk of each step per provider attempt", async () => {
     await runAIAgentRunner({
       aiAgent: makeAIAgent(),
       conversation: makeConversation(),
@@ -363,8 +373,213 @@ describe("AI agent runner OpenAI-compatible providers", () => {
 
     expect(streamText).toHaveBeenCalledWith(
       expect.objectContaining({
-        timeout: expect.objectContaining({ firstChunkMs: 5000 }),
+        maxRetries: 0,
+        timeout: {
+          firstChunkMs: 15_000,
+          chunkMs: 15_000,
+          stepMs: 15_000,
+          totalMs: 30_000,
+        },
       }),
     )
+  })
+
+  test("gives each provider attempt its own abort signal", async () => {
+    // No provider answers, so the chain walks both of them.
+    state.aiResponseText = ""
+
+    await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      contactInbox: {
+        id: "inbox-1",
+        contactId: "contact-1",
+        inboxId: "channel-inbox-1",
+        channel: "webchat",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as never,
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    const signals = vi
+      .mocked(streamText)
+      .mock.calls.map(([options]) => options.abortSignal)
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]).toBeDefined()
+    expect(signals[0]).not.toBe(signals[1])
+  })
+
+  test("discards a timed-out partial stream and tries the backup", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({ fullText: "truncated" } as never)
+      .mockResolvedValueOnce({ fullText: "complete answer" } as never)
+    vi.mocked(streamText)
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never)
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("complete answer")
+    expect(result?.modelId).toBe("gpt-5.4")
+  })
+
+  test("fails over after a read-only knowledge lookup times out", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({ fullText: "truncated" } as never)
+      .mockResolvedValueOnce({ fullText: "complete answer" } as never)
+    vi.mocked(streamText)
+      .mockImplementationOnce((options) => {
+        options.onStepEnd?.({
+          content: [{ type: "tool-call" }],
+          finishReason: "tool-calls",
+          stepNumber: 0,
+          toolCalls: [
+            { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+          ],
+          toolResults: [],
+        } as never)
+        return {
+          textStream: [],
+          finishReason: Promise.reject(new Error("total timeout")),
+        } as never
+      })
+      .mockResolvedValueOnce({
+        textStream: [],
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("complete answer")
+    expect(result?.usedFallbackText).toBe(false)
+  })
+
+  test("returns no generated output after a lookup when every backup is exhausted", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "truncated",
+    } as never)
+    vi.mocked(streamText).mockImplementationOnce((options) => {
+      options.onStepEnd?.({
+        content: [{ type: "tool-call" }],
+        finishReason: "tool-calls",
+        stepNumber: 0,
+        toolCalls: [
+          { toolCallId: "lookup-1", toolName: "search_knowledge_base" },
+        ],
+        toolResults: [],
+      } as never)
+      return {
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never
+    })
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent(),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result).toBeNull()
+  })
+
+  test("does not fail over after an MCP tool starts", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const { getAIToolset } = await import("@inboxos.io/ai/server")
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "truncated",
+    } as never)
+    vi.mocked(streamText).mockImplementationOnce(() => {
+      const toolsetOptions = vi.mocked(getAIToolset).mock.calls[0]?.[0]
+      toolsetOptions?.onMcpToolCall?.("crm_update_contact")
+      return {
+        textStream: [],
+        finishReason: Promise.reject(new Error("total timeout")),
+      } as never
+    })
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result?.usedFallbackText).toBe(false)
+    expect(result?.fullText).toBe("")
+  })
+
+  test("does not let disabled integrations crowd out an eligible backup", async () => {
+    findOpenaiCompatibleMock.mockImplementation(
+      async ({ id }: { id: string }) =>
+        id === "working"
+          ? { id, enabled: true, autoReply: false }
+          : { id, enabled: false, autoReply: false },
+    )
+
+    const models = [
+      ...Array.from({ length: 5 }, (_, index) => ({
+        kind: "openaiCompatible" as const,
+        integrationId: `disabled-${index}`,
+        model: `disabled-model-${index}`,
+      })),
+      {
+        kind: "openaiCompatible" as const,
+        integrationId: "working",
+        model: "working-model",
+      },
+    ]
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({ models: models as AIAgentModel["models"] }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(result?.provider).toBe("openaiCompatible")
+    expect(result?.modelId).toBe("working-model")
   })
 })

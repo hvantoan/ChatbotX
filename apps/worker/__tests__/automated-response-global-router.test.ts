@@ -29,6 +29,17 @@ const {
 }))
 
 vi.mock("@inboxos.io/ai", () => ({
+  // Per-provider-attempt budgets (packages/ai/src/constants). Mirrored here so
+  // the mocked module stays a faithful stand-in for the real module.
+  aiProviderAttemptTimeouts: {
+    firstChunkMs: 15_000,
+    chunkMs: 15_000,
+    stepMs: 15_000,
+    totalMs: 30_000,
+  },
+  AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
+  aiProviderChainTimeoutMs: 150_000,
+
   aiTimeouts: { aiTotal: 30_000 },
 }))
 
@@ -87,6 +98,9 @@ vi.mock(
   () => ({ runAgentReply: vi.fn() }),
 )
 
+const { runAgentReply } = await import(
+  "../src/integration/handlers/automated-response/run-agent-reply"
+)
 const {
   isGlobalRouterEligibleMessage,
   runGlobalRouter,
@@ -220,6 +234,10 @@ describe("Global Router worker boundary", () => {
 
     await expect(runGlobalRouter(routerInput as never)).resolves.toBe(
       "retryableFailure",
+    )
+
+    expect(runAgentReply).toHaveBeenCalledWith(
+      expect.objectContaining({ callerOwnsFallback: true }),
     )
   })
 

@@ -1,5 +1,5 @@
 import {
-  aiTimeouts,
+  aiProviderAttemptTimeouts,
   helpTexts,
   processStreamingText,
   toolPrefixes,
@@ -42,6 +42,7 @@ import {
   createAgentToolStatsCollector,
 } from "./agent-tool-stats"
 import { logProviderAttempt } from "./provider-attempt-logger"
+import { capProviderAttempts, didStreamFinish } from "./reply-chain-guard"
 import { createMcpTokenResolver } from "./resolve-mcp-token"
 
 export type ReplyByAIProps = {
@@ -87,6 +88,22 @@ export async function runAIAgentRunner(
     )
   }
 
+  const attempts = capProviderAttempts(
+    providersToRun,
+    {
+      conversationId: props.conversation.id,
+      logPrefix: "[ai-agent-runner]",
+      workspaceId: props.conversation.workspaceId,
+    },
+    (providerInfo) =>
+      createAgentModel({
+        conversationId: props.conversation.id,
+        providerInfo,
+        workspaceId: props.conversation.workspaceId,
+      }),
+  )
+
+  let mcpToolCallCount = 0
   const { tools, cleanup } = await getAIToolset({
     workspaceId: aiAgent.workspaceId,
     tools: aiAgent.tools,
@@ -107,19 +124,21 @@ export async function runAIAgentRunner(
       normalizeMcpContent,
       resolveToken: createMcpTokenResolver(props.conversation.workspaceId),
     },
+    onMcpToolCall: () => {
+      mcpToolCallCount += 1
+    },
   })
 
-  const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), aiTimeouts.aiTotal)
-
   try {
-    for (const [index, providerInfo] of providersToRun.entries()) {
+    for await (const attempt of attempts) {
+      const { index, provider: providerInfo, resolution: model } = attempt
       const attemptStartedAt = Date.now()
       const result = await runAIReplyInternal(
         props,
         providerInfo,
         tools,
-        controller.signal,
+        model,
+        () => mcpToolCallCount > 0,
       )
       const durationMs = Date.now() - attemptStartedAt
       logProviderAttempt(
@@ -131,7 +150,7 @@ export async function runAIAgentRunner(
           agentId: props.aiAgent.id,
           provider: getProviderName(providerInfo),
           providerIndex: index,
-          providerCount: providersToRun.length,
+          configuredProviderCount: providersToRun.length,
           durationMs,
           responded: Boolean(result?.responded),
         },
@@ -142,7 +161,6 @@ export async function runAIAgentRunner(
       }
     }
   } finally {
-    clearTimeout(timeoutId)
     await cleanup()
   }
 
@@ -153,22 +171,28 @@ async function runAIReplyInternal(
   props: ReplyByAIProps,
   providerInfo: AIAgentModelConfig,
   tools: ToolSet,
-  abortSignal: AbortSignal,
+  model: NonNullable<Awaited<ReturnType<typeof createAgentModel>>>,
+  hasCommittedExternalToolEffect: () => boolean,
 ): Promise<null | ReplyByAIExecutionResult> {
   const { conversation, messages, aiAgent } = props
   const provider = getProviderName(providerInfo)
+  // Every attempt owns its controller and budget, cleaned up below.
+  const attemptController = new AbortController()
+  const attemptTimeoutId = setTimeout(
+    () => attemptController.abort(),
+    aiProviderAttemptTimeouts.totalMs,
+  )
+  let hasToolActivity = () => false
+  let collectToolStats = (): AgentToolStats => ({
+    steps: 0,
+    toolCallsCount: 0,
+    toolResultsCount: 0,
+    toolErrorsCount: 0,
+    toolNames: [],
+    finishReasons: [],
+  })
   try {
     const selectedModelId = providerInfo.model
-    const model = await createAgentModel({
-      conversationId: conversation.id,
-      providerInfo,
-      workspaceId: conversation.workspaceId,
-    })
-
-    if (!model) {
-      return null
-    }
-
     const variables = await contactVariableService.getAll({
       contactId: conversation.contactId,
       contactInbox: props.contactInbox,
@@ -197,6 +221,11 @@ async function runAIReplyInternal(
       provider,
       workspaceId: conversation.workspaceId,
     })
+    // Assigned outside the happy path so the failure branch can still report
+    // tool activity for diagnostics. Only MCP execution commits the chain here:
+    // built-in runner tools execute without send/write/handoff executors.
+    hasToolActivity = () => toolStats.hasToolActivity()
+    collectToolStats = () => toolStats.toToolStats()
 
     const hasTools = Object.keys(tools).length > 0
     const result = await streamText({
@@ -209,14 +238,17 @@ async function runAIReplyInternal(
       toolChoice: hasTools ? "auto" : "none",
       stopWhen: isStepCount(5),
       timeout: {
-        totalMs: aiTimeouts.aiTotal,
-        stepMs: aiTimeouts.aiStep,
-        firstChunkMs: aiTimeouts.aiFirstChunk,
-        chunkMs: aiTimeouts.aiChunk,
+        totalMs: aiProviderAttemptTimeouts.totalMs,
+        stepMs: aiProviderAttemptTimeouts.stepMs,
+        firstChunkMs: aiProviderAttemptTimeouts.firstChunkMs,
+        chunkMs: aiProviderAttemptTimeouts.chunkMs,
       },
+      // Failover is explicit here: the AI SDK's own retries would spend the
+      // same provider's budget again before the next provider is tried.
+      maxRetries: 0,
       onStepEnd: toolStats.onStepEnd,
       onToolExecutionEnd: toolStats.onToolExecutionEnd,
-      abortSignal,
+      abortSignal: attemptController.signal,
     })
 
     const { fullText } = await processStreamingText(
@@ -239,14 +271,27 @@ async function runAIReplyInternal(
       return { fullText: "" }
     })
 
-    if (fullText) {
+    const streamFinished = await didStreamFinish(result.finishReason)
+    const completedFullText = streamFinished ? fullText : ""
+    if (!streamFinished && fullText) {
+      logger.warn(
+        {
+          provider,
+          modelId: selectedModelId,
+          conversationId: conversation.id,
+        },
+        "[ai-agent-runner] timed-out provider stream discarded before failover",
+      )
+    }
+
+    if (completedFullText) {
       await aiContextService.appendHistory({
         conversationId: conversation.id,
         newMessages: [
           {
             message: {
               role: "assistant",
-              content: fullText,
+              content: completedFullText,
             },
             createdAt: Date.now(),
           },
@@ -258,18 +303,18 @@ async function runAIReplyInternal(
         provider,
         modelId: selectedModelId,
         usedFallbackText: false,
-        fullText,
+        fullText: completedFullText,
         toolStats: toolStats.toToolStats(),
       }
     }
 
-    if (toolStats.hasToolActivity()) {
+    if (hasCommittedExternalToolEffect()) {
       return {
         responded: true,
         provider,
         modelId: selectedModelId,
-        usedFallbackText: true,
-        fullText: helpTexts.fallbackLookup,
+        usedFallbackText: false,
+        fullText: "",
         toolStats: toolStats.toToolStats(),
       }
     }
@@ -283,10 +328,25 @@ async function runAIReplyInternal(
         provider,
         conversationId: conversation.id,
         workspaceId: conversation.workspaceId,
+        hasToolActivity: hasToolActivity(),
       },
       "[ai-agent-runner] runAIReplyInternal failed",
     )
+    // An MCP tool that already started may have caused an arbitrary external
+    // write and must not be repeated by the next provider.
+    if (hasCommittedExternalToolEffect()) {
+      return {
+        responded: true,
+        provider,
+        modelId: providerInfo.model,
+        usedFallbackText: false,
+        fullText: "",
+        toolStats: collectToolStats(),
+      }
+    }
     return null
+  } finally {
+    clearTimeout(attemptTimeoutId)
   }
 }
 

@@ -90,11 +90,20 @@ export async function getAIFunctionTools(
                   return [{ customFieldId: entry.to, value: String(rawValue) }]
                 })
                 if (fieldsToSave.length > 0) {
-                  await contactCustomFieldService.setValues({
+                  // Marked before the write: a timeout mid-write leaves an
+                  // ambiguous save, so a fallback provider must not overwrite
+                  // these fields either.
+                  context.recordDataWrite?.()
+                  const changes = await contactCustomFieldService.setValues({
                     workspaceId,
                     contactId: context.contactId,
                     fields: fieldsToSave,
                   })
+                  if (changes.length === 0) {
+                    // The transaction completed without changing a value, so
+                    // the conservative pre-write marker is no longer needed.
+                    context.discardDataWrite?.()
+                  }
                 }
 
                 if (triggerFlowId && context.triggerFlow) {
