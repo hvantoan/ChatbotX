@@ -28,6 +28,7 @@ export const ScheduleJobData = {
   scanSmartDelay: "scanSmartDelay",
   scanAppointmentReminders: "scanAppointmentReminders",
   scanAbandonedCarts: "scanAbandonedCarts",
+  sweepAutoReplyUnreplied: "sweepAutoReplyUnreplied",
   expireUnpaidOrders: "expireUnpaidOrders",
   syncUserQuota: "syncUserQuota",
   reconcileTenants: "reconcileTenants",
@@ -237,6 +238,12 @@ export type ScheduleJobScanAppointmentReminders = {
 
 export type ScheduleJobScanAbandonedCarts = {
   type: typeof ScheduleJobData.scanAbandonedCarts
+  data: Record<string, never>
+}
+
+/** Every 5 minutes: re-queues the automated response for unanswered contact messages (CB-76). */
+export type ScheduleJobSweepAutoReplyUnreplied = {
+  type: typeof ScheduleJobData.sweepAutoReplyUnreplied
   data: Record<string, never>
 }
 
@@ -464,6 +471,7 @@ export type ScheduleJobData =
   | ScheduleJobScanSmartDelay
   | ScheduleJobScanAppointmentReminders
   | ScheduleJobScanAbandonedCarts
+  | ScheduleJobSweepAutoReplyUnreplied
   | ScheduleJobExpireUnpaidOrders
   | ScheduleJobSyncUserQuota
   | ScheduleJobReconcileTenants
