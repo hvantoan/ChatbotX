@@ -57,9 +57,9 @@ const render = (
 
 describe("optional field marker follows the UI language", () => {
   test("shared form fields read it from FormOptionalLabelBridge", () => {
-    expect(render("vi", viMessages, <InputField label="Name" name="name" />)).toContain(
-      "(không bắt buộc)",
-    )
+    expect(
+      render("vi", viMessages, <InputField label="Name" name="name" />),
+    ).toContain("(không bắt buộc)")
     expect(render("en", en, <InputField label="Name" name="name" />)).toContain(
       "(optional)",
     )
