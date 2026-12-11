@@ -7,9 +7,7 @@ import {
   type FileType,
   isSmartResponseDelayOption,
 } from "@inboxos.io/database/partials"
-import { simpleQueue } from "@inboxos.io/redis"
-import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
-import { getKey } from "./constants"
+import { enqueueAutomatedResponseJob } from "./enqueue-job"
 import { type KeywordMatchInput, matchesAnyKeywordRule } from "./keyword-match"
 import { logger } from "./lib/logger"
 import {
@@ -37,7 +35,6 @@ export const enqueueMessage = async (props: {
   attachmentFileTypes?: readonly FileType[]
   workspaceId: string
 }): Promise<boolean> => {
-  const key = getKey(props)
   let timing = resolveAutomatedResponseTiming(null)
   const matchInput: KeywordMatchInput = {
     text: props.messageText || null,
@@ -96,34 +93,14 @@ export const enqueueMessage = async (props: {
   }
 
   try {
-    await Promise.all([
-      aiAgentQueue.add(
-        AIJobAction.processAutomatedResponse,
-        {
-          type: AIJobAction.processAutomatedResponse,
-          data: {
-            conversationId: props.conversationId,
-            contactInboxId: props.contactInboxId,
-            messageId: props.messageId,
-          },
-        },
-        {
-          deduplication: {
-            id: key,
-            ttl: timing.ttlSeconds * 1000,
-            extend: true,
-            replace: true,
-          },
-          delay: timing.delaySeconds * 1000,
-          jobId: `automated-response-${props.messageId}`,
-        },
-      ),
-      simpleQueue.enqueue(
-        key,
-        props.messageId,
-        timing.ttlSeconds * 5000, // keep the key longer than process job
-      ),
-    ])
+    await enqueueAutomatedResponseJob({
+      conversationId: props.conversationId,
+      contactInboxId: props.contactInboxId,
+      messageId: props.messageId,
+      delayMs: timing.delaySeconds * 1000,
+      dedupeTtlMs: timing.ttlSeconds * 1000,
+      messageQueueTtlSeconds: timing.ttlSeconds * 5000,
+    })
   } catch (error) {
     logger.error(error, "Unable to trigger automated response")
   }

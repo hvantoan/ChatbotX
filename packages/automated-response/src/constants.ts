@@ -11,6 +11,14 @@ export const getKey = (props: {
 }) =>
   `automated-response:${props.conversationId}-${props.contactInboxId}:messages`
 
+/**
+ * Job id of one message's automated-response run. Every producer (the live
+ * inbound path, the integration worker, the CB-76 sweep) uses this id, so
+ * BullMQ folds a duplicate enqueue into the job that is already queued.
+ */
+export const automatedResponseJobId = (messageId: string) =>
+  `automated-response-${messageId}`
+
 export const getFlowActionKey = (props: {
   conversationId: FlowActionKeyEntity
   contactInboxId: FlowActionKeyEntity

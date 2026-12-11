@@ -12,5 +12,9 @@ export const automatedResponseService = {
   process: processPendingMessages,
 }
 
+// The one entry point for queueing a `processAutomatedResponse` job: the live
+// inbound path and the CB-76 unanswered-message sweep must build the same job
+// id, dedupe key and SimpleQueue entry.
+export { enqueueAutomatedResponseJob } from "./enqueue-job"
 export { isKeywordMediaFileType } from "./keyword-match"
 export { replyByOutboundAutomatedResponse } from "./process-outbound-message"
