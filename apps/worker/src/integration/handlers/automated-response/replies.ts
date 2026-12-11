@@ -1167,10 +1167,7 @@ async function runAIReply(
       return { messageCount: chain.sentPartCount, fullText: "" }
     })
 
-    const streamFinished =
-      directSendTracker.sent || chain.sentPartCount > 0 || !fullText
-        ? true
-        : await didStreamFinish(result.finishReason)
+    const streamFinished = await didStreamFinish(result.finishReason)
     const completedFullText =
       streamFinished || chain.sentPartCount > 0 ? fullText : ""
     if (!streamFinished && fullText && chain.sentPartCount === 0) {

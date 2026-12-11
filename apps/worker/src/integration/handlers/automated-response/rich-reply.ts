@@ -95,13 +95,6 @@ export async function handleRichAIReply({
     return { messageCount: 0, fullText: "" }
   })
 
-  if (directSendTracker.sent) {
-    if (directSendTracker.sentText) {
-      await appendAssistantHistory(conversation.id, directSendTracker.sentText)
-    }
-    return buildSuccessResult({ buildToolStats, modelId, provider })
-  }
-
   const streamFinished = await didStreamFinish(finishReason)
   const completedFullText = streamFinished ? fullText : ""
   if (!streamFinished && fullText) {
@@ -113,6 +106,13 @@ export async function handleRichAIReply({
       },
       "[automated-response] timed-out rich provider stream discarded before failover",
     )
+  }
+
+  if (directSendTracker.sent) {
+    if (directSendTracker.sentText) {
+      await appendAssistantHistory(conversation.id, directSendTracker.sentText)
+    }
+    return buildSuccessResult({ buildToolStats, modelId, provider })
   }
 
   const executionId = props.triggerMessageId as string
