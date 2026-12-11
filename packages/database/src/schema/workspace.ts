@@ -71,6 +71,13 @@ export const workspaceModel = pgTable(
     // `workspaceService` in both CAPI send handlers; default off so existing
     // workspaces are unaffected until a user opts in.
     capiLimitedDataUse: boolean().default(false).notNull(),
+    // CB-76 — workspace-level switch (default OFF) and lookback window for the
+    // 5-minute sweep that re-enqueues the automated-response job for a contact
+    // message that never got an outbound reply. Applies to every channel and
+    // every AI agent of the workspace; the sweep reuses the live pipeline, so
+    // with the switch off nothing reads these columns.
+    autoReplyUnrepliedEnabled: boolean().notNull().default(false),
+    autoReplyUnrepliedWindowHours: integer().notNull().default(24),
     // @deprecated legacy plaintext {{api_key}} source. Auth never reads this
     // column and nothing writes it anymore — WorkspaceApiToken (hash +
     // encrypted default token) is authoritative. Kept only so existing
