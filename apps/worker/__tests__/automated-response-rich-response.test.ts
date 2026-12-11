@@ -438,6 +438,100 @@ describe("replyByAI — rich mode routing", () => {
     expect(result).toBeNull()
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
     expect(sendRichMessagesMock).not.toHaveBeenCalled()
+    expect(executeRichActionsMock).not.toHaveBeenCalled()
+    // A retryable attempt must not report a failure event for the customer
+    // message: the caller still tries the next provider (CB-77).
+    expect(emitMock).not.toHaveBeenCalledWith(
+      "analytics:dashboard",
+      expect.objectContaining({ eventType: "message:bot_received" }),
+    )
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "schema_error", truncated: false }),
+      "[rich-response] invalid AI rich response",
+    )
+  })
+
+  test("truncated JSON response → no messages/actions sent, attempt retried on the backup provider", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const truncatedText =
+      '{"messages":[{"message":{"text":"Hello"}}],"actions":[{"action":"add_tag","tag_name":"le'
+    const completeRichText = JSON.stringify({
+      messages: [{ message: { text: "Complete answer" } }],
+      actions: [],
+    })
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({
+        fullText: truncatedText,
+        messageCount: 1,
+      } as never)
+      .mockResolvedValueOnce({
+        fullText: completeRichText,
+        messageCount: 1,
+      } as never)
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        isRichResponse: true,
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    // The truncated action must never execute; the parsed backup answer does.
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(executeRichActionsMock).toHaveBeenCalledOnce()
+    expect(executeRichActionsMock).toHaveBeenCalledWith([], expect.any(Object))
+    expect(sendRichMessagesMock).toHaveBeenCalledOnce()
+    expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
+    expect(result?.modelId).toBe("gpt-4.1")
+  })
+
+  test("length-capped rich response is rejected and the backup provider answers", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const completeRichText = JSON.stringify({
+      messages: [{ message: { text: "Complete answer" } }],
+      actions: [],
+    })
+    vi.mocked(processStreamingText)
+      .mockResolvedValueOnce({
+        fullText: completeRichText.slice(0, 20),
+        messageCount: 1,
+      } as never)
+      .mockResolvedValueOnce({
+        fullText: completeRichText,
+        messageCount: 1,
+      } as never)
+    vi.mocked(streamText)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.resolve("length"),
+      } as never)
+      .mockResolvedValueOnce({
+        textStream: emptyAsyncIterable(),
+        finishReason: Promise.resolve("stop"),
+      } as never)
+
+    const result = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        isRichResponse: true,
+        models: [
+          { provider: "openai", model: "gpt-4o" },
+          { provider: "openai", model: "gpt-4.1" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "invalid_json", truncated: true }),
+      "[rich-response] invalid AI rich response",
+    )
+    expect(sendRichMessagesMock).toHaveBeenCalledOnce()
+    expect(result?.modelId).toBe("gpt-4.1")
   })
 
   test("missing triggerMessageId → rich mode disabled warning logged", async () => {

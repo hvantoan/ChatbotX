@@ -29,12 +29,14 @@ const stepsWithPreface = [
 ]
 
 describe("rich response with prose before a tool call", () => {
-  it("fails to parse when every step's text is concatenated (the bug)", () => {
+  it("recovers the JSON document even when every step's text is concatenated", () => {
     const concatenated = `I'll analyze your uploaded image.${RICH_JSON}`
 
+    // CB-81: prose before the document is dropped by the parser, so the
+    // concatenated stream is recoverable too.
     expect(parseRichResponse(concatenated)).toMatchObject({
-      ok: false,
-      reason: "invalid_json",
+      ok: true,
+      data: { messages: [{ message: { text: "Here is what I see." } }] },
     })
   })
 

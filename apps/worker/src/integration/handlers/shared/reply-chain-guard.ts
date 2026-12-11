@@ -132,13 +132,34 @@ export async function* capProviderAttempts<T, R>(
   }
 }
 
+export type StreamFinish = {
+  /** The provider stream ended on its own (not an error/interruption). */
+  finished: boolean
+  /** The provider hit its output-token ceiling, so the text was cut mid-answer. */
+  truncated: boolean
+}
+
+/**
+ * Classifies how a provider stream ended. `truncated` is separate from
+ * `finished` on purpose: a length-capped stream ends "successfully" but its
+ * text is a prefix of the real answer, which rich mode must never execute.
+ */
+export async function resolveStreamFinish(
+  finishReason: PromiseLike<unknown>,
+): Promise<StreamFinish> {
+  try {
+    const reason = await finishReason
+    return {
+      finished: reason !== "error" && reason !== "interrupted",
+      truncated: reason === "length",
+    }
+  } catch {
+    return { finished: false, truncated: false }
+  }
+}
+
 export async function didStreamFinish(
   finishReason: PromiseLike<unknown>,
 ): Promise<boolean> {
-  try {
-    const reason = await finishReason
-    return reason !== "error" && reason !== "interrupted"
-  } catch {
-    return false
-  }
+  return (await resolveStreamFinish(finishReason)).finished
 }
