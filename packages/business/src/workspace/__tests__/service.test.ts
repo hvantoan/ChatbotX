@@ -763,3 +763,40 @@ describe("WorkspaceService.purgeDueScheduled", () => {
     })
   })
 })
+
+describe("WorkspaceService.updateSettings — CB-76 unanswered-message sweep", () => {
+  // The public API route and the builder action both land here, so the range is
+  // enforced once, in the service, whichever caller sent the value.
+  test.each([
+    0, 169, -1, 2.5,
+  ])("rejects a lookback window of %s", async (hours) => {
+    await expect(
+      workspaceService.updateSettings({
+        id: "w1",
+        data: { autoReplyUnrepliedWindowHours: hours },
+      }),
+    ).rejects.toMatchObject({
+      field: "autoReplyUnrepliedWindowHours",
+      kind: "validation",
+    })
+  })
+
+  test.each([
+    1, 24, 168,
+  ])("accepts a lookback window of %s without a validation error", async (hours) => {
+    // The write path itself is mocked down to an empty transaction, so any
+    // rejection here would be the validation gate; the assertion is that it
+    // is NOT a validation error.
+    let kind: string | undefined
+    try {
+      await workspaceService.updateSettings({
+        id: "w1",
+        data: { autoReplyUnrepliedWindowHours: hours },
+      })
+    } catch (error) {
+      kind = (error as { kind?: string }).kind
+    }
+
+    expect(kind).not.toBe("validation")
+  })
+})
