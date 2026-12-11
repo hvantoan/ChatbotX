@@ -557,6 +557,7 @@
     "workspaces/refresh-all-channel-tokens.action:refreshAllChannelTokensAction": "covered:workspaces",
     "workspaces/schedule-workspace-deletion-action:scheduleWorkspaceDeletionAction": "private:destructive account-auth operation; workspace tokens cannot schedule or cancel deletion",
     "workspaces/toggle-support-access.action:toggleSupportAccessAction": "covered:workspaces",
+    "workspaces/update-workspace-action:updateAutoReplyUnrepliedAction": "covered:workspaces",
     "workspaces/update-workspace-action:updateWorkspaceBasicAction": "covered:workspaces",
     "workspaces/update-workspace-action:updateWorkspaceAdvancedAction": "covered:workspaces",
     "workspaces/update-workspace-action:updateSmartResponseDelayAction": "covered:workspaces",
