@@ -92,8 +92,17 @@ vi.mock("@inboxos.io/worker-config", () => ({
   IntegrationJobAction: { sendFlow: "sendFlow" },
   integrationQueue: { add: mockIntegrationQueueAdd },
 }))
+// The real logger is a pino instance: every level the code under test uses must
+// exist, or a log call inside a try block turns into a thrown TypeError and the
+// branch silently reports `retryableFailure` (which is what CB-78's first CI run
+// did to the `pausedOrBotOff` case).
 vi.mock("../src/lib/logger", () => ({
-  logger: { debug: vi.fn(), error: vi.fn() },
+  logger: {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  },
 }))
 vi.mock("../src/trigger/services/handoff-executor.service", () => ({
   handoffExecutorService: { execute: mockHandoffExecute },
@@ -515,7 +524,7 @@ describe("Global Router worker boundary", () => {
     expect(mockHandleExhaustedAiTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         contactId: "contact-1",
-        conversationId: "conversation-1",
+        conversation: expect.objectContaining({ id: "conversation-1" }),
         salesProfile: null,
         triggerMessageId: "message-1",
         triggerType: "bot_response_global_router_fallback",
