@@ -246,7 +246,7 @@ async function dispatchDestination(input: {
     if (!agent) {
       return { status: "unavailable" }
     }
-    const result = await runAgentReply({
+    const turn = await runAgentReply({
       aiAgent: agent,
       channel: router.contactInbox.channel,
       contactInbox: router.contactInbox,
@@ -264,7 +264,22 @@ async function dispatchDestination(input: {
       triggerMessageId: router.messageId,
       workspaceTimezone: router.workspace.timezone ?? undefined,
     })
-    return result?.responded
+    if (turn.outcome === "pausedOrBotOff") {
+      // CB-77: a human reply, an AI pause or a bot switch-off landed while the
+      // provider chain was in backoff. The turn is already handled by nobody
+      // on purpose, so it must not be retried as a dispatch failure.
+      logger.info(
+        {
+          conversationId: router.conversationId,
+          messageId: router.messageId,
+          profileId: enabled.profile.id,
+          workspaceId: router.workspaceId,
+        },
+        "Global Router agent reply stopped because the AI no longer owns the turn",
+      )
+      return { status: "terminal" }
+    }
+    return turn.result?.responded
       ? { status: "success" }
       : { status: "retryableFailure" }
   } catch (error) {
@@ -517,10 +532,12 @@ export async function runGlobalRouter(
       },
       key: lockKey,
       retryTimeoutInSeconds: 0,
-      // Each provider attempt now has its own 30s budget, so the lease covers
-      // the capped worst case of the whole chain (see
-      // `AI_PROVIDER_CHAIN_MAX_ATTEMPTS`) plus the flow/handoff dispatch around
-      // it, instead of expiring while a second provider is still running.
+      // CB-77: a provider now retries in place (5s → 30s → 90s), so the lease
+      // covers the bounded worst case of the whole chain (see
+      // `aiProviderChainTimeoutMs`) plus the flow/handoff dispatch around it,
+      // instead of expiring while a provider is still in backoff. The lock is
+      // extended in the background too, so the cap only bounds how long a
+      // crashed worker can hold the message.
       timeoutInSeconds: Math.ceil((aiProviderChainTimeoutMs + 15_000) / 1000),
     })
   } catch (error) {

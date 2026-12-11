@@ -504,9 +504,9 @@ export async function processAutomatedResponse(
     const typingIntervalId = setInterval(sendTyping, 4000)
 
     const startTime = Date.now()
-    let aiResult: Awaited<ReturnType<typeof runAgentReply>>
+    let aiTurn: Awaited<ReturnType<typeof runAgentReply>>
     try {
-      aiResult = await runAgentReply({
+      aiTurn = await runAgentReply({
         conversation,
         contactInbox,
         channel: contactInbox.channel,
@@ -529,6 +529,24 @@ export async function processAutomatedResponse(
     } finally {
       clearInterval(typingIntervalId)
     }
+
+    // CB-77: the chain gave up because the conversation stopped being the AI's
+    // to answer (a human replied, someone paused the AI, or the bot was switched
+    // off) while a provider was in backoff. That is not a failure: no fallback
+    // flow, and CB-78's handoff/fallback reply must not run either.
+    if (aiTurn.outcome === "pausedOrBotOff") {
+      logger.info(
+        {
+          conversationId: conversation.id,
+          workspaceId: conversation.workspaceId,
+          messageId,
+        },
+        "[automated-response] reply chain stopped because the AI no longer owns the turn",
+      )
+      return
+    }
+
+    const aiResult = aiTurn.result
 
     if (aiResult && !aiResult.usedFallbackText) {
       // AI produced its own response; bot_received emit happens inside

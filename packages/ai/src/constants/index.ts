@@ -121,14 +121,52 @@ export const aiProviderAttemptTimeouts = {
  * Hardest cap on how many providers one reply chain may attempt. This is what
  * makes `aiProviderChainTimeoutMs` a real bound rather than a guess: the Global
  * Router takes its distributed lock before an agent's provider list is
- * resolved, so it can only size the lease from this ceiling. Five attempts is
- * already ~2.5 minutes of waiting for one inbound message.
+ * resolved, so it can only size the lease from this ceiling.
  */
 export const AI_PROVIDER_CHAIN_MAX_ATTEMPTS = 5
 
-/** Worst-case wall clock of one reply chain, used to size lock leases. */
-export const aiProviderChainTimeoutMs =
-  aiProviderAttemptTimeouts.totalMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS
+/**
+ * Backoff before each retry of the SAME provider, in order. A transient error
+ * (rate limit, 5xx, timeout, empty completion, unparseable rich JSON) gets three
+ * more attempts on that provider before the chain fails over, so the fallback
+ * list is only spent once the provider is genuinely out of chances.
+ *
+ * Deliberately fixed rather than exponential: the numbers are the product
+ * decision (5s → 30s → 90s), not an algorithm knob.
+ */
+export const AI_PROVIDER_RETRY_BACKOFF_MS = [5000, 30_000, 90_000] as const
+
+/** How many extra attempts one provider gets after its first one. */
+export const AI_PROVIDER_MAX_RETRIES = AI_PROVIDER_RETRY_BACKOFF_MS.length
+
+/**
+ * Worst-case wall clock of ONE provider: every attempt budget spent plus every
+ * backoff waited, i.e. `4 * 30s + 5s + 30s + 90s = 245s`. Nothing may retry a
+ * provider past this, or the fallback chain bound below stops being a bound.
+ */
+export const aiProviderRetryBudgetMs =
+  aiProviderAttemptTimeouts.totalMs * (AI_PROVIDER_MAX_RETRIES + 1) +
+  AI_PROVIDER_RETRY_BACKOFF_MS.reduce((total, delayMs) => total + delayMs, 0)
+
+/**
+ * Ceiling for a lock lease sized off the reply chain. The honest worst case is
+ * `aiProviderRetryBudgetMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS` (about 20
+ * minutes), but `redlock-universal`'s `using()` extends the lease in the
+ * background while the callback runs, so the lease only has to outlive one
+ * provider's retry budget. Keeping it bounded means a crashed worker releases a
+ * redelivered message in minutes, not in twenty.
+ */
+export const AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS = 10 * 60_000
+
+/**
+ * Worst-case wall clock of one reply chain, used to size lock leases. Bounded
+ * by {@link AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS}; the background extension keeps
+ * the actual lease alive for a chain that legitimately runs longer.
+ */
+export const aiProviderChainTimeoutMs = Math.min(
+  aiProviderRetryBudgetMs * AI_PROVIDER_CHAIN_MAX_ATTEMPTS,
+  AI_PROVIDER_CHAIN_MAX_TIMEOUT_MS,
+)
 
 export const systemFunctionNames = {
   connectUserToHuman: "connect_user_to_human",

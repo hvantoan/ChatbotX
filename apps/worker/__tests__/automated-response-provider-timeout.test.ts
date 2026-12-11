@@ -62,13 +62,18 @@ vi.mock("@inboxos.io/ai", () => ({
   aiProviders: { openai: "openai" },
   aiProviderAttemptTimeouts: ATTEMPT_TIMEOUTS,
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
   aiTimeouts: {
     aiTotal: 120_000,
     aiStep: 60_000,
     aiFirstChunk: 30_000,
     aiChunk: 30_000,
   },
+  isInvalidApiKeyError: (error: unknown) =>
+    (error as Error | undefined)?.message === "invalid api key",
   helpTexts: {
     richResponseFormat: "",
     unavailable: "Sorry, I cannot help right now.",
@@ -129,6 +134,23 @@ vi.mock("@inboxos.io/business", () => ({
   },
   integrationOpenaiCompatibleService: {
     findByWorkspaceIdAndId: findOpenaiCompatibleMock,
+  },
+  // CB-77: the retry loop re-reads the conversation and the AI pause state
+  // between attempts.
+  conversationService: {
+    findByUncached: vi.fn(async () => ({
+      id: "conv-1",
+      workspaceId: "ws-1",
+      botEnabled: true,
+    })),
+  },
+  aiPauseService: {
+    resolve: vi.fn(async () => ({
+      paused: false,
+      reason: null,
+      resumeAt: null,
+      source: null,
+    })),
   },
 }))
 
@@ -245,6 +267,9 @@ const baseProps = {
   fileOnlyTrigger: false,
   triggerMessageId: "msg-trigger-1",
   defaultReplyFrequency: "allTime",
+  // CB-77: the chain really waits 5s/30s/90s in production; these tests assert
+  // what happens around that wait, not the wait itself.
+  retrySleep: async () => undefined,
 } as const
 
 const streamTextCalls = () =>
@@ -253,6 +278,19 @@ const streamTextCalls = () =>
 beforeEach(() => {
   vi.clearAllMocks()
   capturedToolset.current = null
+  // `clearAllMocks` keeps implementations, and one test needs a provider that
+  // always fails. Reset the two streaming mocks so that stays inside its test
+  // and no queued one-shot response leaks into the next one.
+  vi.mocked(streamText).mockReset()
+  ;(
+    vi.mocked(streamText).mockImplementation as unknown as (
+      implementation: () => Promise<unknown>,
+    ) => void
+  )(async () => ({
+    textStream: emptyAsyncIterable(),
+    usage: Promise.resolve({ totalTokens: 0 }),
+  }))
+  processStreamingTextMock.mockReset()
   processStreamingTextMock.mockResolvedValue({ messageCount: 0, fullText: "" })
 })
 
@@ -269,7 +307,8 @@ describe("replyByAI — per-attempt provider timeout", () => {
     })
 
     const calls = streamTextCalls()
-    expect(calls).toHaveLength(2)
+    // Four attempts per provider (see the CB-77 retry suite), all timed out.
+    expect(calls).toHaveLength(8)
 
     for (const options of calls) {
       expect(options.maxRetries).toBe(0)
@@ -278,8 +317,8 @@ describe("replyByAI — per-attempt provider timeout", () => {
     }
 
     // Isolation: a provider that hangs must not have consumed the next
-    // provider's controller.
-    expect(calls[0]?.abortSignal).not.toBe(calls[1]?.abortSignal)
+    // attempt's controller, including the other provider's retries.
+    expect(new Set(calls.map((options) => options.abortSignal)).size).toBe(8)
   })
 
   test("stops at the chain cap so one turn cannot outlive the lock lease", async () => {
@@ -287,6 +326,9 @@ describe("replyByAI — per-attempt provider timeout", () => {
       provider: "openai" as const,
       model: `model-${index}`,
     }))
+    // A permanent failure keeps this a test about the provider cap rather than
+    // about the retry budget (CB-77 covers that).
+    vi.mocked(streamText).mockRejectedValue(new Error("invalid api key"))
 
     await replyByAI({
       ...baseProps,
@@ -329,14 +371,14 @@ describe("replyByAI — per-attempt provider timeout", () => {
     expect(streamTextCalls()).toHaveLength(1)
   })
 
-  test("fails over when a provider's stream cannot even be created", async () => {
+  test("retries the same provider when its stream cannot even be created", async () => {
     vi.mocked(streamText).mockRejectedValueOnce(new Error("connection refused"))
     processStreamingTextMock.mockResolvedValueOnce({
       messageCount: 1,
-      fullText: "answer from the second provider",
+      fullText: "answer from the same provider's retry",
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -347,8 +389,8 @@ describe("replyByAI — per-attempt provider timeout", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(2)
-    expect(result?.responded).toBe(true)
-    expect(result?.modelId).toBe("gpt-4.1")
+    expect(turn.result?.responded).toBe(true)
+    expect(turn.result?.modelId).toBe("gpt-4o")
   })
 })
 
@@ -364,7 +406,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       },
     )
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -376,7 +418,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
 
     expect(sendMessageAndWaitMock).toHaveBeenCalledOnce()
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("does not fail over after triggerFlow enqueued a flow", async () => {
@@ -387,7 +429,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       throw new Error("stream broke")
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -398,7 +440,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("does not fail over after connect_user_to_human handed off", async () => {
@@ -416,7 +458,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       throw new Error("stream broke")
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -428,7 +470,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
 
     expect(handoffExecuteMock).toHaveBeenCalledOnce()
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("fails over after a read-only knowledge lookup times out", async () => {
@@ -456,7 +498,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       .mockResolvedValueOnce({ messageCount: 1, fullText: "truncated" })
       .mockResolvedValueOnce({ messageCount: 1, fullText: "complete answer" })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -467,7 +509,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(2)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("returns no response when the caller owns the fallback destination", async () => {
@@ -491,14 +533,15 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       fullText: "truncated",
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent(),
       callerOwnsFallback: true,
     })
 
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result).toBeNull()
+    expect(turn.result).toBeNull()
+    expect(turn.outcome).toBe("exhausted")
     expect(sendMessageAndWaitMock).not.toHaveBeenCalled()
   })
 
@@ -508,7 +551,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       return Promise.reject(new Error("stream broke"))
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -519,7 +562,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("fails over when a custom function write is confirmed unchanged", async () => {
@@ -533,7 +576,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       })
       .mockResolvedValueOnce({ messageCount: 1, fullText: "complete answer" })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -544,7 +587,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(2)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 
   test("does not fail over after a custom function wrote contact data", async () => {
@@ -555,7 +598,7 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
       throw new Error("stream broke")
     })
 
-    const result = await replyByAI({
+    const turn = await replyByAI({
       ...baseProps,
       aiAgent: makeAIAgent({
         models: [
@@ -566,16 +609,16 @@ describe("replyByAI — cross-provider side-effect barrier", () => {
     })
 
     expect(streamTextCalls()).toHaveLength(1)
-    expect(result?.responded).toBe(true)
+    expect(turn.result?.responded).toBe(true)
   })
 })
 
 describe("generateAIReplyText — per-attempt provider timeout", () => {
-  test("catches a provider failure and tries the next provider", async () => {
+  test("retries the same provider after a connection failure", async () => {
     vi.mocked(streamText).mockRejectedValueOnce(new Error("connection refused"))
     processStreamingTextMock.mockResolvedValueOnce({
       messageCount: 1,
-      fullText: "second provider answer",
+      fullText: "answer from the provider's retry",
     })
 
     const result = await generateAIReplyText({
@@ -592,6 +635,7 @@ describe("generateAIReplyText — per-attempt provider timeout", () => {
         { provider: "openai", model: "gpt-4o" },
         { provider: "openai", model: "gpt-4.1" },
       ] as never,
+      retrySleep: baseProps.retrySleep,
     })
 
     const calls = streamTextCalls()
@@ -600,13 +644,13 @@ describe("generateAIReplyText — per-attempt provider timeout", () => {
     expect(calls[1]?.maxRetries).toBe(0)
     expect(calls[1]?.timeout).toEqual(ATTEMPT_TIMEOUTS)
     expect(result).toEqual({
-      text: "second provider answer",
+      text: "answer from the provider's retry",
       provider: "openai",
-      modelId: "gpt-4.1",
+      modelId: "gpt-4o",
     })
   })
 
-  test("discards a timed-out partial stream and tries the backup", async () => {
+  test("discards a timed-out partial stream and retries the provider", async () => {
     vi.mocked(streamText)
       .mockResolvedValueOnce({
         textStream: emptyAsyncIterable(),
@@ -629,10 +673,11 @@ describe("generateAIReplyText — per-attempt provider timeout", () => {
         { provider: "openai", model: "gpt-4o" },
         { provider: "openai", model: "gpt-4.1" },
       ] as never,
+      retrySleep: baseProps.retrySleep,
     })
 
     expect(streamTextCalls()).toHaveLength(2)
     expect(result?.text).toBe("complete answer")
-    expect(result?.modelId).toBe("gpt-4.1")
+    expect(result?.modelId).toBe("gpt-4o")
   })
 })

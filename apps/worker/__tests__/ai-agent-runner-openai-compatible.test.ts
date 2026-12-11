@@ -1,3 +1,4 @@
+import { processStreamingText } from "@inboxos.io/ai"
 import type {
   AIAgentModel,
   ConversationModel,
@@ -37,7 +38,10 @@ vi.mock("@inboxos.io/ai", () => ({
     totalMs: 30_000,
   },
   AI_PROVIDER_CHAIN_MAX_ATTEMPTS: 5,
-  aiProviderChainTimeoutMs: 150_000,
+  AI_PROVIDER_MAX_RETRIES: 3,
+  AI_PROVIDER_RETRY_BACKOFF_MS: [5000, 30_000, 90_000],
+  aiProviderChainTimeoutMs: 600_000,
+  aiProviderRetryBudgetMs: 245_000,
   aiTimeouts: {
     aiTotal: 30_000,
     aiStep: 10_000,
@@ -51,6 +55,9 @@ vi.mock("@inboxos.io/ai", () => ({
     fileSearchNoResult: "No result",
     fileSearchFoundPrefix: "Found",
   },
+  // Stands in for the 401/403/API_KEY_INVALID check the retry classifier makes.
+  isInvalidApiKeyError: (error: unknown) =>
+    (error as Error | undefined)?.message === "invalid api key",
   processStreamingText: vi.fn(async () => ({ fullText: state.aiResponseText })),
   toolPrefixes: { enum: { file: "file", fn: "fn", mcp: "mcp", sys: "sys" } },
   toStepSeparatedTextStream: vi.fn((stream: unknown) => stream),
@@ -141,6 +148,17 @@ describe("AI agent runner OpenAI-compatible providers", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     state.aiResponseText = "Hello from AI"
+    // `clearAllMocks` keeps implementations: reset the two streaming mocks so a
+    // persistent failure installed by one test cannot turn the next one into a
+    // real 5s+30s+90s backoff.
+    vi.mocked(streamText).mockReset()
+    vi.mocked(streamText).mockImplementation(
+      async () => ({ textStream: [] }) as never,
+    )
+    vi.mocked(processStreamingText).mockReset()
+    vi.mocked(processStreamingText).mockImplementation(
+      async () => ({ fullText: state.aiResponseText }) as never,
+    )
     findOpenaiCompatibleMock.mockResolvedValue({
       id: "dynamic-1",
       autoReply: false,
@@ -385,7 +403,8 @@ describe("AI agent runner OpenAI-compatible providers", () => {
   })
 
   test("gives each provider attempt its own abort signal", async () => {
-    // No provider answers, so the chain walks both of them.
+    // No provider answers, so the chain retries each of them once its budget is
+    // spent (CB-77).
     state.aiResponseText = ""
 
     await runAIAgentRunner({
@@ -405,18 +424,20 @@ describe("AI agent runner OpenAI-compatible providers", () => {
       } as never,
       conversation: makeConversation(),
       messages: [] as ModelMessage[],
+      retrySleep: async () => undefined,
     })
 
     const signals = vi
       .mocked(streamText)
       .mock.calls.map(([options]) => options.abortSignal)
 
-    expect(signals).toHaveLength(2)
-    expect(signals[0]).toBeDefined()
-    expect(signals[0]).not.toBe(signals[1])
+    // Four attempts per provider.
+    expect(signals).toHaveLength(8)
+    expect(signals.every((signal) => signal !== undefined)).toBe(true)
+    expect(new Set(signals).size).toBe(8)
   })
 
-  test("discards a timed-out partial stream and tries the backup", async () => {
+  test("discards a timed-out partial stream and retries the provider", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
     vi.mocked(processStreamingText)
       .mockResolvedValueOnce({ fullText: "truncated" } as never)
@@ -440,10 +461,63 @@ describe("AI agent runner OpenAI-compatible providers", () => {
       }),
       conversation: makeConversation(),
       messages: [] as ModelMessage[],
+      retrySleep: async () => undefined,
     })
 
     expect(streamText).toHaveBeenCalledTimes(2)
     expect(result?.fullText).toBe("complete answer")
+    expect(result?.modelId).toBe("gpt-5.4-mini")
+  })
+
+  test("retries a transient provider failure before failing over", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const retrySleep = vi.fn(async () => undefined)
+    vi.mocked(streamText).mockRejectedValueOnce(new Error("fetch failed"))
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "answer after the retry",
+    } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+      retrySleep,
+    })
+
+    expect(retrySleep.mock.calls).toEqual([[5000]])
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("answer after the retry")
+    expect(result?.modelId).toBe("gpt-5.4-mini")
+  })
+
+  test("skips the backoff for a permanent provider failure", async () => {
+    const { processStreamingText } = await import("@inboxos.io/ai")
+    const retrySleep = vi.fn(async () => undefined)
+    vi.mocked(streamText).mockRejectedValueOnce(new Error("invalid api key"))
+    vi.mocked(processStreamingText).mockResolvedValueOnce({
+      fullText: "answer from the backup",
+    } as never)
+
+    const result = await runAIAgentRunner({
+      aiAgent: makeAIAgent({
+        models: [
+          { provider: "openai", model: "gpt-5.4-mini" },
+          { provider: "openai", model: "gpt-5.4" },
+        ],
+      }),
+      conversation: makeConversation(),
+      messages: [] as ModelMessage[],
+      retrySleep,
+    })
+
+    expect(retrySleep).not.toHaveBeenCalled()
+    expect(streamText).toHaveBeenCalledTimes(2)
+    expect(result?.fullText).toBe("answer from the backup")
     expect(result?.modelId).toBe("gpt-5.4")
   })
 
@@ -489,12 +563,14 @@ describe("AI agent runner OpenAI-compatible providers", () => {
     expect(result?.usedFallbackText).toBe(false)
   })
 
-  test("returns no generated output after a lookup when every backup is exhausted", async () => {
+  test("returns no generated output after a lookup when every attempt fails", async () => {
     const { processStreamingText } = await import("@inboxos.io/ai")
-    vi.mocked(processStreamingText).mockResolvedValueOnce({
+    // Every attempt (four per provider, CB-77) times out after a read-only
+    // lookup, so no raw tool output can ever be returned as an answer.
+    vi.mocked(processStreamingText).mockResolvedValue({
       fullText: "truncated",
     } as never)
-    vi.mocked(streamText).mockImplementationOnce((options) => {
+    vi.mocked(streamText).mockImplementation((options) => {
       options.onStepEnd?.({
         content: [{ type: "tool-call" }],
         finishReason: "tool-calls",
@@ -514,9 +590,10 @@ describe("AI agent runner OpenAI-compatible providers", () => {
       aiAgent: makeAIAgent(),
       conversation: makeConversation(),
       messages: [] as ModelMessage[],
+      retrySleep: async () => undefined,
     })
 
-    expect(streamText).toHaveBeenCalledTimes(1)
+    expect(streamText).toHaveBeenCalledTimes(4)
     expect(result).toBeNull()
   })
 
