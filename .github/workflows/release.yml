@@ -242,6 +242,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Build identity for the builder image (APP_VERSION / APP_COMMIT build
+      # args → ENV, shown in the sidebar and returned by /api/health). A `v*`
+      # tag is the release itself, so the tag is the version. A `main`/`stg`
+      # push is built from the commit BEFORE the release bump (the bump commit
+      # carries [skip ci]), so package.json still holds the previous release:
+      # `2.5.0+b1aeb2a` reads "built after 2.5.0, from b1aeb2a".
+      - name: Resolve app version
+        id: app_version
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(node -p "require('./package.json').version")+${short_sha}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "commit=${short_sha}" >> "$GITHUB_OUTPUT"
+
       - name: Build and push main image
         if: github.ref_name == 'main'
         uses: docker/build-push-action@v7
@@ -262,6 +280,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.label }}
           cache-to: type=gha,scope=${{ matrix.label }},mode=min
           platforms: ${{ env.BUILD_PLATFORMS }}
+          build-args: |
+            APP_VERSION=${{ steps.app_version.outputs.version }}
+            APP_COMMIT=${{ steps.app_version.outputs.commit }}
           # Turbo remote cache: deliberately NOT passed. buildx rejects an
           # empty-valued secret outright, so passing the partial set that exists
           # (TURBO_TOKEN/TURBO_TEAM, no TURBO_API) dropped TURBO_API and left
@@ -287,6 +308,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.label }}
           cache-to: type=gha,scope=${{ matrix.label }},mode=min
           platforms: ${{ env.BUILD_PLATFORMS }}
+          build-args: |
+            APP_VERSION=${{ steps.app_version.outputs.version }}
+            APP_COMMIT=${{ steps.app_version.outputs.commit }}
 
       - name: Build and push version image
         if: startsWith(github.ref, 'refs/tags/v')
@@ -309,6 +333,9 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.label }}
           cache-to: type=gha,scope=${{ matrix.label }},mode=min
           platforms: ${{ env.BUILD_PLATFORMS }}
+          build-args: |
+            APP_VERSION=${{ steps.app_version.outputs.version }}
+            APP_COMMIT=${{ steps.app_version.outputs.commit }}
           # Turbo remote cache secrets omitted — see "Build and push main image".
 
   output-image-urls:

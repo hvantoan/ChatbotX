@@ -9397,6 +9397,9 @@
       "queueSync": "Unable to queue the Meta Catalog sync."
     }
   },
+  "appVersion": {
+    "label": "Version {version}"
+  },
   "helpMenu": {
     "title": "Help",
     "ariaLabel": "Open help menu"

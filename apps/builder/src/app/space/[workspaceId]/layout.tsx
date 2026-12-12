@@ -36,6 +36,7 @@ import { CouponTopicStoreProvider } from "@/features/coupons/provider/coupon-top
 import { MasterAgentLauncher } from "@/features/master-agent/components/master-agent-launcher"
 import { resolveMasterAgentLauncherState } from "@/features/master-agent/lib/launcher-state"
 import { getTenantSettings } from "@/features/tenant/utils"
+import { getAppVersion } from "@/lib/app-version"
 import { hasWorkspacePermission } from "@/lib/auth/permission-routes"
 import { enforcePasswordCurrent } from "@/lib/auth/require-password-current"
 import {
@@ -176,6 +177,7 @@ export default async function WorkspaceLayout({
       >
         <AppSidebar
           allWorkspaces={allWorkspaces}
+          appVersion={getAppVersion()}
           callHistoryNavVisible={realtimeGates.callHistoryNavVisible}
           canAccessManage={canAccessManage}
           isSuperAdmin={superAdmin}

@@ -27,6 +27,10 @@ export const env = createEnv({
     // channel ships. Empty by default — a self-hosted deployment has no vendor
     // staff to hard-code, and an operator can opt in here.
     PREVIEW_CHANNEL_EMAILS: z.string().optional(),
+    // Stamped into the image by the release workflow (build args → ENV in the
+    // builder Dockerfile). Unset in local dev; see lib/app-version.ts.
+    APP_VERSION: z.string().optional(),
+    APP_COMMIT: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_BUILDER_URL: z.url(),

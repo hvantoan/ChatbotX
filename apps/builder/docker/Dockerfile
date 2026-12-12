@@ -94,6 +94,15 @@ COPY apps/builder/docker/rootfs/ /
 # Automatically leverage output traces to reduce image size
 # https://nextjs.org/docs/advanced-features/output-file-tracing
 COPY --from=deps /app/packages/database /app/packages/database
+
+# Build identity shown in the UI and returned by /api/health. Declared in the
+# release stage on purpose: it changes on every commit, so placing it before
+# `next build` would bust the build cache for every layer after it.
+ARG APP_VERSION=""
+ARG APP_COMMIT=""
+ENV APP_VERSION=${APP_VERSION} \
+  APP_COMMIT=${APP_COMMIT}
+
 COPY --from=deps --chown=nextjs:nodejs /app/apps/builder/.next/standalone ./
 COPY --from=deps --chown=nextjs:nodejs /app/apps/builder/.next/static ./apps/builder/.next/static
 COPY --from=deps --chown=nextjs:nodejs /app/apps/builder/public ./apps/builder/public

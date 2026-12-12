@@ -188,6 +188,35 @@ Set the five references back to the previous release's tag, then `pull` and
 release that dropped or rewritten a column needs its own down-migration or a
 restore, so check the schema note in the changelog before promoting.
 
+## Which version is running
+
+The builder image carries its own build identity, so a deployment can be
+checked without reading the compose file or the container's image tag. The
+release workflow passes `APP_VERSION` and `APP_COMMIT` as build args; the
+builder Dockerfile turns them into environment variables of the same name.
+
+| Image built from | `APP_VERSION` | Example |
+| --- | --- | --- |
+| a `vX.Y.Z` tag | the tag without `v` | `2.5.1` |
+| a push to `main` or `stg` | `package.json` version + `+<short sha>` | `2.5.0+b1aeb2a` |
+| no build args (local `pnpm dev`, plain `docker build`) | `dev` | `dev` |
+
+A `main` build is made from the commit **before** the release bump (the bump
+commit carries `[skip ci]`), so its `package.json` still holds the previous
+release. `2.5.0+b1aeb2a` therefore means "built after 2.5.0, from commit
+`b1aeb2a`", not "2.5.0 exactly".
+
+The value is shown under the Help menu in the workspace sidebar (hover for the
+commit) and returned by `GET /api/health` as `version` and `commit`:
+
+```bash
+curl -s https://<builder-host>/api/health
+# {"status":"healthy","timestamp":"…","service":"builder","version":"2.5.1","commit":"309b806"}
+```
+
+Only the builder image is stamped; the worker, realtime and other images do not
+report a version.
+
 ## Checklist for a release
 
 - [ ] `ci.yml` green on the merged commit (`auto-release`'s `check` job).
