@@ -763,3 +763,62 @@ describe("WorkspaceService.purgeDueScheduled", () => {
     })
   })
 })
+
+describe("WorkspaceService.updateSettings — CB-76 unanswered-message sweep", () => {
+  // The public API route and the builder action both land here, so the range is
+  // enforced once, in the service, whichever caller sent the value.
+  //
+  // `validationException` builds an `InboxOSException` with the stable `code`
+  // "validation", HTTP 422, and the offending column on `field`; the message is
+  // the English fallback the API returns when it cannot re-localize.
+  test.each([
+    0, 169, -1, 2.5,
+  ])("rejects a lookback window of %s", async (hours) => {
+    await expect(
+      workspaceService.updateSettings({
+        id: "w1",
+        data: { autoReplyUnrepliedWindowHours: hours },
+      }),
+    ).rejects.toMatchObject({
+      name: "InboxOSException",
+      field: "autoReplyUnrepliedWindowHours",
+      code: "validation",
+      httpStatusCode: 422,
+    })
+  })
+
+  test("the rejection names the range in the message the API returns", async () => {
+    let error: unknown
+    try {
+      await workspaceService.updateSettings({
+        id: "w1",
+        data: { autoReplyUnrepliedWindowHours: 169 },
+      })
+    } catch (caught) {
+      error = caught
+    }
+
+    expect(error).toBeInstanceOf(InboxOSException)
+    expect((error as InboxOSException).message).toBe(
+      "Must be an integer between 1 and 168",
+    )
+  })
+
+  test.each([
+    1, 24, 168,
+  ])("accepts a lookback window of %s without a validation error", async (hours) => {
+    // The write path itself is mocked down to an empty transaction, so any
+    // rejection here would come from the mocked db, never from the range gate.
+    let code: string | undefined
+    try {
+      await workspaceService.updateSettings({
+        id: "w1",
+        data: { autoReplyUnrepliedWindowHours: hours },
+      })
+    } catch (error) {
+      code = (error as { code?: string }).code
+    }
+
+    expect(code).not.toBe("validation")
+  })
+})

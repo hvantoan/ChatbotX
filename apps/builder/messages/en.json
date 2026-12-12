@@ -1381,6 +1381,16 @@
     "deleteConfirmation": "Are you absolutely sure?\nThis action cannot be undone.\nThis will permanently delete your {feature} from our servers."
   },
   "fields": {
+    "autoReplyUnrepliedEnabled": {
+      "description": "Every 5 minutes the worker re-queues the automated response of each conversation whose latest message is a customer message nothing has answered yet. The conversation's bot switch and the AI pause are still respected, so only what the live path missed gets answered.",
+      "dialogDescription": "While this is on, a customer message that never got a reply is answered automatically, as long as it is still inside the lookback window and nobody replied after it.",
+      "label": "Auto-reply to unanswered messages"
+    },
+    "autoReplyUnrepliedWindowHours": {
+      "description": "How far back the sweep looks, in hours (1 to 168). Older unanswered messages are left alone.",
+      "label": "Lookback window",
+      "suffix": "hours"
+    },
     "optionalHint": "(optional)",
     "marketingMessagesConfigId": {
       "label": "Marketing Messages Config ID",

@@ -1195,6 +1195,7 @@ inboxos ai-drafts update <draftId> --status skipped --skipReason dismissed
 inboxos workspace settings get                       # Get workspace settings
 inboxos workspace settings update --defaultReply --defaultReplyFrequency --smartResponseDelaySeconds --capiLimitedDataUse --logo
                                                     # also --targetCountry --language --timezone --brandColor --developmentMode
+                                                    # also --autoReplyUnrepliedEnabled --autoReplyUnrepliedWindowHours (1-168)
 ```
 
 ### `whatsapp` calls (scope `integrations`)

@@ -1,4 +1,5 @@
 import {
+  AUTO_REPLY_UNREPLIED_WINDOW_HOURS,
   defaultReplyFrequencies,
   isSmartResponseDelayOption,
 } from "@inboxos.io/database/partials"
@@ -71,6 +72,22 @@ export const updateSmartResponseDelayRequest = z.object({
 })
 export type UpdateSmartResponseDelayRequest = z.infer<
   typeof updateSmartResponseDelayRequest
+>
+
+// CB-76: the unanswered-message sweep switch and its lookback window. Stored on
+// the workspace (one setting for every channel and every AI agent) and edited
+// from the AI Agents list. The range mirrors the service validation and the
+// column's documented bounds; the input itself is clamped to it.
+export const updateAutoReplyUnrepliedRequest = z.object({
+  autoReplyUnrepliedEnabled: z.boolean(),
+  autoReplyUnrepliedWindowHours: z.coerce
+    .number()
+    .int()
+    .min(AUTO_REPLY_UNREPLIED_WINDOW_HOURS.min)
+    .max(AUTO_REPLY_UNREPLIED_WINDOW_HOURS.max),
+})
+export type UpdateAutoReplyUnrepliedRequest = z.infer<
+  typeof updateAutoReplyUnrepliedRequest
 >
 
 const timeFormat = z

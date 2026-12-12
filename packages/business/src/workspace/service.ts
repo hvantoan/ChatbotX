@@ -10,6 +10,7 @@ import {
   sql,
 } from "@inboxos.io/database/client"
 import {
+  AUTO_REPLY_UNREPLIED_WINDOW_HOURS,
   type WorkspaceMemberPermissions,
   workspaceMemberRoles,
 } from "@inboxos.io/database/partials"
@@ -37,6 +38,7 @@ import { contactInboxPostService } from "../contact-inbox-post/service"
 import { tenantService } from "../enterprise/tenant/service"
 import {
   notFoundException,
+  validationException,
   WorkspacePurgeIncompleteError,
   workspaceDeletionStartedException,
   workspaceLimitReachedException,
@@ -120,6 +122,9 @@ const WORKSPACE_SETTINGS_KEYS = [
   "defaultReplyFrequency",
   "smartResponseDelaySeconds",
   "capiLimitedDataUse",
+  // CB-76 sweep switch + lookback window, edited from Settings → AI Agents.
+  "autoReplyUnrepliedEnabled",
+  "autoReplyUnrepliedWindowHours",
   "logo",
   "targetCountry",
   "language",
@@ -291,6 +296,8 @@ class WorkspaceService extends BaseService {
         | "defaultReplyFrequency"
         | "smartResponseDelaySeconds"
         | "capiLimitedDataUse"
+        | "autoReplyUnrepliedEnabled"
+        | "autoReplyUnrepliedWindowHours"
         | "logo"
         | "targetCountry"
         | "language"
@@ -300,6 +307,22 @@ class WorkspaceService extends BaseService {
       >
     >
   }): Promise<WorkspaceModel> {
+    // CB-76: the sweep's lookback window must stay a whole number of hours
+    // inside the column's documented range, whoever calls (public API, the
+    // builder action). Validated here so both paths share one rule.
+    const { autoReplyUnrepliedWindowHours: windowHours } = props.data
+    if (windowHours !== undefined) {
+      const inRange =
+        Number.isInteger(windowHours) &&
+        windowHours >= AUTO_REPLY_UNREPLIED_WINDOW_HOURS.min &&
+        windowHours <= AUTO_REPLY_UNREPLIED_WINDOW_HOURS.max
+      if (!inRange) {
+        throw validationException(
+          "autoReplyUnrepliedWindowHours",
+          `Must be an integer between ${AUTO_REPLY_UNREPLIED_WINDOW_HOURS.min} and ${AUTO_REPLY_UNREPLIED_WINDOW_HOURS.max}`,
+        )
+      }
+    }
     // `defaultReply` holds the id of the Flow the Default Reply runs: it must be
     // one of this workspace's flows, or every later default reply fails.
     if (typeof props.data.defaultReply === "string") {

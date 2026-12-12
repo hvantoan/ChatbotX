@@ -12,6 +12,18 @@ export const isSmartResponseDelayOption = (
   typeof value === "number" &&
   (SMART_RESPONSE_DELAY_OPTIONS as readonly number[]).includes(value)
 
+/**
+ * Bounds of the "auto-reply to unanswered messages" lookback window, in hours
+ * (CB-76). The 5-minute sweep only answers a contact message newer than this
+ * window, so a workspace can never be back-filled further than a week. One
+ * source for the column default, the service validation and the builder form.
+ */
+export const AUTO_REPLY_UNREPLIED_WINDOW_HOURS = {
+  min: 1,
+  max: 168,
+  default: 24,
+} as const
+
 export const workspaceMemberRoles = z.enum(["owner", "agent"])
 export type WorkspaceMemberRole = z.infer<typeof workspaceMemberRoles>
 

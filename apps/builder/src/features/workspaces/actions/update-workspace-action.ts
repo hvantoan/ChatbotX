@@ -10,9 +10,11 @@ import {
   workspaceActionClientAllowScheduledDeletion,
 } from "@/lib/safe-action"
 import {
+  type UpdateAutoReplyUnrepliedRequest,
   type UpdateSmartResponseDelayRequest,
   type UpdateWorkspaceAdvancedRequest,
   type UpdateWorkspaceBasicRequest,
+  updateAutoReplyUnrepliedRequest,
   updateSmartResponseDelayRequest,
   updateWorkspaceAdvancedRequest,
   updateWorkspaceBasicRequest,
@@ -68,6 +70,26 @@ export const updateSmartResponseDelayAction = workspaceActionClient
     }: {
       bindArgsParsedInputs: WorkspaceIdRequestParams
       parsedInput: UpdateSmartResponseDelayRequest
+    }) => {
+      await workspaceService.updateSettings({
+        id: workspaceId,
+        data: parsedInput,
+      })
+    },
+  )
+
+// CB-76. Same service method as the public settings route, which owns the
+// range validation: the form schema mirrors it, the service enforces it.
+export const updateAutoReplyUnrepliedAction = workspaceActionClient
+  .bindArgsSchemas(workspaceIdrequestParams)
+  .inputSchema(updateAutoReplyUnrepliedRequest)
+  .action(
+    async ({
+      bindArgsParsedInputs: [workspaceId],
+      parsedInput,
+    }: {
+      bindArgsParsedInputs: WorkspaceIdRequestParams
+      parsedInput: UpdateAutoReplyUnrepliedRequest
     }) => {
       await workspaceService.updateSettings({
         id: workspaceId,

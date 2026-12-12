@@ -798,4 +798,21 @@ export const registerSchedules = async () => {
       },
     },
   )
+
+  // CB-76: re-queues the automated response for contact messages nothing has
+  // answered. Every 5 minutes; the handler short-circuits before any
+  // conversation query when no workspace has the switch on.
+  await scheduleQueue.upsertJobScheduler(
+    ScheduleJobData.sweepAutoReplyUnreplied,
+    {
+      pattern: "*/5 * * * *",
+    },
+    {
+      name: ScheduleJobData.sweepAutoReplyUnreplied,
+      data: {
+        type: ScheduleJobData.sweepAutoReplyUnreplied,
+        data: {},
+      },
+    },
+  )
 }
