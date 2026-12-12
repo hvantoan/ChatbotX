@@ -27,6 +27,8 @@ export const disableBotAction = workspaceActionClient
         workspaceId,
         ids: parsedInput.ids,
         botEnabled: false,
+        // An explicit "turn the bot off" stays off until someone re-enables it.
+        botResumeAt: null,
         userId: ctx.user.id,
         triggerContext: {
           triggerSource: "api",
