@@ -1,6 +1,6 @@
 {
   "name": "@hvantoan/inboxos-mcp",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "MCP Server for InboxOS — gives AI agents access to your InboxOS workspace via the Model Context Protocol",
   "repository": {
     "type": "git",

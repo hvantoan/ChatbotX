@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-12
+
+### Added
+
+- **builder**: show the deployed version in the sidebar and /api/health (#68) ([`c3cb01a`](https://github.com/hvantoan/ChatbotX/commit/c3cb01a))
+
 ## [2.6.0] - 2026-12-12
 
 ### Added
