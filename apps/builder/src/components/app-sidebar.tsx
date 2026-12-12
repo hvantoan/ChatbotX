@@ -35,6 +35,7 @@ import { NavUsage, type QuotaSummary } from "@/components/nav-usage"
 import { NavUser } from "@/components/nav-user"
 import { WorkspaceSwitcher } from "@/components/workspace-switcher"
 import type { WorkspaceResource } from "@/features/workspaces/schema/resource"
+import type { AppVersion } from "@/lib/app-version"
 import { authClient } from "@/lib/auth/auth-client"
 import {
   hasContactsAccess,
@@ -59,6 +60,7 @@ const SETTINGS_GENERAL_URL_SEGMENT = "/settings/general"
 export function AppSidebar({
   workspaceId,
   allWorkspaces,
+  appVersion,
   callHistoryNavVisible,
   canAccessManage,
   isSuperAdmin,
@@ -69,6 +71,8 @@ export function AppSidebar({
 }: ComponentProps<typeof Sidebar> & {
   workspaceId: string
   allWorkspaces: WorkspaceResource[]
+  /** Build identity of this deployment, shown under the help menu. */
+  appVersion: AppVersion
   /** Gates the Calls nav item: call-history permission AND a connected
    * call-capable channel. */
   callHistoryNavVisible: boolean
@@ -231,6 +235,12 @@ export function AppSidebar({
           user={data.user}
         />
         <NavHelp />
+        <p
+          className="px-2 text-muted-foreground text-xs group-data-[collapsible=icon]:hidden"
+          title={appVersion.commit ?? undefined}
+        >
+          {t("appVersion.label", { version: appVersion.version })}
+        </p>
       </SidebarFooter>
     </Sidebar>
   )

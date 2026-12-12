@@ -8767,6 +8767,9 @@
       "queueSync": "Không thể đưa tiến trình đồng bộ Meta Catalog vào hàng đợi."
     }
   },
+  "appVersion": {
+    "label": "Phiên bản {version}"
+  },
   "helpMenu": {
     "title": "Trợ giúp",
     "ariaLabel": "Mở menu trợ giúp"
