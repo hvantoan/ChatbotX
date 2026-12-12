@@ -7208,6 +7208,31 @@
     "openaiCompatible": "OpenAI Compatible",
     "title": "AI Providers",
     "description": "Connect the AI providers this workspace uses, and choose the default models every AI feature falls back to.",
+    "health": {
+      "title": "Provider health",
+      "description": "Health comes from real calls. A provider that rejects its key is skipped until you save the connection again; one that fails three times in 15 minutes is skipped for 10 minutes, then retried automatically. Testing a connection checks it right now.",
+      "bannerTitle": "Your AI providers need attention",
+      "bannerDescription": "Only {usable} of {total} configured providers can answer right now. If it fails, the bot has no backup — fix the connection or add another provider.",
+      "state": {
+        "healthy": "Healthy",
+        "invalidKey": "Invalid key",
+        "temporary": "Skipped temporarily"
+      },
+      "reason": {
+        "invalidKey": "The provider rejected the API key.",
+        "unreachable": "The provider could not be reached.",
+        "failures": "Repeated failures in a short window."
+      },
+      "since": "Since {when}",
+      "testAction": "Test connection",
+      "testing": "Testing…",
+      "test": {
+        "ok": "The connection works.",
+        "invalidKey": "The provider rejected the API key.",
+        "unreachable": "The provider could not be reached.",
+        "notConnected": "Connect this provider first."
+      }
+    },
     "defaults": {
       "title": "Workspace defaults",
       "classify": "Classify models",

@@ -67,3 +67,89 @@ export const listAiModelsResponse = z.object({
       "Always true: a provider that lists nothing can still be used by typing a model id.",
     ),
 })
+
+export const aiProviderHealthState = z.enum([
+  "healthy",
+  "invalidKey",
+  "temporary",
+])
+
+export const aiProviderHealthEntry = z.object({
+  provider: z
+    .union([aiAgentProviders, z.literal("openaiCompatible")])
+    .describe(
+      "A built-in provider, or `openaiCompatible` for one OpenAI-compatible connection (`integrationId`).",
+    ),
+  integrationId: z
+    .string()
+    .optional()
+    .describe("The OpenAI-compatible connection this entry describes."),
+  name: z
+    .string()
+    .optional()
+    .describe("The connection's display name, when it has one."),
+  state: aiProviderHealthState.describe(
+    "`healthy`, `invalidKey` (the provider rejected the key; it never recovers by time) or `temporary` (three consecutive failures in 15 minutes; retried automatically after 10 minutes).",
+  ),
+  usable: z
+    .boolean()
+    .describe("False while the fallback chain skips this provider."),
+  reason: z
+    .string()
+    .optional()
+    .describe(
+      "Short cause of the last failure, e.g. `invalid_api_key`, `http_429`, `transport_timeout`.",
+    ),
+  since: z
+    .string()
+    .optional()
+    .describe("ISO timestamp of the failure that set the current state."),
+})
+
+export const workspaceAiProviderHealthResponse = z.object({
+  providers: z
+    .array(aiProviderHealthEntry)
+    .describe(
+      "Every AI provider or OpenAI-compatible connection configured here.",
+    ),
+  usableCount: z
+    .number()
+    .int()
+    .describe("How many of them the fallback chain will currently try."),
+  warning: z
+    .boolean()
+    .describe(
+      "True when at most one configured provider is usable: the next failure leaves the bot with no backup.",
+    ),
+})
+
+export const testAiProviderConnectionRequest = z.object({
+  provider: aiAgentProviders
+    .optional()
+    .describe(
+      "Built-in provider to test, e.g. `openai`. Provide this or `integrationId`, never both.",
+    ),
+  integrationId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      "Id of an OpenAI-compatible connection in this workspace (`GET /v1/openai-compatible-connections`). Provide this or `provider`, never both.",
+    ),
+})
+
+export const aiProviderConnectionTestResponse = z.object({
+  status: z
+    .enum(["ok", "invalidKey", "unreachable", "notConnected"])
+    .describe(
+      "`ok` clears any recorded failure; `invalidKey` records a permanent exclusion; `unreachable` records a temporary failure; `notConnected` means nothing is stored for this provider.",
+    ),
+  provider: z
+    .union([aiAgentProviders, z.literal("openaiCompatible")])
+    .describe("The provider this result belongs to."),
+  integrationId: z
+    .string()
+    .optional()
+    .describe("The OpenAI-compatible connection this result belongs to."),
+})

@@ -1,4 +1,5 @@
 import {
+  aiProviderHealthService,
   hasWorkspacePermission,
   normalizeMasterAgentPermissions,
 } from "@inboxos.io/business"
@@ -10,6 +11,7 @@ import {
   InboxOSException,
   validationException,
 } from "@inboxos.io/business/errors"
+import type { AIAgentProvider } from "@inboxos.io/database/partials"
 import { notFound } from "next/navigation"
 import {
   type CurrentUserAndTargetWorkspace,
@@ -86,6 +88,30 @@ export async function listModelsForCaller(input: {
     }
     throw error
   }
+}
+
+/**
+ * Dùng chung cho API công khai và hành động trong Settings → AI Providers
+ * (CB-79). Kết quả kiểm tra là dữ liệu, không phải lỗi HTTP: `invalidKey` và
+ * `unreachable` đều đã được ghi vào trạng thái sức khỏe nên caller chỉ cần đọc
+ * `status`; chỉ sai tham số mới ném lỗi.
+ */
+export async function testProviderConnectionForCaller(input: {
+  workspaceId: string
+  provider?: string
+  integrationId?: string
+}) {
+  if (Boolean(input.provider) === Boolean(input.integrationId)) {
+    throw validationException(
+      "provider",
+      "Provide exactly one of provider or integrationId.",
+    )
+  }
+  return await aiProviderHealthService.testConnection({
+    workspaceId: input.workspaceId,
+    provider: input.provider as AIAgentProvider | undefined,
+    integrationId: input.integrationId,
+  })
 }
 
 /**

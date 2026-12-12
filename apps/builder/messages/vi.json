@@ -6564,6 +6564,31 @@
     "openaiCompatible": "OpenAI Compatible",
     "title": "AI Providers",
     "description": "Connect the AI providers this workspace uses, and choose the default models every AI feature falls back to.",
+    "health": {
+      "title": "Sức khỏe provider",
+      "description": "Trạng thái được suy ra từ các lần gọi thật. Provider từ chối khóa sẽ bị bỏ qua cho tới khi bạn lưu lại kết nối; provider lỗi 3 lần trong 15 phút sẽ bị bỏ qua 10 phút rồi tự thử lại. Nút kiểm tra sẽ gọi thử ngay.",
+      "bannerTitle": "Provider AI đang cần xử lý",
+      "bannerDescription": "Chỉ còn {usable}/{total} provider đã cấu hình trả lời được. Nếu provider này lỗi, bot không còn dự phòng — hãy sửa kết nối hoặc thêm provider khác.",
+      "state": {
+        "healthy": "Bình thường",
+        "invalidKey": "Sai khóa",
+        "temporary": "Tạm bỏ qua"
+      },
+      "reason": {
+        "invalidKey": "Provider từ chối API key.",
+        "unreachable": "Không kết nối được tới provider.",
+        "failures": "Lỗi liên tiếp trong thời gian ngắn."
+      },
+      "since": "Từ {when}",
+      "testAction": "Kiểm tra kết nối",
+      "testing": "Đang kiểm tra…",
+      "test": {
+        "ok": "Kết nối hoạt động bình thường.",
+        "invalidKey": "Provider từ chối API key.",
+        "unreachable": "Không kết nối được tới provider.",
+        "notConnected": "Hãy kết nối provider này trước."
+      }
+    },
     "defaults": {
       "title": "Workspace defaults",
       "classify": "Classify models",

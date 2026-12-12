@@ -1,20 +1,28 @@
-import { aiDefaultsService } from "@inboxos.io/business"
+import {
+  aiDefaultsService,
+  aiProviderHealthService,
+} from "@inboxos.io/business"
 import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
   possibleErrorsOnFindingResource,
   possibleErrorsOnListingAiModels,
+  possibleErrorsOnTestingAiProviderConnection,
   possibleErrorsOnUpdatingAiDefaults,
 } from "@/lib/orpc/orpc-error-helper"
 import { workspaceTokenAuthAPIForScope } from "@/orpc"
 import {
   listModelsForCaller,
   requireAiProvidersManageAccess,
+  testProviderConnectionForCaller,
 } from "../lib/access"
 import {
+  aiProviderConnectionTestResponse,
   listAiModelsRequest,
   listAiModelsResponse,
+  testAiProviderConnectionRequest,
   updateWorkspaceAiDefaultsRequest,
   workspaceAiDefaultsResource,
+  workspaceAiProviderHealthResponse,
 } from "../schema/public"
 
 // AI providers and their models are automation infrastructure, the same scope
@@ -83,6 +91,51 @@ export const aiProvidersPublicRouter = {
         requireAiProvidersManageAccess(context.member.permissions)
       }
       return await listModelsForCaller({
+        workspaceId: context.workspace.id,
+        provider: input.provider,
+        integrationId: input.integrationId,
+      })
+    }),
+
+  health: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/ai-providers/health",
+      summary: "Get AI provider health",
+      description:
+        "Reports, per configured provider, whether the fallback chain currently skips it and why. Health is passive: it is derived from real calls (a rejected key, or three consecutive failures within 15 minutes) plus a manual `aiProviders.testConnection`, never from a periodic probe. `warning` is true when at most one provider is usable, i.e. the next failure leaves no backup. A key the provider rejected never recovers by time; save the connection again or pass a test to clear it. The chain never becomes empty: when every provider is unhealthy the first configured one is still tried.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "hidden" }),
+    })
+    .output(workspaceAiProviderHealthResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await aiProviderHealthService.getOverview({
+        workspaceId: context.workspace.id,
+      })
+    }),
+
+  testConnection: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/ai-providers/test-connection",
+      summary: "Test an AI provider connection",
+      description:
+        "Sends the cheapest real request a provider offers (its model listing, with a short timeout) and overwrites the recorded health with the outcome: `ok` clears a previous failure, `invalidKey` records a permanent exclusion, `unreachable` records a temporary one. A provider that is not connected returns `notConnected` and nothing is stored. Use this after saving new credentials instead of waiting for the next live call.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "hidden" }),
+    })
+    .input(testAiProviderConnectionRequest)
+    .output(aiProviderConnectionTestResponse)
+    .errors(possibleErrorsOnTestingAiProviderConnection)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await testProviderConnectionForCaller({
         workspaceId: context.workspace.id,
         provider: input.provider,
         integrationId: input.integrationId,
