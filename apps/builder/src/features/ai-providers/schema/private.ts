@@ -1,6 +1,9 @@
 import { aiAgentProviders } from "@inboxos.io/database/partials"
 import z from "zod"
-import { updateWorkspaceAiDefaultsRequest } from "./public"
+import {
+  testAiProviderConnectionRequest,
+  updateWorkspaceAiDefaultsRequest,
+} from "./public"
 
 const workspaceScoped = z.object({ workspaceId: z.string().trim().min(1) })
 
@@ -15,8 +18,19 @@ export const listAiModelsPrivateRequest = workspaceScoped.extend({
   integrationId: z.string().trim().min(1).optional(),
 })
 
+export const getWorkspaceAiProviderHealthPrivateRequest = workspaceScoped
+
+export const testAiProviderConnectionPrivateRequest = workspaceScoped.and(
+  testAiProviderConnectionRequest,
+)
+
 export type ListAiModelsPrivateRequest = z.infer<
   typeof listAiModelsPrivateRequest
 >
 
-export { listAiModelsResponse, workspaceAiDefaultsResource } from "./public"
+export {
+  aiProviderConnectionTestResponse,
+  listAiModelsResponse,
+  workspaceAiDefaultsResource,
+  workspaceAiProviderHealthResponse,
+} from "./public"

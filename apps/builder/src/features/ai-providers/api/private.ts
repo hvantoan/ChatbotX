@@ -1,18 +1,26 @@
-import { aiDefaultsService } from "@inboxos.io/business"
+import {
+  aiDefaultsService,
+  aiProviderHealthService,
+} from "@inboxos.io/business"
 import { workspaceAuthorizedMidddleware } from "@/middlewares/auth"
 import { authorizedAPI } from "@/orpc"
 import {
   listModelsForCaller,
   requireAiProvidersManageAccess,
+  testProviderConnectionForCaller,
 } from "../lib/access"
 import {
   getWorkspaceAiDefaultsPrivateRequest,
+  getWorkspaceAiProviderHealthPrivateRequest,
   listAiModelsPrivateRequest,
+  testAiProviderConnectionPrivateRequest,
   updateWorkspaceAiDefaultsPrivateRequest,
 } from "../schema/private"
 import {
+  aiProviderConnectionTestResponse,
   listAiModelsResponse,
   workspaceAiDefaultsResource,
+  workspaceAiProviderHealthResponse,
 } from "../schema/public"
 
 /**
@@ -68,6 +76,42 @@ export const aiProvidersPrivateAPIs = {
     .handler(async ({ context, input }) => {
       requireAiProvidersManageAccess(context.workspaceMember.permissions)
       return await listModelsForCaller({
+        workspaceId: context.workspace.id,
+        provider: input.provider,
+        integrationId: input.integrationId,
+      })
+    }),
+
+  getWorkspaceAiProviderHealthAPI: authorizedAPI
+    .route({
+      method: "GET",
+      path: "/workspaces/{workspaceId}/ai-providers/health",
+      summary: "Get AI provider health",
+      tags: ["AI Providers"],
+    })
+    .input(getWorkspaceAiProviderHealthPrivateRequest)
+    .output(workspaceAiProviderHealthResponse)
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .handler(async ({ context }) => {
+      requireAiProvidersManageAccess(context.workspaceMember.permissions)
+      return await aiProviderHealthService.getOverview({
+        workspaceId: context.workspace.id,
+      })
+    }),
+
+  testAiProviderConnectionAPI: authorizedAPI
+    .route({
+      method: "POST",
+      path: "/workspaces/{workspaceId}/ai-providers/test-connection",
+      summary: "Test an AI provider connection",
+      tags: ["AI Providers"],
+    })
+    .input(testAiProviderConnectionPrivateRequest)
+    .output(aiProviderConnectionTestResponse)
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .handler(async ({ context, input }) => {
+      requireAiProvidersManageAccess(context.workspaceMember.permissions)
+      return await testProviderConnectionForCaller({
         workspaceId: context.workspace.id,
         provider: input.provider,
         integrationId: input.integrationId,
