@@ -9,6 +9,11 @@ pre-commit:
       glob: "*.{js,ts,cjs,mjs,d.cts,d.mts,jsx,tsx,json,jsonc}"
       stage_fixed: true
       skip: [merge, rebase]
+    # Comment policy: only lines staged for this commit are judged, so an
+    # untouched old comment never blocks the commit (AGENTS.md invariant 26).
+    - run: node scripts/check-comments.mjs --staged {staged_files}
+      glob: "*.{js,ts,cjs,mjs,d.cts,d.mts,jsx,tsx}"
+      skip: [merge, rebase]
 
 commit-msg:
   jobs:

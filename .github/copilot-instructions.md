@@ -66,6 +66,8 @@ These instructions apply repository-wide. Read the relevant detailed rule in `.a
 24. **Workspace purge must stay bounded** — index new FKs, audit high-volume purge paths, and use bounded child-before-parent drains. Read `.agents/skills/workspace-purge/SKILL.md`.
 
 25. **Keep Node-only code out of builder router imports** — split it into a server-only package subpath; Edge instrumentation traces the full router graph. See `apps/builder/__tests__/edge-instrumentation-graph.test.ts`.
+
+26. **No code comments except a Vietnamese JSDoc** — tool directives and a license header are the only other survivors; `pnpm check:comments` gates added lines. See `.agents/rules/comments.md`.
 <!-- END GENERATED: SHARED-INVARIANTS -->
 
 ## Rule index

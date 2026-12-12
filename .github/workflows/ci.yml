@@ -135,8 +135,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # `check:comments` compares the branch with its base, so the base commit
+      # must be in the clone; a shallow default checkout has only the tip.
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6.1.1
@@ -159,6 +163,17 @@ jobs:
           # exports TURBO_API from the port it actually bound.
           server-port: 0
 
+      # Comment policy on just this pull request's added lines. The base is the
+      # PR's real target, not `origin/main` as in the local `pnpm lint` run.
+      # Pull requests are the only event with a base: `workflow_call`
+      # (release.yml) and `workflow_dispatch` have none, and `pnpm lint`'s
+      # `--diff origin/main` is an empty diff for a tag cut from main.
+      - name: Check comment policy
+        if: github.event_name == 'pull_request'
+        env:
+          COMMENT_BASE_REF: origin/${{ github.base_ref }}
+        run: node scripts/check-comments.mjs --diff "$COMMENT_BASE_REF"
+
       # Root `pnpm lint` runs cheapest-first: check:agent-instructions, then
       # `turbo run lint` (apps/builder's i18n key-parity check plus 57
       # <NONEXISTENT> placeholders), then the slowest step — repo-wide Biome
@@ -167,11 +182,12 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-  # `scripts/release` is not a pnpm workspace, so `pnpm test` (turbo) never
-  # reaches it and the root vitest config never collects its files. The
-  # resolver behind `auto-release.yml` is the one piece of tooling allowed to
-  # write versions into every manifest and to cut a tag, so its unit tests get
-  # their own small job instead of riding along with a shard.
+  # `scripts/` is not a pnpm workspace, so `pnpm test` (turbo) never reaches it
+  # and the root vitest config never collects its files. The resolver behind
+  # `auto-release.yml` is the one piece of tooling allowed to write versions
+  # into every manifest and to cut a tag, and `check-comments.mjs` gates the
+  # comment policy on every pull request; both get their own small job instead
+  # of riding along with a shard. The job keeps its name for the branch rule.
   release-tools:
     name: Release tooling
     runs-on: ubuntu-latest
@@ -192,8 +208,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Test the release resolver
-        run: pnpm test:release
+      - name: Test the scripts tooling
+        run: pnpm test:scripts
 
   # Tests are split into eight shards, each on its own 4-vCPU runner. Import cost,
   # not test bodies, dominates every suite (business measured `import 2812s`
