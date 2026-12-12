@@ -93,6 +93,16 @@ export type SendMessageInput = {
 const BASE_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 60_000
 const LOCK_RENEW_INTERVAL_MS = 10_000
+/**
+ * Thang chờ khi builder đang khởi động lại (sự cố 2026-12-12 làm mất ~150 tin
+ * lịch sử trong một giây): gửi lại y nguyên body để builder khử trùng theo
+ * `sourceId`.
+ */
+const WEBHOOK_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000, 60_000]
+/** Giới hạn hàng đợi trong bộ nhớ của mỗi tài khoản; quá ngưỡng thì bỏ tin cũ nhất. */
+const PENDING_WEBHOOK_LIMIT = 2000
+/** Nhóm Zalo đổi tên và hình rất ít, nên mỗi tài khoản chỉ tra lại sau 10 phút. */
+const GROUP_METADATA_CACHE_TTL_MS = 10 * 60_000
 // Manual Sync backfills at most this many messages per group. Zalo returns
 // up to 50 per page and has no personal (1-1) history API, so this bounds
 // both the imported history and the request burst.
@@ -138,6 +148,29 @@ export function calculateBackoffMs(
 
 export function signWebhookPayload(body: string, secret: string): string {
   return createHmac("sha256", secret).update(body).digest("hex")
+}
+
+function isRetryableWebhookStatus(status: number): boolean {
+  return status === 429 || status >= 500
+}
+
+function sleepMs(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  setTimeout(resolve, ms)
+  return promise
+}
+
+function withWebhookJitter(ms: number): number {
+  return ms + Math.floor(ms * 0.2 * Math.random())
+}
+
+function isHttpWebhookUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === "http:" || protocol === "https:"
+  } catch {
+    return false
+  }
 }
 
 function resolveAttachmentType(
@@ -251,9 +284,25 @@ type ManagedSession = {
   stopped: boolean
   initialSyncDone: boolean
   syncInProgress: boolean
+  /** Tin builder chưa nhận, cũ nhất trước, xả dần sau lần gửi thành công kế tiếp. */
+  pendingWebhooks: NormalizedWebhookPayload[]
+  drainingPending: boolean
+  /** Tên và hình nhóm đã tra cho tin nhắn nhóm trực tiếp, khoá theo groupId. */
+  groupMetadataCache: Map<
+    string,
+    { name?: string; avatar?: string; fetchedAt: number }
+  >
   // The login currently running for this session, so a second `/accounts/start`
   // joins it instead of stopping the session mid-connect.
   connectPromise: Promise<void> | null
+}
+
+type WebhookDelivery = {
+  delivered: boolean
+  attempts: number
+  /** Lỗi tạm thời (mạng, 429, 5xx), tức cùng body đó còn cơ hội được nhận sau. */
+  retryable: boolean
+  status?: number
 }
 
 export class ZaloSessionManager {
@@ -263,6 +312,10 @@ export class ZaloSessionManager {
     maxAccounts: number
     defaultProxyUrl?: string
     defaultWebhookSecret?: string
+    /** Chỉ để test chạy nhanh: production chờ gần 2 phút cho cả thang thử lại. */
+    webhookRetryDelaysMs?: readonly number[]
+    /** Chỉ để test: production giữ cache 10 phút. */
+    groupMetadataCacheTtlMs?: number
   }
 
   constructor(
@@ -271,6 +324,8 @@ export class ZaloSessionManager {
       maxAccounts: number
       defaultProxyUrl?: string
       defaultWebhookSecret?: string
+      webhookRetryDelaysMs?: readonly number[]
+      groupMetadataCacheTtlMs?: number
     },
   ) {
     this.lockManager = lockManager
@@ -351,6 +406,9 @@ export class ZaloSessionManager {
       stopped: false,
       initialSyncDone: false,
       syncInProgress: false,
+      pendingWebhooks: [],
+      drainingPending: false,
+      groupMetadataCache: new Map(),
       connectPromise: null,
     }
     this.sessions.set(input.zaloUid, session)
@@ -740,8 +798,7 @@ export class ZaloSessionManager {
     if (!api) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
-    const secret = webhookSecret ?? this.options.defaultWebhookSecret
+    const { zaloUid, integrationId } = session.input
 
     let groupIds: string[] = []
     try {
@@ -752,6 +809,7 @@ export class ZaloSessionManager {
       return
     }
 
+    /** Duyệt tuần tự từng nhóm: builder đang hồi phục nên không được dội song song. */
     let total = 0
     for (const groupId of groupIds) {
       if (session.stopped) {
@@ -764,8 +822,6 @@ export class ZaloSessionManager {
           groupId,
           zaloUid,
           integrationId,
-          webhookUrl,
-          secret,
         })
       } catch (err) {
         logger.warn(
@@ -787,18 +843,8 @@ export class ZaloSessionManager {
     groupId: string
     zaloUid: string
     integrationId: string
-    webhookUrl: string
-    secret?: string
   }): Promise<number> {
-    const {
-      api,
-      session,
-      groupId,
-      zaloUid,
-      integrationId,
-      webhookUrl,
-      secret,
-    } = input
+    const { api, session, groupId, zaloUid, integrationId } = input
 
     let threadName: string | undefined
     let threadAvatar: string | undefined
@@ -853,7 +899,7 @@ export class ZaloSessionManager {
           ...(threadAvatar ? { threadAvatar } : {}),
         })
         if (normalized) {
-          await this.forwardWebhook(webhookUrl, secret, normalized)
+          await this.deliverWebhook(session, normalized)
         }
         fetched += 1
       }
@@ -933,14 +979,15 @@ export class ZaloSessionManager {
     if (session.stopped || !session.api || messages.length === 0) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
-    const secret = webhookSecret ?? this.options.defaultWebhookSecret
+    const { zaloUid, integrationId } = session.input
     const metadata = await this.enrichThreadMetadata(
       session.api,
       messages,
       threadType,
     )
 
+    /** Gửi tuần tự: mỗi tin có thể phải chờ cả thang thử lại nên batch không được dội song song. */
+    let undelivered = 0
     for (const msg of messages) {
       if (session.stopped) {
         break
@@ -955,13 +1002,27 @@ export class ZaloSessionManager {
       if (!normalized) {
         continue
       }
-      await this.forwardWebhook(webhookUrl, secret, normalized).catch(
-        (err: unknown) => {
-          logger.warn(
-            { err, zaloUid, messageId: normalized.messageId },
-            "Failed to forward history message",
-          )
+      const delivered = await this.deliverWebhook(session, normalized)
+      if (!delivered) {
+        undelivered += 1
+      }
+    }
+
+    if (undelivered > 0) {
+      /**
+       * Zalo chỉ đẩy một batch lịch sử đúng một lần. Giữ cờ thì lần `connected`
+       * sau không xin lại và tin builder chưa nhận sẽ mất hẳn; xoá cờ thì lần
+       * kết nối tới xin lại cả tài khoản, builder tự khử trùng theo `sourceId`.
+       */
+      session.initialSyncDone = false
+      logger.warn(
+        {
+          zaloUid,
+          undelivered,
+          messages: messages.length,
+          queued: session.pendingWebhooks.length,
         },
+        "Zalo personal history sync left messages undelivered; history will be requested again on next connect",
       )
     }
   }
@@ -986,6 +1047,14 @@ export class ZaloSessionManager {
     }
     await this.cleanupLockOnly(session)
     session.state = "disconnected"
+    if (session.pendingWebhooks.length > 0) {
+      /** Hàng đợi thuộc phiên tích hợp đang dừng; giữ lại sẽ phát nhầm sang tích hợp mới. */
+      logger.warn(
+        { zaloUid, pending: session.pendingWebhooks.length },
+        "Dropping pending Zalo personal webhooks on stop",
+      )
+      session.pendingWebhooks = []
+    }
     this.sessions.delete(zaloUid)
     logger.info({ zaloUid }, "Stopped Zalo personal listener")
   }
@@ -1097,14 +1166,31 @@ export class ZaloSessionManager {
     if (session.stopped) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
+    const { zaloUid, integrationId } = session.input
     const normalized = normalizeIncomingMessage(msg, zaloUid, integrationId)
     if (!normalized) {
       return
     }
 
     let payload = normalized
-    if (normalized.isSelf && normalized.threadType === "user" && session.api) {
+    if (
+      session.api &&
+      normalized.threadType === "group" &&
+      !normalized.threadName
+    ) {
+      const meta = await this.resolveGroupMetadata(session, normalized.threadId)
+      if (meta) {
+        payload = {
+          ...normalized,
+          ...(meta.name ? { threadName: meta.name } : {}),
+          ...(meta.avatar ? { threadAvatar: meta.avatar } : {}),
+        }
+      }
+    } else if (
+      normalized.isSelf &&
+      normalized.threadType === "user" &&
+      session.api
+    ) {
       const metadata = await this.enrichThreadMetadata(
         session.api,
         [msg],
@@ -1120,18 +1206,179 @@ export class ZaloSessionManager {
       }
     }
 
-    await this.forwardWebhook(
+    await this.deliverWebhook(session, payload)
+  }
+
+  /**
+   * Tên và hình Zalo giữ cho một nhóm, cache theo tài khoản trong 10 phút. Tra
+   * lỗi thì không cache để tin kế tiếp thử lại, và trả null để nơi gọi dùng
+   * payload nguyên bản.
+   */
+  private async resolveGroupMetadata(
+    session: ManagedSession,
+    groupId: string,
+  ): Promise<{ name?: string; avatar?: string } | null> {
+    const cached = session.groupMetadataCache.get(groupId)
+    const ttlMs =
+      this.options.groupMetadataCacheTtlMs ?? GROUP_METADATA_CACHE_TTL_MS
+    if (cached && Date.now() - cached.fetchedAt < ttlMs) {
+      return cached
+    }
+    const api = session.api
+    if (!api) {
+      return cached ?? null
+    }
+    try {
+      const res = await api.getGroupInfo([groupId])
+      const info = res.gridInfoMap?.[groupId]
+      if (!info) {
+        return cached ?? null
+      }
+      const entry = { name: info.name, avatar: info.avt, fetchedAt: Date.now() }
+      session.groupMetadataCache.set(groupId, entry)
+      return entry
+    } catch (err) {
+      logger.warn(
+        { err, zaloUid: session.input.zaloUid, groupId },
+        "Failed to resolve Zalo group metadata for live message",
+      )
+      return cached ?? null
+    }
+  }
+
+  /** Gửi một payload; builder từ chối hẳn (4xx khác 429) thì bỏ, vì gửi lại y nguyên cũng bị từ chối. */
+  private async deliverWebhook(
+    session: ManagedSession,
+    payload: NormalizedWebhookPayload,
+  ): Promise<boolean> {
+    const { webhookUrl, webhookSecret } = session.input
+    /**
+     * Hàng đợi còn tin nghĩa là builder đang lỗi: chỉ thử một lần rồi xếp vào
+     * hàng, nếu không một batch 150 tin sẽ giữ luồng hàng giờ.
+     */
+    const maxAttempts = session.pendingWebhooks.length > 0 ? 1 : undefined
+    const delivery = await this.forwardWebhook(
       webhookUrl,
       webhookSecret ?? this.options.defaultWebhookSecret,
       payload,
+      maxAttempts,
     )
+    if (delivery.delivered) {
+      await this.drainPendingWebhooks(session)
+      return true
+    }
+    if (delivery.retryable) {
+      this.enqueuePendingWebhook(session, payload)
+    }
+    return false
   }
 
+  private enqueuePendingWebhook(
+    session: ManagedSession,
+    payload: NormalizedWebhookPayload,
+  ): void {
+    session.pendingWebhooks.push(payload)
+    const overflow = session.pendingWebhooks.length - PENDING_WEBHOOK_LIMIT
+    if (overflow > 0) {
+      session.pendingWebhooks.splice(0, overflow)
+      logger.warn(
+        {
+          zaloUid: payload.zaloUid,
+          cap: PENDING_WEBHOOK_LIMIT,
+          dropped: overflow,
+          pending: session.pendingWebhooks.length,
+        },
+        "Pending Zalo personal webhook queue is full; dropped oldest deliveries",
+      )
+    }
+  }
+
+  /**
+   * Gửi lại những tin builder đã bỏ lỡ, cũ nhất trước, để hội thoại vẫn được
+   * tạo từ tin mở đầu. `drainingPending` gộp các lần xả chồng nhau để giữ thứ
+   * tự đó; lỗi tạm thời thì dừng và giữ phần còn lại, còn lỗi vĩnh viễn thì bỏ
+   * đúng tin đó để nó không chặn hàng đợi mãi.
+   */
+  private async drainPendingWebhooks(session: ManagedSession): Promise<void> {
+    if (session.drainingPending || session.pendingWebhooks.length === 0) {
+      return
+    }
+    session.drainingPending = true
+    let drained = 0
+    try {
+      while (!session.stopped && session.pendingWebhooks.length > 0) {
+        const next = session.pendingWebhooks[0]
+        if (!next) {
+          break
+        }
+        const { webhookUrl, webhookSecret } = session.input
+        const delivery = await this.forwardWebhook(
+          webhookUrl,
+          webhookSecret ?? this.options.defaultWebhookSecret,
+          next,
+        )
+        if (!delivery.delivered && delivery.retryable) {
+          break
+        }
+        session.pendingWebhooks.shift()
+        if (delivery.delivered) {
+          drained += 1
+        } else {
+          /** Bỏ tin bị từ chối vĩnh viễn và ghi lại mã tin để còn truy vết. */
+          logger.warn(
+            {
+              zaloUid: session.input.zaloUid,
+              messageId: next.messageId,
+              status: delivery.status,
+            },
+            "Dropping a queued Zalo personal webhook the builder rejected",
+          )
+        }
+      }
+    } finally {
+      session.drainingPending = false
+    }
+    if (drained > 0) {
+      logger.info(
+        {
+          zaloUid: session.input.zaloUid,
+          drained,
+          pending: session.pendingWebhooks.length,
+        },
+        "Drained pending Zalo personal webhooks to builder",
+      )
+    }
+    /**
+     * Batch lịch sử bị mất đã xoá `initialSyncDone`, nhưng xoá cờ chỉ có tác
+     * dụng ở lần `connected` sau — mà phiên thường vẫn đang kết nối vì builder
+     * mới là bên sập. Builder vừa trả lời được thì xin lại lịch sử ngay.
+     */
+    const shouldReRequestHistory =
+      drained > 0 &&
+      session.pendingWebhooks.length === 0 &&
+      !session.initialSyncDone &&
+      session.state === "connected"
+    if (shouldReRequestHistory) {
+      logger.info(
+        { zaloUid: session.input.zaloUid },
+        "Re-requesting Zalo personal history after a successful drain",
+      )
+      this.requestOldMessages(session.input.zaloUid)
+    }
+  }
+
+  /**
+   * Gửi một payload tới builder, thử lại lỗi tạm thời (mạng, 429, 5xx) theo
+   * giãn cách tăng dần. Body dựng một lần nên mọi lần thử mang đúng một
+   * `messageId` để builder khử trùng theo `sourceId`; 4xx khác là vĩnh viễn vì
+   * gửi lại chỉ làm chậm các tin phía sau.
+   */
   private async forwardWebhook(
     webhookUrl: string,
     secret: string | undefined,
     payload: NormalizedWebhookPayload,
-  ): Promise<void> {
+    maxAttemptsOverride?: number,
+  ): Promise<WebhookDelivery> {
     const body = JSON.stringify(payload)
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -1140,27 +1387,84 @@ export class ZaloSessionManager {
       headers["X-Zalo-Personal-Signature"] = signWebhookPayload(body, secret)
     }
 
-    try {
-      const response = await fetch(webhookUrl, {
-        method: "POST",
-        headers,
-        body,
-      })
-      if (!response.ok) {
+    if (!isHttpWebhookUrl(webhookUrl)) {
+      logger.error(
+        { zaloUid: payload.zaloUid, messageId: payload.messageId },
+        "Refusing to deliver to a webhook URL that is not http(s)",
+      )
+      return { delivered: false, attempts: 0, retryable: false }
+    }
+
+    const delays = this.options.webhookRetryDelaysMs ?? WEBHOOK_RETRY_DELAYS_MS
+    const maxAttempts = maxAttemptsOverride ?? delays.length + 1
+    let attempts = 0
+    let lastStatus: number | undefined
+
+    while (attempts < maxAttempts) {
+      attempts += 1
+      let retryable = true
+      try {
+        const response = await fetch(webhookUrl, {
+          method: "POST",
+          headers,
+          body,
+        })
+        if (response.ok) {
+          return { delivered: true, attempts, retryable: false }
+        }
+        lastStatus = response.status
+        retryable = isRetryableWebhookStatus(response.status)
+        if (!retryable) {
+          logger.warn(
+            {
+              status: response.status,
+              attempts,
+              zaloUid: payload.zaloUid,
+              messageId: payload.messageId,
+            },
+            "Builder webhook rejected the delivery; not retrying",
+          )
+          return {
+            delivered: false,
+            attempts,
+            retryable: false,
+            status: response.status,
+          }
+        }
+      } catch (err) {
         logger.warn(
           {
-            status: response.status,
+            err,
+            attempts,
             zaloUid: payload.zaloUid,
-            threadId: payload.threadId,
+            messageId: payload.messageId,
           },
-          "Builder webhook returned non-OK status",
+          "Builder webhook delivery failed; retrying",
         )
       }
-    } catch (err) {
-      logger.error(
-        { err, zaloUid: payload.zaloUid, threadId: payload.threadId },
-        "Failed to forward Zalo personal webhook to builder",
-      )
+
+      const retryDelayMs = delays[attempts - 1]
+      if (retryDelayMs === undefined) {
+        break
+      }
+      await sleepMs(withWebhookJitter(retryDelayMs))
+    }
+
+    logger.error(
+      {
+        ...(lastStatus === undefined ? {} : { status: lastStatus }),
+        attempts,
+        zaloUid: payload.zaloUid,
+        threadId: payload.threadId,
+        messageId: payload.messageId,
+      },
+      "Gave up delivering Zalo personal webhook to builder",
+    )
+    return {
+      delivered: false,
+      attempts,
+      retryable: true,
+      ...(lastStatus === undefined ? {} : { status: lastStatus }),
     }
   }
 }
