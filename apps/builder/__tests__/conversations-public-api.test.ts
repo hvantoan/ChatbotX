@@ -319,6 +319,7 @@ describe("POST /v1/conversations/{id}/disable-bot", () => {
       workspaceId: "ws-1",
       ids: ["1"],
       botEnabled: false,
+      botResumeAt: null,
       triggerContext: {
         triggerSource: "api",
         triggerHandler: "disableBotAction",
