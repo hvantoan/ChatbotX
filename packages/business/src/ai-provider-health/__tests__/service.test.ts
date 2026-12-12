@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 const { MockCatalogError } = vi.hoisted(() => {
   class MockCatalogError extends Error {
@@ -42,16 +42,16 @@ vi.mock("@inboxos.io/database/client", () => ({
   },
 }))
 
-vi.mock("../ai-model-catalog/service", () => ({
+vi.mock("../../ai-model-catalog/service", () => ({
   readProviderApiKey: mocks.readProviderApiKey,
-}))
-
-vi.mock("../ai-model-catalog", () => ({
-  AiModelCatalogError: MockCatalogError,
   aiModelCatalogService: { listModels: mocks.listModels },
 }))
 
-vi.mock("../integration-ai-provider/verify", () => ({
+vi.mock("../../ai-model-catalog/types", () => ({
+  AiModelCatalogError: MockCatalogError,
+}))
+
+vi.mock("../../integration-ai-provider/verify", () => ({
   verifyAiProviderApiKey: mocks.verifyAiProviderApiKey,
 }))
 
@@ -64,6 +64,7 @@ const { providerHealthKey } = await import("../rules")
 
 const NOW = 1_700_000_000_000
 const HEALTH_KEY = providerHealthKey("ws-1", "openai")
+const GEMINI_KEY = providerHealthKey("ws-1", "gemini")
 const COMPATIBLE_KEY = providerHealthKey("ws-1", "openaiCompatible:int-1")
 
 const openai = (model: string) => ({ provider: "openai" as const, model })
@@ -71,13 +72,18 @@ const gemini = (model: string) => ({ provider: "gemini" as const, model })
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.useRealTimers()
+  vi.useFakeTimers()
+  vi.setSystemTime(NOW)
   mocks.getAll.mockResolvedValue({})
   mocks.readProviderApiKey.mockResolvedValue("stored-key")
   mocks.verifyAiProviderApiKey.mockResolvedValue("valid")
   mocks.listModels.mockResolvedValue({ models: [], manualAllowed: true })
   mocks.findIntegration.mockResolvedValue([])
   mocks.findOpenaiCompatible.mockResolvedValue([])
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe("filterUsable", () => {
@@ -113,6 +119,12 @@ describe("filterUsable", () => {
   test("when every provider is excluded the first configured one is still tried", async () => {
     mocks.getAll.mockResolvedValue({
       [HEALTH_KEY]: {
+        kind: "invalidKey",
+        reason: "invalid_api_key",
+        since: NOW,
+        failures: 3,
+      },
+      [GEMINI_KEY]: {
         kind: "invalidKey",
         reason: "invalid_api_key",
         since: NOW,
@@ -360,7 +372,7 @@ describe("getOverview", () => {
       { integrationType: "gemini" },
     ])
     mocks.getAll.mockResolvedValue({
-      [providerHealthKey("ws-1", "openai")]: {
+      [HEALTH_KEY]: {
         kind: "invalidKey",
         reason: "invalid_api_key",
         since: NOW,

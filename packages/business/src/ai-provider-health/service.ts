@@ -108,7 +108,11 @@ class AiProviderHealthService {
     })
 
     const summary = summarizeProviderHealth(providers.map((p) => p.usable))
-    return { providers, ...summary }
+    return {
+      providers,
+      usableCount: summary.usableCount,
+      warning: summary.warning,
+    }
   }
 
   /**
