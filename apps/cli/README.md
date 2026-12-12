@@ -715,11 +715,15 @@ inboxos ai-providers get-defaults                     # Classify + LLM fallback 
 inboxos ai-providers update-defaults --llmModels '[{"provider":"openai","model":"gpt-5"}]'
 inboxos ai-providers list-models --provider openai    # Real model ids from the provider
 inboxos ai-providers list-models --integrationId <id> # OpenAI-compatible connection
+inboxos ai-providers health                           # Which providers the chain currently skips
+inboxos ai-providers test-connection --provider openai # Probe now, overwrite the health state
 ```
 
 The two default lists are what every AI feature falls back to. `list-models`
 asks the connected provider live (cached five minutes, never stored); if it
-lists nothing, type a model id yourself.
+lists nothing, type a model id yourself. `health` reports why a provider is
+skipped (rejected key, or three failures in 15 minutes) and `test-connection`
+sends one cheap request and records the result.
 
 ---
 
