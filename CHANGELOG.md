@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-12
+
+### Fixed
+
+- **zalo-personal**: retry webhook delivery and enrich group info (#69) ([`bd37e57`](https://github.com/hvantoan/ChatbotX/commit/bd37e57))
+
 ## [2.7.1] - 2026-12-12
 
 ### Changed

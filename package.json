@@ -1,6 +1,6 @@
 {
   "name": "inboxos-monorepo",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "private": true,
   "scripts": {
     "build": "turbo build",
