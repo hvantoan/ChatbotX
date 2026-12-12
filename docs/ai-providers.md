@@ -80,6 +80,61 @@ serves:
 - **Manual fallback.** The picker keeps a free-text model id whenever the
   listing fails or returns nothing — `manualAllowed` is always true.
 
+## Provider health (CB-79)
+
+The fallback chain no longer retries a provider that is known to be broken.
+Health is **passive**: it is derived from real call results at runtime. There
+is no periodic probe job, no scheduler, and no extra request besides the manual
+**Test connection** action.
+
+### Exclusion rules (per workspace + provider)
+
+| Kind | Trigger | Effect |
+| --- | --- | --- |
+| Permanent | The latest call failed with an invalid key / permission error (`isInvalidApiKeyError`: 401/403, Gemini 400 `API_KEY_INVALID`) | Skipped immediately in the chain — no backoff, no network call. Never recovers by time. |
+| Temporary | 3 consecutive failures within 15 minutes (timeout, 5xx, 429, network) | Skipped for 10 minutes, then tried again automatically. A failure after that restarts the count at one. |
+
+Errors that say nothing about the provider (`http_404`, `http_422`,
+`context_length`, `empty_completion`, `tool_activity_without_text`) change no
+state. One exclusion covers every AI agent and flow of the workspace, not one
+agent.
+
+### Recovery (clears the state immediately)
+
+- one successful call from that provider;
+- the workspace saves/updates that provider's connection (credentials);
+- a successful manual **Test connection**.
+
+### The chain never becomes empty
+
+If every provider is excluded, the first one in the configured order is still
+tried: a failed attempt beats an unanswered customer. CB-77's per-provider
+backoff and CB-78's fallback/handoff logic are unchanged — they only consume
+the filtered list.
+
+### Storage
+
+Redis only, keyed by workspace id + provider (`openaiCompatible:<integrationId>`
+for each compatible connection), with the temporary TTL described above.
+Nothing is added to the database, so no migration is involved. Redis failures
+degrade to the full chain rather than breaking a reply.
+
+### Surfaces
+
+| Surface | Where |
+| --- | --- |
+| `aiProviders.health` | `GET /v1/ai-providers/health` — per-provider state, `usableCount`, `warning` |
+| `aiProviders.testConnection` | `POST /v1/ai-providers/test-connection` — cheapest real request, overwrites the state |
+| Settings → AI Providers | A banner when at most one provider is usable, a health dot on each row, and a **Test connection** button per provider |
+
+The UI calls the same `aiProviderHealthService` methods as the public API. Both
+operations are `visibility: "hidden"` in MCP, so agents reach them through
+`search_tools`/`call_tool` without growing the default tool set.
+
+The warning banner appears only when the workspace has at least one configured
+provider and at most one of them is usable; a workspace with no provider at all
+sees no banner (it has nothing to fall back to yet).
+
 ## Consumers
 
 | Consumer | Kind | Its own list is |
@@ -127,3 +182,13 @@ operator's explicit approval.
   validation, error mapping.
 - `apps/builder/__tests__/ai-providers-model-picker.test.tsx` — picker states
   (loading / list / error → manual).
+- `packages/business/src/ai-provider-health/__tests__/rules.test.ts` — the
+  exclusion rules in isolation: a rejected key is permanent, 3 failures in 15
+  minutes exclude for 10, the count restarts after that, all-excluded still
+  returns the first provider, and the banner flag flips at one usable provider.
+- `packages/business/src/ai-provider-health/__tests__/service.test.ts` — the
+  Redis-backed service: filtering, recording a permanent/temporary failure,
+  clearing on success or a test, and the OpenAI-compatible probe.
+- `apps/builder/__tests__/ai-providers-health-api.test.ts` — the two public
+  procedures: permission gates, selector validation, and a failed probe
+  returning data instead of an HTTP error.
