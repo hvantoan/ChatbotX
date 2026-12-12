@@ -117,11 +117,13 @@ const USAGE = `Usage:
 
 const TAG_LINE = /^@/
 const JSDOC_DECORATION = /^\s*\*+\s?/
+const WHITESPACE = /\s/
 const JSDOC_TYPE = /\{[^{}]*\}/g
 const FENCED_CODE = /```[\s\S]*?(?:```|$)/g
 const INLINE_CODE = /`[^`\n]*`/g
 const URL_PATTERN = /\b(?:https?|ftp|mailto):\S+/gi
 const JSX_FILE = /\.(?:tsx|jsx)$/
+const DIFF_B_PREFIX = /^b\//
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
 
 /**
@@ -189,10 +191,14 @@ const git = (args) =>
 
 const refExists = (ref) => {
   try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
-      cwd: root,
-      stdio: ["ignore", "ignore", "ignore"],
-    })
+    execFileSync(
+      "git",
+      ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+      {
+        cwd: root,
+        stdio: ["ignore", "ignore", "ignore"],
+      },
+    )
 
     return true
   } catch {
@@ -230,9 +236,7 @@ const isScannedPath = (file) => {
 }
 
 const hasGeneratedMarker = (source) =>
-  GENERATED_MARKER.test(
-    source.split("\n", GENERATED_HEAD_LINES).join("\n"),
-  )
+  GENERATED_MARKER.test(source.split("\n", GENERATED_HEAD_LINES).join("\n"))
 
 const buildLineStarts = (source) => {
   const starts = [0]
@@ -251,7 +255,7 @@ const lineAt = (starts, offset) => {
   let high = starts.length - 1
 
   while (low < high) {
-    const middle = (low + high + 1) >> 1
+    const middle = Math.floor((low + high + 1) / 2)
 
     if (starts[middle] <= offset) {
       low = middle
@@ -319,7 +323,8 @@ const classifyJsdoc = (value) => {
   const text = normalizeDescription(description.join(" "))
 
   if (!text) {
-    const onlyBareTags = tags.length > 0 && tags.every((tag) => BARE_TAG.test(tag))
+    const onlyBareTags =
+      tags.length > 0 && tags.every((tag) => BARE_TAG.test(tag))
 
     return onlyBareTags ? null : REASONS.noDescription
   }
@@ -334,7 +339,7 @@ const isJsxComment = (file, source, comment) => {
 
   let index = comment.start - 1
 
-  while (index >= 0 && /\s/.test(source[index])) {
+  while (index >= 0 && WHITESPACE.test(source[index])) {
     index -= 1
   }
 
@@ -431,7 +436,12 @@ const parseAddedLines = (diffText) => {
   for (const line of diffText.split("\n")) {
     if (line.startsWith("+++ ")) {
       const target = line.slice(4).trim()
-      current = target === "/dev/null" ? null : unquotePath(target).replace(/^b\//, "")
+
+      current = null
+
+      if (target !== "/dev/null") {
+        current = unquotePath(target).replace(DIFF_B_PREFIX, "")
+      }
 
       if (current) {
         added.set(current, [])
@@ -618,10 +628,12 @@ const runFullScan = async (options) => {
   return options.strict ? 1 : 0
 }
 
-const main = async (argv) => {
+const main = (argv) => {
   const options = parseArguments(argv)
 
-  return options.mode === "all" ? runFullScan(options) : runChangedLines(options)
+  return options.mode === "all"
+    ? runFullScan(options)
+    : runChangedLines(options)
 }
 
 const isEntryPoint = () =>
