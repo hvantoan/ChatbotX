@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-12
+
+### Fixed
+
+- **conversations**: keep the bot off until re-enabled when turned off manually (#67) ([`b1aeb2a`](https://github.com/hvantoan/ChatbotX/commit/b1aeb2a))
+
 ## [2.5.0] - 2026-12-11
 
 ### Added

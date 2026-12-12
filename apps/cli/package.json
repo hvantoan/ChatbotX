@@ -1,6 +1,6 @@
 {
   "name": "@hvantoan/inboxos",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "InboxOS CLI - Command line interface for the InboxOS API",
   "repository": {
     "type": "git",
