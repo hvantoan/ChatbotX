@@ -93,6 +93,20 @@ export type SendMessageInput = {
 const BASE_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 60_000
 const LOCK_RENEW_INTERVAL_MS = 10_000
+// Builder deliveries fail with a network error, 429 or 5xx while it restarts.
+// A restart here is short (the 2026-12-12 incident dropped ~150 deliveries in
+// one second), so retry with a widening ladder instead of losing the message:
+// the caller re-sends the identical body, so the builder dedupes by `sourceId`.
+const WEBHOOK_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000, 60_000]
+// Deliveries that still fail are held in memory (bounded) and re-sent after
+// the next successful delivery, so an outage longer than the ladder does not
+// silently drop history.
+const PENDING_WEBHOOK_LIMIT = 2000
+// A live group message carries no thread name, and fetching it per message
+// would add one Zalo round-trip to every inbound message. A group's name and
+// avatar change rarely, so one lookup per account/group per 10 minutes is
+// enough to create the contact with its real name.
+const GROUP_METADATA_CACHE_TTL_MS = 10 * 60_000
 // Manual Sync backfills at most this many messages per group. Zalo returns
 // up to 50 per page and has no personal (1-1) history API, so this bounds
 // both the imported history and the request burst.
@@ -138,6 +152,34 @@ export function calculateBackoffMs(
 
 export function signWebhookPayload(body: string, secret: string): string {
   return createHmac("sha256", secret).update(body).digest("hex")
+}
+
+/**
+ * A webhook status the same body can survive: the builder is restarting or
+ * shedding load. Every other non-2xx means the body itself is unacceptable,
+ * so a retry would only delay the messages queued behind it.
+ */
+function isRetryableWebhookStatus(status: number): boolean {
+  return status === 429 || status >= 500
+}
+
+function sleepMs(ms: number): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  setTimeout(resolve, ms)
+  return promise
+}
+
+function withWebhookJitter(ms: number): number {
+  return ms + Math.floor(ms * 0.2 * Math.random())
+}
+
+function isHttpWebhookUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === "http:" || protocol === "https:"
+  } catch {
+    return false
+  }
 }
 
 function resolveAttachmentType(
@@ -251,9 +293,27 @@ type ManagedSession = {
   stopped: boolean
   initialSyncDone: boolean
   syncInProgress: boolean
+  // Deliveries the builder never accepted, oldest first, drained once one
+  // delivery succeeds (see `drainPendingWebhooks`).
+  pendingWebhooks: NormalizedWebhookPayload[]
+  drainingPending: boolean
+  // Group name/avatar resolved for live group messages, keyed by group id.
+  groupMetadataCache: Map<
+    string,
+    { name?: string; avatar?: string; fetchedAt: number }
+  >
   // The login currently running for this session, so a second `/accounts/start`
   // joins it instead of stopping the session mid-connect.
   connectPromise: Promise<void> | null
+}
+
+type WebhookDelivery = {
+  delivered: boolean
+  attempts: number
+  // True when the failure looks transient (network error, 429, 5xx), i.e. the
+  // same body has a chance of being accepted later.
+  retryable: boolean
+  status?: number
 }
 
 export class ZaloSessionManager {
@@ -263,6 +323,10 @@ export class ZaloSessionManager {
     maxAccounts: number
     defaultProxyUrl?: string
     defaultWebhookSecret?: string
+    // Test seam: the production ladder waits ~2 minutes end to end.
+    webhookRetryDelaysMs?: readonly number[]
+    // Test seam: the production cache entry lives 10 minutes.
+    groupMetadataCacheTtlMs?: number
   }
 
   constructor(
@@ -271,6 +335,8 @@ export class ZaloSessionManager {
       maxAccounts: number
       defaultProxyUrl?: string
       defaultWebhookSecret?: string
+      webhookRetryDelaysMs?: readonly number[]
+      groupMetadataCacheTtlMs?: number
     },
   ) {
     this.lockManager = lockManager
@@ -351,6 +417,9 @@ export class ZaloSessionManager {
       stopped: false,
       initialSyncDone: false,
       syncInProgress: false,
+      pendingWebhooks: [],
+      drainingPending: false,
+      groupMetadataCache: new Map(),
       connectPromise: null,
     }
     this.sessions.set(input.zaloUid, session)
@@ -740,8 +809,7 @@ export class ZaloSessionManager {
     if (!api) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
-    const secret = webhookSecret ?? this.options.defaultWebhookSecret
+    const { zaloUid, integrationId } = session.input
 
     let groupIds: string[] = []
     try {
@@ -752,6 +820,10 @@ export class ZaloSessionManager {
       return
     }
 
+    // One group at a time, one message at a time: the backfill can span
+    // thousands of messages and the builder creates contacts from them, so a
+    // parallel burst would only race the same proxy the retry ladder is
+    // trying to wait out.
     let total = 0
     for (const groupId of groupIds) {
       if (session.stopped) {
@@ -764,8 +836,6 @@ export class ZaloSessionManager {
           groupId,
           zaloUid,
           integrationId,
-          webhookUrl,
-          secret,
         })
       } catch (err) {
         logger.warn(
@@ -787,18 +857,8 @@ export class ZaloSessionManager {
     groupId: string
     zaloUid: string
     integrationId: string
-    webhookUrl: string
-    secret?: string
   }): Promise<number> {
-    const {
-      api,
-      session,
-      groupId,
-      zaloUid,
-      integrationId,
-      webhookUrl,
-      secret,
-    } = input
+    const { api, session, groupId, zaloUid, integrationId } = input
 
     let threadName: string | undefined
     let threadAvatar: string | undefined
@@ -853,7 +913,7 @@ export class ZaloSessionManager {
           ...(threadAvatar ? { threadAvatar } : {}),
         })
         if (normalized) {
-          await this.forwardWebhook(webhookUrl, secret, normalized)
+          await this.deliverWebhook(session, normalized)
         }
         fetched += 1
       }
@@ -933,14 +993,17 @@ export class ZaloSessionManager {
     if (session.stopped || !session.api || messages.length === 0) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
-    const secret = webhookSecret ?? this.options.defaultWebhookSecret
+    const { zaloUid, integrationId } = session.input
     const metadata = await this.enrichThreadMetadata(
       session.api,
       messages,
       threadType,
     )
 
+    // Sequential on purpose: this batch can be a whole group's history and
+    // every delivery may sit through the retry ladder, so the batch must not
+    // fan out into a burst the recovering builder has to absorb.
+    let undelivered = 0
     for (const msg of messages) {
       if (session.stopped) {
         break
@@ -955,13 +1018,27 @@ export class ZaloSessionManager {
       if (!normalized) {
         continue
       }
-      await this.forwardWebhook(webhookUrl, secret, normalized).catch(
-        (err: unknown) => {
-          logger.warn(
-            { err, zaloUid, messageId: normalized.messageId },
-            "Failed to forward history message",
-          )
+      const delivered = await this.deliverWebhook(session, normalized)
+      if (!delivered) {
+        undelivered += 1
+      }
+    }
+
+    if (undelivered > 0) {
+      // Zalo pushes a history batch once and `initialSyncDone` would otherwise
+      // stop the next `connected` event from asking again, so the messages the
+      // builder never accepted would never be re-fetched. Clearing it makes
+      // the next connect request history for the whole account again; the
+      // builder dedupes whatever it already stored by `sourceId`.
+      session.initialSyncDone = false
+      logger.warn(
+        {
+          zaloUid,
+          undelivered,
+          messages: messages.length,
+          queued: session.pendingWebhooks.length,
         },
+        "Zalo personal history sync left messages undelivered; history will be requested again on next connect",
       )
     }
   }
@@ -986,6 +1063,16 @@ export class ZaloSessionManager {
     }
     await this.cleanupLockOnly(session)
     session.state = "disconnected"
+    if (session.pendingWebhooks.length > 0) {
+      // The queue belongs to the builder session that is going away: keeping
+      // it would replay old messages under a new integration on the next
+      // start.
+      logger.warn(
+        { zaloUid, pending: session.pendingWebhooks.length },
+        "Dropping pending Zalo personal webhooks on stop",
+      )
+      session.pendingWebhooks = []
+    }
     this.sessions.delete(zaloUid)
     logger.info({ zaloUid }, "Stopped Zalo personal listener")
   }
@@ -1087,8 +1174,11 @@ export class ZaloSessionManager {
    * phone or Zalo Web) is the only record of that send, so it travels the same
    * path as any other event. It carries the owner's own display name and no
    * thread name, though, so the peer's profile is resolved first — otherwise a
-   * brand-new 1-1 conversation would be named after the owner. Every failure
-   * here degrades to the payload as received.
+   * brand-new 1-1 conversation would be named after the owner. A live group
+   * message carries no thread name either, so the group's name and avatar are
+   * resolved from Zalo before sending; otherwise the builder would create the
+   * contact as `Group <id>` until someone runs Sync. Every failure here
+   * degrades to the payload as received.
    */
   private async forwardLiveMessage(
     session: ManagedSession,
@@ -1097,14 +1187,31 @@ export class ZaloSessionManager {
     if (session.stopped) {
       return
     }
-    const { zaloUid, integrationId, webhookUrl, webhookSecret } = session.input
+    const { zaloUid, integrationId } = session.input
     const normalized = normalizeIncomingMessage(msg, zaloUid, integrationId)
     if (!normalized) {
       return
     }
 
     let payload = normalized
-    if (normalized.isSelf && normalized.threadType === "user" && session.api) {
+    if (
+      session.api &&
+      normalized.threadType === "group" &&
+      !normalized.threadName
+    ) {
+      const meta = await this.resolveGroupMetadata(session, normalized.threadId)
+      if (meta) {
+        payload = {
+          ...normalized,
+          ...(meta.name ? { threadName: meta.name } : {}),
+          ...(meta.avatar ? { threadAvatar: meta.avatar } : {}),
+        }
+      }
+    } else if (
+      normalized.isSelf &&
+      normalized.threadType === "user" &&
+      session.api
+    ) {
       const metadata = await this.enrichThreadMetadata(
         session.api,
         [msg],
@@ -1120,18 +1227,185 @@ export class ZaloSessionManager {
       }
     }
 
-    await this.forwardWebhook(
+    await this.deliverWebhook(session, payload)
+  }
+
+  /**
+   * Name and avatar Zalo holds for one group, cached per account for
+   * `GROUP_METADATA_CACHE_TTL_MS`. A failed lookup is not cached, so the next
+   * message retries it; the caller falls back to the payload as received.
+   */
+  private async resolveGroupMetadata(
+    session: ManagedSession,
+    groupId: string,
+  ): Promise<{ name?: string; avatar?: string } | null> {
+    const cached = session.groupMetadataCache.get(groupId)
+    const ttlMs =
+      this.options.groupMetadataCacheTtlMs ?? GROUP_METADATA_CACHE_TTL_MS
+    if (cached && Date.now() - cached.fetchedAt < ttlMs) {
+      return cached
+    }
+    const api = session.api
+    if (!api) {
+      return cached ?? null
+    }
+    try {
+      const res = await api.getGroupInfo([groupId])
+      const info = res.gridInfoMap?.[groupId]
+      if (!info) {
+        return cached ?? null
+      }
+      const entry = { name: info.name, avatar: info.avt, fetchedAt: Date.now() }
+      session.groupMetadataCache.set(groupId, entry)
+      return entry
+    } catch (err) {
+      logger.warn(
+        { err, zaloUid: session.input.zaloUid, groupId },
+        "Failed to resolve Zalo group metadata for live message",
+      )
+      return cached ?? null
+    }
+  }
+
+  /**
+   * Sends one payload and, when the builder never accepted it, keeps it for a
+   * later drain. A permanent rejection (4xx other than 429) is dropped: the
+   * builder would reject the same body again.
+   */
+  private async deliverWebhook(
+    session: ManagedSession,
+    payload: NormalizedWebhookPayload,
+  ): Promise<boolean> {
+    const { webhookUrl, webhookSecret } = session.input
+    const delivery = await this.forwardWebhook(
       webhookUrl,
       webhookSecret ?? this.options.defaultWebhookSecret,
       payload,
+      // A non-empty queue means the builder is known to be failing. Burning a
+      // full ladder on every history message would hold the batch for hours
+      // (150 messages x ~2 minutes) while live messages wait behind the same
+      // session, so try once and let the queue own the retrying.
+      session.pendingWebhooks.length > 0 ? 1 : undefined,
     )
+    if (delivery.delivered) {
+      await this.drainPendingWebhooks(session)
+      return true
+    }
+    if (delivery.retryable) {
+      this.enqueuePendingWebhook(session, payload)
+    }
+    return false
   }
 
+  private enqueuePendingWebhook(
+    session: ManagedSession,
+    payload: NormalizedWebhookPayload,
+  ): void {
+    session.pendingWebhooks.push(payload)
+    const overflow = session.pendingWebhooks.length - PENDING_WEBHOOK_LIMIT
+    if (overflow > 0) {
+      session.pendingWebhooks.splice(0, overflow)
+      logger.warn(
+        {
+          zaloUid: payload.zaloUid,
+          cap: PENDING_WEBHOOK_LIMIT,
+          dropped: overflow,
+          pending: session.pendingWebhooks.length,
+        },
+        "Pending Zalo personal webhook queue is full; dropped oldest deliveries",
+      )
+    }
+  }
+
+  /**
+   * Re-sends everything the builder missed, oldest first, so the conversation
+   * is still created from the message that started it. Concurrent drains
+   * collapse through `drainingPending` to keep that order. A transient failure
+   * stops the drain and keeps the rest for the next success; a permanent
+   * rejection drops that one payload so it cannot block the queue forever.
+   */
+  private async drainPendingWebhooks(session: ManagedSession): Promise<void> {
+    if (session.drainingPending || session.pendingWebhooks.length === 0) {
+      return
+    }
+    session.drainingPending = true
+    let drained = 0
+    try {
+      while (!session.stopped && session.pendingWebhooks.length > 0) {
+        const next = session.pendingWebhooks[0]
+        if (!next) {
+          break
+        }
+        const { webhookUrl, webhookSecret } = session.input
+        const delivery = await this.forwardWebhook(
+          webhookUrl,
+          webhookSecret ?? this.options.defaultWebhookSecret,
+          next,
+        )
+        if (!delivery.delivered && delivery.retryable) {
+          break
+        }
+        session.pendingWebhooks.shift()
+        if (delivery.delivered) {
+          drained += 1
+        } else {
+          // A permanent rejection: drop it rather than let it block the queue,
+          // and say which message went so the loss is traceable.
+          logger.warn(
+            {
+              zaloUid: session.input.zaloUid,
+              messageId: next.messageId,
+              status: delivery.status,
+            },
+            "Dropping a queued Zalo personal webhook the builder rejected",
+          )
+        }
+      }
+    } finally {
+      session.drainingPending = false
+    }
+    if (drained > 0) {
+      logger.info(
+        {
+          zaloUid: session.input.zaloUid,
+          drained,
+          pending: session.pendingWebhooks.length,
+        },
+        "Drained pending Zalo personal webhooks to builder",
+      )
+    }
+    // A lost history batch cleared `initialSyncDone`, but resetting the flag
+    // alone only helps on the next `connected` event — and the session often
+    // stays connected (it was the builder that was down). Now that the builder
+    // answers again, ask Zalo for the history right away instead of waiting
+    // for a reconnect that may never come.
+    const shouldReRequestHistory =
+      drained > 0 &&
+      session.pendingWebhooks.length === 0 &&
+      !session.initialSyncDone &&
+      session.state === "connected"
+    if (shouldReRequestHistory) {
+      logger.info(
+        { zaloUid: session.input.zaloUid },
+        "Re-requesting Zalo personal history after a successful drain",
+      )
+      this.requestOldMessages(session.input.zaloUid)
+    }
+  }
+
+  /**
+   * Delivers one payload to the builder, retrying transient failures (network
+   * error, 429, 5xx) with a widening ladder. The body is built once, so every
+   * attempt carries the identical `messageId` for the builder to dedupe by
+   * `sourceId`. Any other 4xx is permanent: retrying it would only delay the
+   * messages behind it.
+   */
   private async forwardWebhook(
     webhookUrl: string,
     secret: string | undefined,
     payload: NormalizedWebhookPayload,
-  ): Promise<void> {
+    maxAttemptsOverride?: number,
+  ): Promise<WebhookDelivery> {
     const body = JSON.stringify(payload)
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -1140,27 +1414,93 @@ export class ZaloSessionManager {
       headers["X-Zalo-Personal-Signature"] = signWebhookPayload(body, secret)
     }
 
-    try {
-      const response = await fetch(webhookUrl, {
-        method: "POST",
-        headers,
-        body,
-      })
-      if (!response.ok) {
+    // The URL comes from the builder, but the gateway is the process making the
+    // request: accept only the two schemes a webhook can use, so a mis-set URL
+    // cannot reach a file or a socket.
+    if (!isHttpWebhookUrl(webhookUrl)) {
+      logger.error(
+        { zaloUid: payload.zaloUid, messageId: payload.messageId },
+        "Refusing to deliver to a webhook URL that is not http(s)",
+      )
+      return { delivered: false, attempts: 0, retryable: false }
+    }
+
+    const delays = this.options.webhookRetryDelaysMs ?? WEBHOOK_RETRY_DELAYS_MS
+    // The ladder itself ends the loop once its delays run out, so an override
+    // only ever shortens the attempts.
+    const maxAttempts = maxAttemptsOverride ?? delays.length + 1
+    let attempts = 0
+    let lastStatus: number | undefined
+
+    while (attempts < maxAttempts) {
+      attempts += 1
+      let retryable = true
+      try {
+        // The destination is the operator-configured builder webhook, checked
+        // by `isHttpWebhookUrl` above; the gateway has no other way to reach
+        // the builder.
+        // pi-lens-ignore: ts-ssrf -- fixed operator-configured builder endpoint
+        const response = await fetch(webhookUrl, {
+          method: "POST",
+          headers,
+          body,
+        })
+        if (response.ok) {
+          return { delivered: true, attempts, retryable: false }
+        }
+        lastStatus = response.status
+        retryable = isRetryableWebhookStatus(response.status)
+        if (!retryable) {
+          logger.warn(
+            {
+              status: response.status,
+              attempts,
+              zaloUid: payload.zaloUid,
+              messageId: payload.messageId,
+            },
+            "Builder webhook rejected the delivery; not retrying",
+          )
+          return {
+            delivered: false,
+            attempts,
+            retryable: false,
+            status: response.status,
+          }
+        }
+      } catch (err) {
         logger.warn(
           {
-            status: response.status,
+            err,
+            attempts,
             zaloUid: payload.zaloUid,
-            threadId: payload.threadId,
+            messageId: payload.messageId,
           },
-          "Builder webhook returned non-OK status",
+          "Builder webhook delivery failed; retrying",
         )
       }
-    } catch (err) {
-      logger.error(
-        { err, zaloUid: payload.zaloUid, threadId: payload.threadId },
-        "Failed to forward Zalo personal webhook to builder",
-      )
+
+      const retryDelayMs = delays[attempts - 1]
+      if (retryDelayMs === undefined) {
+        break
+      }
+      await sleepMs(withWebhookJitter(retryDelayMs))
+    }
+
+    logger.error(
+      {
+        ...(lastStatus === undefined ? {} : { status: lastStatus }),
+        attempts,
+        zaloUid: payload.zaloUid,
+        threadId: payload.threadId,
+        messageId: payload.messageId,
+      },
+      "Gave up delivering Zalo personal webhook to builder",
+    )
+    return {
+      delivered: false,
+      attempts,
+      retryable: true,
+      ...(lastStatus === undefined ? {} : { status: lastStatus }),
     }
   }
 }

@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
-const { zaloOptions, listenerHandlers, getUserInfo, fetchAccountInfo } =
-  vi.hoisted(() => ({
-    zaloOptions: [] as Record<string, unknown>[],
-    listenerHandlers: new Map<string, (...args: unknown[]) => void>(),
-    getUserInfo: vi.fn(),
-    fetchAccountInfo: vi.fn(),
-  }))
+const {
+  zaloOptions,
+  listenerHandlers,
+  getUserInfo,
+  fetchAccountInfo,
+  getGroupInfo,
+} = vi.hoisted(() => ({
+  zaloOptions: [] as Record<string, unknown>[],
+  listenerHandlers: new Map<string, (...args: unknown[]) => void>(),
+  getUserInfo: vi.fn(),
+  fetchAccountInfo: vi.fn(),
+  getGroupInfo: vi.fn(),
+}))
 
 vi.mock("zca-js", () => {
   class MockListener {
@@ -27,6 +33,7 @@ vi.mock("zca-js", () => {
     listener: new MockListener(),
     getOwnId: () => "own-uid",
     getUserInfo,
+    getGroupInfo,
     fetchAccountInfo,
   }
   class Zalo {
@@ -106,6 +113,10 @@ describe("ZaloSessionManager live listener", () => {
     listenerHandlers.clear()
     getUserInfo.mockReset()
     fetchAccountInfo.mockReset()
+    getGroupInfo.mockReset()
+    // Group messages are enriched from Zalo; an empty map keeps the payload
+    // exactly as received.
+    getGroupInfo.mockResolvedValue({ gridInfoMap: {} })
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }))
   })
 
