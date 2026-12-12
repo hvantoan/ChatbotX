@@ -79,7 +79,9 @@
     "./workspace-member/permissions": "./src/workspace-member/permissions.ts",
     "./master-agent/internal-credential": "./src/master-agent/internal-credential.ts",
     "./master-agent/trace": "./src/master-agent/trace.ts",
-    "./ai-model-catalog": "./src/ai-model-catalog/index.ts"
+    "./ai-model-catalog": "./src/ai-model-catalog/index.ts",
+    "./ai-provider-health/rules": "./src/ai-provider-health/rules.ts",
+    "./ai-provider-health/store": "./src/ai-provider-health/store.ts"
   },
   "dependencies": {
     "@inboxos.io/analytics": "workspace:*",
