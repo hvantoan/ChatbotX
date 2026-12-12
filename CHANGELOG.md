@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-12
+
+### Added
+
+- **worker**: sweep and re-answer unanswered customer messages (CB-76) (#66) ([`781c6ed`](https://github.com/hvantoan/ChatbotX/commit/781c6ed))
+
 ## [2.5.1] - 2026-12-12
 
 ### Fixed
