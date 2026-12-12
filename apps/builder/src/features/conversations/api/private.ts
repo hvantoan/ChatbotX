@@ -247,6 +247,8 @@ export const conversationsAuthenticatedAPI = {
         workspaceId: input.workspaceId,
         ids: input.ids,
         botEnabled: false,
+        // An explicit "turn the bot off" stays off until someone re-enables it.
+        botResumeAt: null,
         userId: context.user.id,
         triggerContext: {
           triggerSource: "api",

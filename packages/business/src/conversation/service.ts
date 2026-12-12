@@ -2404,6 +2404,8 @@ class ConversationService extends BaseService {
 
   async disableBotState(
     props: ReopenWindowOption & {
+      /** `undefined` pauses for the default duration; `null` pauses until a human re-enables the bot. */
+      botResumeAt?: Date | null
       workspaceId: string
       conversations: { id: string; contactId: string }[]
       userId?: string
@@ -2415,6 +2417,7 @@ class ConversationService extends BaseService {
       workspaceId: props.workspaceId,
       ids: props.conversations.map((c) => c.id),
       botEnabled: false,
+      botResumeAt: props.botResumeAt,
       reopenUnansweredHumanReplyWindow: props.reopenUnansweredHumanReplyWindow,
       tx: props.tx,
     })
@@ -2484,6 +2487,12 @@ class ConversationService extends BaseService {
     workspaceId: string
     ids: string[]
     botEnabled: boolean
+    /**
+     * Only used when disabling. `undefined` pauses for the default 24h (system
+     * handoffs); `null` keeps the bot off until a human re-enables it (an
+     * explicit "turn the bot off" by a person or an API caller).
+     */
+    botResumeAt?: Date | null
     userId?: string
     triggerContext: TriggerContext
     tx?: DatabaseClient
@@ -2503,6 +2512,7 @@ class ConversationService extends BaseService {
       await this.disableBotState({
         workspaceId,
         conversations,
+        botResumeAt: props.botResumeAt,
         userId,
         triggerContext,
         tx,
