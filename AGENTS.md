@@ -41,7 +41,7 @@ This file summarizes how **InboxOS** (this repository) is structured and how to 
 ```bash
 pnpm dev              # turbo dev — all dev tasks the repo wires up
 pnpm build            # turbo build
-pnpm lint             # check:agent-instructions → check:invariants → turbo run lint → ultracite check
+pnpm lint             # check:agent-instructions → check:invariants → check:comments → turbo run lint → ultracite check
 pnpm fix              # ultracite fix --unsafe
 pnpm check-types:cold # concurrency=1 — use on a cold run (no tsbuildinfo) or low-RAM machine; builder tsc peaks ~6 GB cold
 pnpm check-types      # turbo run check-types --concurrency=2 — always use this, not bare `pnpm turbo check-types`
@@ -119,7 +119,7 @@ Optional CodeGraph code index for AI editors: setup in `docs/developer/codegraph
 
 ## Project-specific AI guidance
 
-- **Rules (always apply):** `.agents/rules/` — `autocomplete-over-select.md` (a pick-one-from-a-list control is a `ComboboxField`/`Autocomplete`, not a `Select`), `data-access.md` (no direct `db` in app layer), `git.md` (commit/PR/staging), `no-dynamic-import.md` (dynamic `import()` breaks the tsdown build — applies to `packages/*`, `integrations/*`, `apps/{worker,cli,mcp-server,javascript-executor}`; allowed in `apps/builder`).
+- **Rules (always apply):** `.agents/rules/` — `autocomplete-over-select.md` (a pick-one-from-a-list control is a `ComboboxField`/`Autocomplete`, not a `Select`), `comments.md` (no code comments; only a Vietnamese JSDoc, tool directives or a license header), `data-access.md` (no direct `db` in app layer), `git.md` (commit/PR/staging), `no-dynamic-import.md` (dynamic `import()` breaks the tsdown build — applies to `packages/*`, `integrations/*`, `apps/{worker,cli,mcp-server,javascript-executor}`; allowed in `apps/builder`).
 - **Per-tool rule mirrors:** `.devin/rules/inboxos.md` and the InboxOS section in `.github/copilot-instructions.md` receive generated copies of the shared invariants below. **This file (`AGENTS.md`) is canonical**; run `pnpm sync:agent-instructions` after changing them.
 - **Agent skills (detailed runbooks):** `.agents/skills/<name>/SKILL.md`. Read the skill for a task **before** writing code for it. The canonical task → skill routing table is in `CLAUDE.md` ("Skill → task mapping") — it is the single inventory; do not maintain a second list here.
 - **Specialist subagents:** `.claude/agents/` — `invariant-guard` (post-edit invariant check), `rag-eval` (retrieval/tenant scoping), `incident-responder` (prod triage). General reviewers/planners come from the `~/.claude/` global set.
@@ -179,6 +179,8 @@ One line each; the full text (reasons, file paths, edge cases) is in `docs/agent
 24. **Workspace purge must stay bounded** — index new FKs, audit high-volume purge paths, and use bounded child-before-parent drains. Read `.agents/skills/workspace-purge/SKILL.md`.
 
 25. **Keep Node-only code out of builder router imports** — split it into a server-only package subpath; Edge instrumentation traces the full router graph. See `apps/builder/__tests__/edge-instrumentation-graph.test.ts`.
+
+26. **No code comments except a Vietnamese JSDoc** — tool directives and a license header are the only other survivors; `pnpm check:comments` gates added lines. See `.agents/rules/comments.md`.
 <!-- END GENERATED: SHARED-INVARIANTS -->
 
 ## Git conventions
@@ -197,6 +199,7 @@ See **`.agents/rules/git.md`** for the full canonical rules (commit format, bran
 - Request flow diagrams: `docs/request-workflow.md`
 - White-label tenancy model: `docs/tenancy.md`
 - Workspace API tokens (hashing, scopes, `{{api_key}}` default token): `docs/developer/workspace-api-tokens.md`
+- Comment policy (no code comments except a Vietnamese JSDoc; allowed tool directives, `--diff`/`--staged`/`--all` modes, scope and exclusions): `docs/developer/comment-policy.md`
 - Ads conversion tracking (CTWA/CTM/CTID, rules vs Trigger actions, CAPI, per-click ad touch history): `docs/ads-conversion-tracking.md`
 - Google Ads Click-to-Message conversion tracking (gclid/gbraid capture, Connection-engine OAuth, Data Manager API delivery, dedup, state machine, statistics dashboard, read-only public API, ops runbook): `docs/google-ads-conversion-tracking.md`
 - Google Ads conversion options for admins (dedup mode, conversion time, consent, legacy differences): `docs/google-ads-conversion-options-admin-guide.md`

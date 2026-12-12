@@ -64,6 +64,7 @@ Default to the cheapest tier that fits the task; reserve the top tier for judgme
 - Stage specific files only. A `PreToolUse` hook (`.claude/hooks/block-dangerous-git.mjs`) blocks `git add -A`/`.`, force push, `reset --hard`, `clean -f`, `branch -D`, and `checkout .`/`restore .`; if one is truly needed, ask the user to run it.
 - Do not commit `.env` files or secrets.
 - Do not skip `pnpm lint` — the CI will fail.
+- Do not write a code comment — the only prose comment allowed is a JSDoc written in Vietnamese (plus tool directives and a license header); `pnpm check:comments` gates every added line. See `.agents/rules/comments.md`.
 - Do not hardcode user-facing strings — use `useTranslations()`.
 - Do not ship a UI-only feature or UI-only button — every operation, including result-returning ones like the bot simulator link, needs a public API procedure unless it is on the exempt list of invariant 23 in `docs/agents/invariants.md`.
 - Do not import `db` directly in `apps/` or `integrations/` — the chain is `action | API handler → service (@inboxos.io/business) → repository (@inboxos.io/database/repositories) → DB`; app code calls a service, never a repository directly (the one exception is a pure read with zero business logic). See `.agents/rules/data-access.md`.
