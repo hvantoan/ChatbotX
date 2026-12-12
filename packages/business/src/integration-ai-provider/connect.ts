@@ -3,6 +3,7 @@ import { integrationModel } from "@inboxos.io/database/schema"
 import { AuthType, type SecretTextAuthValue } from "@inboxos.io/sdk"
 import { createId } from "@inboxos.io/utils"
 import type { AnyPgTable } from "drizzle-orm/pg-core"
+import { clearProviderHealth } from "../ai-provider-health/store"
 
 type AiProviderTable = AnyPgTable & {
   id: unknown
@@ -83,5 +84,14 @@ export async function connectAiProviderIntegration(props: {
       maxOutputTokens: props.input.maxOutputTokens,
       ...props.extraInsertValues,
     } as never)
+  })
+
+  /**
+   * Lưu khóa mới là một trong ba cách xóa trạng thái hỏng của provider (CB-79),
+   * cùng với một lần gọi thành công và một lần "Test connection" thành công.
+   */
+  await clearProviderHealth({
+    workspaceId: props.input.workspaceId,
+    providerKey: props.integrationType,
   })
 }

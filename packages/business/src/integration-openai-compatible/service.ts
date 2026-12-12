@@ -10,6 +10,8 @@ import {
   secretTextAuthSchema,
 } from "@inboxos.io/sdk"
 import { createId } from "@inboxos.io/utils"
+import { openaiCompatibleHealthKey } from "../ai-provider-health/rules"
+import { clearProviderHealth } from "../ai-provider-health/store"
 import { BaseService } from "../base.service"
 import {
   encryptAiProviderAuth,
@@ -382,6 +384,15 @@ class IntegrationOpenaiCompatibleService extends BaseService {
       "update",
       "updated the OpenAI-compatible integration configuration",
     )
+
+    /**
+     * Lưu cấu hình là một trong ba cách xóa trạng thái hỏng của provider (CB-79).
+     * `updateWithVerification` đi qua đây nên chỉ cần một điểm gọi.
+     */
+    await clearProviderHealth({
+      workspaceId,
+      providerKey: openaiCompatibleHealthKey(id),
+    })
 
     return updatedRow ?? existing
   }

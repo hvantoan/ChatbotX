@@ -37,7 +37,7 @@ const isProvider = (value: string): value is AIAgentProvider =>
   (aiAgentProviders.options as readonly string[]).includes(value)
 
 /** The API key of a provider's connected integration, or null when unconnected. */
-const readProviderApiKey = async (
+export const readProviderApiKey = async (
   workspaceId: string,
   provider: AIAgentProvider,
 ): Promise<string | null> => {
@@ -184,12 +184,15 @@ const fetchModels = async (
  * end.
  */
 class AiModelCatalogService {
-  async listModels(input: ListModelsInput): Promise<ListModelsResult> {
+  async listModels(
+    input: ListModelsInput,
+    options?: { skipCache?: boolean },
+  ): Promise<ListModelsResult> {
     const cacheKey =
       "provider" in input
         ? `${input.workspaceId}:provider:${input.provider}`
         : `${input.workspaceId}:openaiCompatible:${input.openaiCompatibleIntegrationId}`
-    const cached = cache.get(cacheKey)
+    const cached = options?.skipCache ? undefined : cache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now()) {
       return cached.result
     }

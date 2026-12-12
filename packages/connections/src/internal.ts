@@ -1,4 +1,5 @@
 import { inboxService } from "@inboxos.io/business"
+import { clearProviderHealth } from "@inboxos.io/business/ai-provider-health/store"
 import { dispatchAuditRecordSafely } from "@inboxos.io/business/audit"
 import {
   type ConnectionAdapter,
@@ -14,7 +15,10 @@ import {
   validationException,
 } from "@inboxos.io/business/errors"
 import { db } from "@inboxos.io/database/client"
-import type { IntegrationType } from "@inboxos.io/database/partials"
+import {
+  aiAgentProviders,
+  type IntegrationType,
+} from "@inboxos.io/database/partials"
 import { connectionRepository } from "@inboxos.io/database/repositories"
 import type { ConnectionModel } from "@inboxos.io/database/types"
 import type {
@@ -411,6 +415,19 @@ export const connectAndPersist = async (input: {
       },
       `audit dispatch failed after ${input.provider} connect`,
     )
+  }
+
+  /**
+   * Lưu khóa mới là một trong ba cách xóa trạng thái hỏng của provider (CB-79),
+   * cùng với một lần gọi thành công và một lần "Test connection" thành công.
+   * Đây là điểm chung của mọi đường lưu kết nối; kết nối OpenAI-compatible
+   * được xóa riêng trong `IntegrationOpenaiCompatibleService.update`.
+   */
+  if (aiAgentProviders.safeParse(input.provider).success) {
+    await clearProviderHealth({
+      workspaceId: input.workspaceId,
+      providerKey: input.provider,
+    })
   }
 
   return final
