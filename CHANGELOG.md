@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-12
+
+### Changed
+
+- forbid code comments except Vietnamese JSDoc (#70) ([`6688535`](https://github.com/hvantoan/ChatbotX/commit/6688535))
+
 ## [2.7.0] - 2026-12-12
 
 ### Added
