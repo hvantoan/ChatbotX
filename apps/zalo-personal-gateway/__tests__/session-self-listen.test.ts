@@ -114,8 +114,6 @@ describe("ZaloSessionManager live listener", () => {
     getUserInfo.mockReset()
     fetchAccountInfo.mockReset()
     getGroupInfo.mockReset()
-    // Group messages are enriched from Zalo; an empty map keeps the payload
-    // exactly as received.
     getGroupInfo.mockResolvedValue({ gridInfoMap: {} })
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }))
   })

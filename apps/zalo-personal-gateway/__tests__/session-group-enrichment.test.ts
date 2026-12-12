@@ -19,13 +19,13 @@ vi.mock("zca-js", () => {
       listenerHandlers.set(event, cb)
     }
     start() {
-      // No socket: the tests fire listener events directly.
+      /** Không mở socket thật: test tự bắn sự kiện listener. */
     }
     stop() {
-      // No-op.
+      /** Không có gì để dừng. */
     }
     requestOldMessages() {
-      // No initial sync in these tests.
+      /** Test này không cần đồng bộ lịch sử ban đầu. */
     }
   }
   const api = {
@@ -121,7 +121,6 @@ describe("ZaloSessionManager live group messages", () => {
       expect(payloads()).toHaveLength(2)
     })
 
-    // Second message is a cache hit: one Zalo call for two messages.
     expect(getGroupInfo).toHaveBeenCalledTimes(1)
     expect(getGroupInfo).toHaveBeenCalledWith(["g-1"])
     for (const payload of payloads()) {
@@ -142,7 +141,7 @@ describe("ZaloSessionManager live group messages", () => {
       expect(payloads()).toHaveLength(1)
     })
 
-    // Past the cache TTL the next message must look the group up again.
+    /** Quá TTL thì tin kế tiếp phải tra lại nhóm. */
     await new Promise((resolve) => setTimeout(resolve, 5))
 
     listenerHandlers.get("message")?.(groupMessage("m-4"))

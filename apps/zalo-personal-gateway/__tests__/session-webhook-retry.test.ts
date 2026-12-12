@@ -22,10 +22,10 @@ vi.mock("zca-js", () => {
       listenerHandlers.set(event, cb)
     }
     start() {
-      // No socket: the tests fire listener events directly.
+      /** Không mở socket thật: test tự bắn sự kiện listener. */
     }
     stop() {
-      // No-op.
+      /** Không có gì để dừng. */
     }
     requestOldMessages(...args: unknown[]) {
       requestOldMessages(...args)
@@ -53,8 +53,8 @@ import { RedisListenerLock } from "../src/lock"
 import { ZaloSessionManager } from "../src/session-manager"
 
 /**
- * The production ladder waits ~2 minutes end to end; tests take this one so a
- * suite can drive every attempt without real time.
+ * Production chờ gần 2 phút cho cả thang thử lại; test dùng mốc 0 để chạy hết
+ * các lần thử mà không phải chờ thật.
  */
 const RETRY_DELAYS_MS = [0, 0, 0, 0, 0]
 const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1
@@ -144,8 +144,7 @@ describe("ZaloSessionManager webhook delivery", () => {
     await vi.waitFor(() => {
       expect(fetchMock()).toHaveBeenCalledTimes(3)
     })
-    // The identical body on every attempt is what lets the builder dedupe a
-    // retry by `sourceId`.
+    /** Body y nguyên ở mọi lần thử là thứ cho phép builder khử trùng theo `sourceId`. */
     expect(bodies()[0]).toBe(bodies()[1])
     expect(bodies()[1]).toBe(bodies()[2])
     expect(payloads()[0]?.messageId).toBe("m-1")
@@ -179,7 +178,7 @@ describe("ZaloSessionManager webhook delivery", () => {
     await vi.waitFor(() => {
       expect(fetchMock()).toHaveBeenCalledTimes(1)
     })
-    // Give a stray retry a chance to show up before asserting its absence.
+    /** Chờ thêm để một lần thử lại lạc sẽ lộ ra trước khi khẳng định là không có. */
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(fetchMock()).toHaveBeenCalledTimes(1)
   })
@@ -203,8 +202,6 @@ describe("ZaloSessionManager webhook delivery", () => {
   })
 
   test("holds an exhausted delivery and drains it after the next success", async () => {
-    // m-5 fails its own ladder, then succeeds when the next delivery drains
-    // the queue.
     const attemptsByMessage = new Map<string, number>()
     const fetchStub = vi
       .fn()
@@ -231,7 +228,6 @@ describe("ZaloSessionManager webhook delivery", () => {
     listenerHandlers.get("message")?.(groupMessage("m-6"))
 
     await vi.waitFor(() => {
-      // m-6 delivered, then the queued m-5 replayed.
       expect(payloads().map((payload) => payload.messageId)).toEqual([
         "m-5",
         "m-5",
@@ -282,7 +278,7 @@ describe("ZaloSessionManager history sync after an exhausted delivery", () => {
       expect(fetchMock()).toHaveBeenCalledTimes(MAX_ATTEMPTS)
     })
 
-    // A reconnect would otherwise be skipped, because the first sync "ran".
+    /** Kết nối lại sẽ bị bỏ qua nếu cờ còn bật, vì lần đồng bộ đầu đã "chạy". */
     listenerHandlers.get("connected")?.()
     await vi.waitFor(() => {
       expect(requestOldMessages).toHaveBeenCalledTimes(4)
@@ -317,8 +313,6 @@ describe("ZaloSessionManager history sync after an exhausted delivery", () => {
     listenerHandlers.get("message")?.(groupMessage("live-1"))
 
     await vi.waitFor(() => {
-      // The live message is delivered, the queued history message replayed,
-      // then history is requested again since the batch had been lost.
       expect(
         payloads()
           .map((payload) => payload.messageId)

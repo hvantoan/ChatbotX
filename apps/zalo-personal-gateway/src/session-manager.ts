@@ -93,19 +93,15 @@ export type SendMessageInput = {
 const BASE_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 60_000
 const LOCK_RENEW_INTERVAL_MS = 10_000
-// Builder deliveries fail with a network error, 429 or 5xx while it restarts.
-// A restart here is short (the 2026-12-12 incident dropped ~150 deliveries in
-// one second), so retry with a widening ladder instead of losing the message:
-// the caller re-sends the identical body, so the builder dedupes by `sourceId`.
+/**
+ * Thang chờ khi builder đang khởi động lại (sự cố 2026-12-12 làm mất ~150 tin
+ * lịch sử trong một giây): gửi lại y nguyên body để builder khử trùng theo
+ * `sourceId`.
+ */
 const WEBHOOK_RETRY_DELAYS_MS = [2000, 5000, 15_000, 30_000, 60_000]
-// Deliveries that still fail are held in memory (bounded) and re-sent after
-// the next successful delivery, so an outage longer than the ladder does not
-// silently drop history.
+/** Giới hạn hàng đợi trong bộ nhớ của mỗi tài khoản; quá ngưỡng thì bỏ tin cũ nhất. */
 const PENDING_WEBHOOK_LIMIT = 2000
-// A live group message carries no thread name, and fetching it per message
-// would add one Zalo round-trip to every inbound message. A group's name and
-// avatar change rarely, so one lookup per account/group per 10 minutes is
-// enough to create the contact with its real name.
+/** Nhóm Zalo đổi tên và hình rất ít, nên mỗi tài khoản chỉ tra lại sau 10 phút. */
 const GROUP_METADATA_CACHE_TTL_MS = 10 * 60_000
 // Manual Sync backfills at most this many messages per group. Zalo returns
 // up to 50 per page and has no personal (1-1) history API, so this bounds
@@ -154,11 +150,6 @@ export function signWebhookPayload(body: string, secret: string): string {
   return createHmac("sha256", secret).update(body).digest("hex")
 }
 
-/**
- * A webhook status the same body can survive: the builder is restarting or
- * shedding load. Every other non-2xx means the body itself is unacceptable,
- * so a retry would only delay the messages queued behind it.
- */
 function isRetryableWebhookStatus(status: number): boolean {
   return status === 429 || status >= 500
 }
@@ -293,11 +284,10 @@ type ManagedSession = {
   stopped: boolean
   initialSyncDone: boolean
   syncInProgress: boolean
-  // Deliveries the builder never accepted, oldest first, drained once one
-  // delivery succeeds (see `drainPendingWebhooks`).
+  /** Tin builder chưa nhận, cũ nhất trước, xả dần sau lần gửi thành công kế tiếp. */
   pendingWebhooks: NormalizedWebhookPayload[]
   drainingPending: boolean
-  // Group name/avatar resolved for live group messages, keyed by group id.
+  /** Tên và hình nhóm đã tra cho tin nhắn nhóm trực tiếp, khoá theo groupId. */
   groupMetadataCache: Map<
     string,
     { name?: string; avatar?: string; fetchedAt: number }
@@ -310,8 +300,7 @@ type ManagedSession = {
 type WebhookDelivery = {
   delivered: boolean
   attempts: number
-  // True when the failure looks transient (network error, 429, 5xx), i.e. the
-  // same body has a chance of being accepted later.
+  /** Lỗi tạm thời (mạng, 429, 5xx), tức cùng body đó còn cơ hội được nhận sau. */
   retryable: boolean
   status?: number
 }
@@ -323,9 +312,9 @@ export class ZaloSessionManager {
     maxAccounts: number
     defaultProxyUrl?: string
     defaultWebhookSecret?: string
-    // Test seam: the production ladder waits ~2 minutes end to end.
+    /** Chỉ để test chạy nhanh: production chờ gần 2 phút cho cả thang thử lại. */
     webhookRetryDelaysMs?: readonly number[]
-    // Test seam: the production cache entry lives 10 minutes.
+    /** Chỉ để test: production giữ cache 10 phút. */
     groupMetadataCacheTtlMs?: number
   }
 
@@ -820,10 +809,7 @@ export class ZaloSessionManager {
       return
     }
 
-    // One group at a time, one message at a time: the backfill can span
-    // thousands of messages and the builder creates contacts from them, so a
-    // parallel burst would only race the same proxy the retry ladder is
-    // trying to wait out.
+    /** Duyệt tuần tự từng nhóm: builder đang hồi phục nên không được dội song song. */
     let total = 0
     for (const groupId of groupIds) {
       if (session.stopped) {
@@ -1000,9 +986,7 @@ export class ZaloSessionManager {
       threadType,
     )
 
-    // Sequential on purpose: this batch can be a whole group's history and
-    // every delivery may sit through the retry ladder, so the batch must not
-    // fan out into a burst the recovering builder has to absorb.
+    /** Gửi tuần tự: mỗi tin có thể phải chờ cả thang thử lại nên batch không được dội song song. */
     let undelivered = 0
     for (const msg of messages) {
       if (session.stopped) {
@@ -1025,11 +1009,11 @@ export class ZaloSessionManager {
     }
 
     if (undelivered > 0) {
-      // Zalo pushes a history batch once and `initialSyncDone` would otherwise
-      // stop the next `connected` event from asking again, so the messages the
-      // builder never accepted would never be re-fetched. Clearing it makes
-      // the next connect request history for the whole account again; the
-      // builder dedupes whatever it already stored by `sourceId`.
+      /**
+       * Zalo chỉ đẩy một batch lịch sử đúng một lần. Giữ cờ thì lần `connected`
+       * sau không xin lại và tin builder chưa nhận sẽ mất hẳn; xoá cờ thì lần
+       * kết nối tới xin lại cả tài khoản, builder tự khử trùng theo `sourceId`.
+       */
       session.initialSyncDone = false
       logger.warn(
         {
@@ -1064,9 +1048,7 @@ export class ZaloSessionManager {
     await this.cleanupLockOnly(session)
     session.state = "disconnected"
     if (session.pendingWebhooks.length > 0) {
-      // The queue belongs to the builder session that is going away: keeping
-      // it would replay old messages under a new integration on the next
-      // start.
+      /** Hàng đợi thuộc phiên tích hợp đang dừng; giữ lại sẽ phát nhầm sang tích hợp mới. */
       logger.warn(
         { zaloUid, pending: session.pendingWebhooks.length },
         "Dropping pending Zalo personal webhooks on stop",
@@ -1174,11 +1156,8 @@ export class ZaloSessionManager {
    * phone or Zalo Web) is the only record of that send, so it travels the same
    * path as any other event. It carries the owner's own display name and no
    * thread name, though, so the peer's profile is resolved first — otherwise a
-   * brand-new 1-1 conversation would be named after the owner. A live group
-   * message carries no thread name either, so the group's name and avatar are
-   * resolved from Zalo before sending; otherwise the builder would create the
-   * contact as `Group <id>` until someone runs Sync. Every failure here
-   * degrades to the payload as received.
+   * brand-new 1-1 conversation would be named after the owner. Every failure
+   * here degrades to the payload as received.
    */
   private async forwardLiveMessage(
     session: ManagedSession,
@@ -1231,9 +1210,9 @@ export class ZaloSessionManager {
   }
 
   /**
-   * Name and avatar Zalo holds for one group, cached per account for
-   * `GROUP_METADATA_CACHE_TTL_MS`. A failed lookup is not cached, so the next
-   * message retries it; the caller falls back to the payload as received.
+   * Tên và hình Zalo giữ cho một nhóm, cache theo tài khoản trong 10 phút. Tra
+   * lỗi thì không cache để tin kế tiếp thử lại, và trả null để nơi gọi dùng
+   * payload nguyên bản.
    */
   private async resolveGroupMetadata(
     session: ManagedSession,
@@ -1267,25 +1246,22 @@ export class ZaloSessionManager {
     }
   }
 
-  /**
-   * Sends one payload and, when the builder never accepted it, keeps it for a
-   * later drain. A permanent rejection (4xx other than 429) is dropped: the
-   * builder would reject the same body again.
-   */
+  /** Gửi một payload; builder từ chối hẳn (4xx khác 429) thì bỏ, vì gửi lại y nguyên cũng bị từ chối. */
   private async deliverWebhook(
     session: ManagedSession,
     payload: NormalizedWebhookPayload,
   ): Promise<boolean> {
     const { webhookUrl, webhookSecret } = session.input
+    /**
+     * Hàng đợi còn tin nghĩa là builder đang lỗi: chỉ thử một lần rồi xếp vào
+     * hàng, nếu không một batch 150 tin sẽ giữ luồng hàng giờ.
+     */
+    const maxAttempts = session.pendingWebhooks.length > 0 ? 1 : undefined
     const delivery = await this.forwardWebhook(
       webhookUrl,
       webhookSecret ?? this.options.defaultWebhookSecret,
       payload,
-      // A non-empty queue means the builder is known to be failing. Burning a
-      // full ladder on every history message would hold the batch for hours
-      // (150 messages x ~2 minutes) while live messages wait behind the same
-      // session, so try once and let the queue own the retrying.
-      session.pendingWebhooks.length > 0 ? 1 : undefined,
+      maxAttempts,
     )
     if (delivery.delivered) {
       await this.drainPendingWebhooks(session)
@@ -1318,11 +1294,10 @@ export class ZaloSessionManager {
   }
 
   /**
-   * Re-sends everything the builder missed, oldest first, so the conversation
-   * is still created from the message that started it. Concurrent drains
-   * collapse through `drainingPending` to keep that order. A transient failure
-   * stops the drain and keeps the rest for the next success; a permanent
-   * rejection drops that one payload so it cannot block the queue forever.
+   * Gửi lại những tin builder đã bỏ lỡ, cũ nhất trước, để hội thoại vẫn được
+   * tạo từ tin mở đầu. `drainingPending` gộp các lần xả chồng nhau để giữ thứ
+   * tự đó; lỗi tạm thời thì dừng và giữ phần còn lại, còn lỗi vĩnh viễn thì bỏ
+   * đúng tin đó để nó không chặn hàng đợi mãi.
    */
   private async drainPendingWebhooks(session: ManagedSession): Promise<void> {
     if (session.drainingPending || session.pendingWebhooks.length === 0) {
@@ -1349,8 +1324,7 @@ export class ZaloSessionManager {
         if (delivery.delivered) {
           drained += 1
         } else {
-          // A permanent rejection: drop it rather than let it block the queue,
-          // and say which message went so the loss is traceable.
+          /** Bỏ tin bị từ chối vĩnh viễn và ghi lại mã tin để còn truy vết. */
           logger.warn(
             {
               zaloUid: session.input.zaloUid,
@@ -1374,11 +1348,11 @@ export class ZaloSessionManager {
         "Drained pending Zalo personal webhooks to builder",
       )
     }
-    // A lost history batch cleared `initialSyncDone`, but resetting the flag
-    // alone only helps on the next `connected` event — and the session often
-    // stays connected (it was the builder that was down). Now that the builder
-    // answers again, ask Zalo for the history right away instead of waiting
-    // for a reconnect that may never come.
+    /**
+     * Batch lịch sử bị mất đã xoá `initialSyncDone`, nhưng xoá cờ chỉ có tác
+     * dụng ở lần `connected` sau — mà phiên thường vẫn đang kết nối vì builder
+     * mới là bên sập. Builder vừa trả lời được thì xin lại lịch sử ngay.
+     */
     const shouldReRequestHistory =
       drained > 0 &&
       session.pendingWebhooks.length === 0 &&
@@ -1394,11 +1368,10 @@ export class ZaloSessionManager {
   }
 
   /**
-   * Delivers one payload to the builder, retrying transient failures (network
-   * error, 429, 5xx) with a widening ladder. The body is built once, so every
-   * attempt carries the identical `messageId` for the builder to dedupe by
-   * `sourceId`. Any other 4xx is permanent: retrying it would only delay the
-   * messages behind it.
+   * Gửi một payload tới builder, thử lại lỗi tạm thời (mạng, 429, 5xx) theo
+   * giãn cách tăng dần. Body dựng một lần nên mọi lần thử mang đúng một
+   * `messageId` để builder khử trùng theo `sourceId`; 4xx khác là vĩnh viễn vì
+   * gửi lại chỉ làm chậm các tin phía sau.
    */
   private async forwardWebhook(
     webhookUrl: string,
@@ -1414,9 +1387,6 @@ export class ZaloSessionManager {
       headers["X-Zalo-Personal-Signature"] = signWebhookPayload(body, secret)
     }
 
-    // The URL comes from the builder, but the gateway is the process making the
-    // request: accept only the two schemes a webhook can use, so a mis-set URL
-    // cannot reach a file or a socket.
     if (!isHttpWebhookUrl(webhookUrl)) {
       logger.error(
         { zaloUid: payload.zaloUid, messageId: payload.messageId },
@@ -1426,8 +1396,6 @@ export class ZaloSessionManager {
     }
 
     const delays = this.options.webhookRetryDelaysMs ?? WEBHOOK_RETRY_DELAYS_MS
-    // The ladder itself ends the loop once its delays run out, so an override
-    // only ever shortens the attempts.
     const maxAttempts = maxAttemptsOverride ?? delays.length + 1
     let attempts = 0
     let lastStatus: number | undefined
@@ -1436,10 +1404,6 @@ export class ZaloSessionManager {
       attempts += 1
       let retryable = true
       try {
-        // The destination is the operator-configured builder webhook, checked
-        // by `isHttpWebhookUrl` above; the gateway has no other way to reach
-        // the builder.
-        // pi-lens-ignore: ts-ssrf -- fixed operator-configured builder endpoint
         const response = await fetch(webhookUrl, {
           method: "POST",
           headers,
