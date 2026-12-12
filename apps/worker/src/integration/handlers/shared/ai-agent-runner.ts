@@ -43,6 +43,10 @@ import {
 } from "./agent-tool-stats"
 import { logProviderAttempt } from "./provider-attempt-logger"
 import {
+  excludeUnhealthyProviders,
+  providerHealthKeyOf,
+} from "./provider-health"
+import {
   classifyProviderError,
   type ProviderErrorClassification,
   runProviderWithRetry,
@@ -94,6 +98,11 @@ export async function runAIAgentRunner(
         providerInfo.provider === preferredProvider,
     )
   }
+
+  providersToRun = await excludeUnhealthyProviders({
+    workspaceId: aiAgent.workspaceId,
+    providers: providersToRun,
+  })
 
   const attempts = capProviderAttempts(
     providersToRun,
@@ -149,6 +158,7 @@ export async function runAIAgentRunner(
         workspaceId: props.conversation.workspaceId,
         provider,
         providerIndex: index,
+        providerKey: providerHealthKeyOf(providerInfo),
         logPrefix: "[ai-agent-runner]",
         sleep: props.retrySleep,
         attempt: async ({ retryAttempt }) => {

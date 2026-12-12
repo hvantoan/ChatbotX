@@ -80,6 +80,10 @@ import {
 } from "../shared/agent-tool-stats"
 import { logProviderAttempt } from "../shared/provider-attempt-logger"
 import {
+  excludeUnhealthyProviders,
+  providerHealthKeyOf,
+} from "../shared/provider-health"
+import {
   type BeforeProviderRetryDecision,
   classifyProviderError,
   type ProviderAttemptOutcome,
@@ -349,10 +353,13 @@ export async function replyByAI(
 ): Promise<ReplyByAITurnResult> {
   const { aiAgent, conversation } = props
   // An agent's own list wins; an empty one inherits the workspace LLM default.
-  const providers = await aiDefaultsService.resolveModels({
+  const providers = await excludeUnhealthyProviders({
     workspaceId: conversation.workspaceId,
-    kind: "llm",
-    override: aiAgent.models as AIAgentProviderModels,
+    providers: await aiDefaultsService.resolveModels({
+      workspaceId: conversation.workspaceId,
+      kind: "llm",
+      override: aiAgent.models as AIAgentProviderModels,
+    }),
   })
 
   const attempts = capProviderAttempts(
@@ -390,6 +397,7 @@ export async function replyByAI(
       workspaceId: conversation.workspaceId,
       provider,
       providerIndex: index,
+      providerKey: providerHealthKeyOf(providerInfo),
       logPrefix: "[automated-response]",
       sleep: props.retrySleep,
       attempt: async ({ retryAttempt }) =>
@@ -575,7 +583,10 @@ export async function generateAIReplyText(
   props: GenerateAIReplyProps,
 ): Promise<GeneratedAIReply | null> {
   const { conversation, contactInbox, messages, aiAgent, summary } = props
-  const providers = props.providers ?? (aiAgent.models as AIAgentProviderModels)
+  const providers = await excludeUnhealthyProviders({
+    workspaceId: conversation.workspaceId,
+    providers: props.providers ?? (aiAgent.models as AIAgentProviderModels),
+  })
   const attempts = capProviderAttempts(
     providers,
     {
@@ -616,6 +627,7 @@ export async function generateAIReplyText(
       workspaceId: conversation.workspaceId,
       provider,
       providerIndex: attempt.index,
+      providerKey: providerHealthKeyOf(providerInfo),
       logPrefix: "[comment-ai-reply]",
       sleep: props.retrySleep,
       attempt: async ({ retryAttempt }) => {
