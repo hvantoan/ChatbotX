@@ -5,6 +5,7 @@ import {
 } from "@inboxos.io/ai"
 import { logger } from "../../../lib/logger"
 import { isRetryable } from "./http-retry"
+import { recordProviderHealth } from "./provider-health"
 
 export {
   AI_PROVIDER_MAX_RETRIES,
@@ -192,6 +193,11 @@ export type RunProviderWithRetryOptions<T> = {
   conversationId: string
   workspaceId: string
   logPrefix: string
+  /**
+   * Khóa sức khỏe provider (CB-79). Mặc định là `provider`; entry
+   * OpenAI-compatible phải truyền khóa riêng theo kết nối.
+   */
+  providerKey?: string
   /** Runs one attempt of this provider. `retryAttempt` is 0 for the first try. */
   attempt: (context: {
     retryAttempt: number
@@ -231,6 +237,12 @@ export async function runProviderWithRetry<T>(
     const durationMs = Date.now() - attemptStartedAt
 
     if (outcome.status === "success") {
+      await recordProviderHealth({
+        workspaceId,
+        provider,
+        providerKey: options.providerKey ?? provider,
+        outcome: { status: "success" },
+      })
       return {
         status: "success",
         value: outcome.value,
@@ -258,6 +270,12 @@ export async function runProviderWithRetry<T>(
         },
         `${logPrefix} provider not retried`,
       )
+      await recordProviderHealth({
+        workspaceId,
+        provider,
+        providerKey: options.providerKey ?? provider,
+        outcome: { status: "failed", reason: outcome.reason },
+      })
       return {
         status: "next-provider",
         reason: outcome.reason,
@@ -281,6 +299,12 @@ export async function runProviderWithRetry<T>(
         },
         `${logPrefix} provider retry budget exhausted, failing over`,
       )
+      await recordProviderHealth({
+        workspaceId,
+        provider,
+        providerKey: options.providerKey ?? provider,
+        outcome: { status: "failed", reason: outcome.reason },
+      })
       return {
         status: "exhausted",
         reason: outcome.reason,
