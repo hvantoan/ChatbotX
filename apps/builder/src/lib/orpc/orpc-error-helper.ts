@@ -1618,12 +1618,13 @@ export const possibleErrorsOnUpdatingAiDefaults = {
 
 /**
  * Kiểm tra một kết nối AI provider (CB-79). Kết quả kiểm tra nằm trong body
- * (`ok`/`invalidKey`/`unreachable`/`notConnected`), chỉ sai tham số hoặc thiếu
- * quyền mới là lỗi.
+ * (`ok`/`invalidKey`/`unreachable`/`notConnected`), chỉ sai tham số, thiếu
+ * quyền hoặc Idempotency-Key không hợp lệ mới là lỗi.
  */
 export const possibleErrorsOnTestingAiProviderConnection = {
   ...possibleErrorsOnListingResource,
   masterAgentForbidden,
+  ...possibleIdempotencyErrors,
 } satisfies ErrorMap
 
 /** Proposing a sales profile change from a natural-language instruction. */

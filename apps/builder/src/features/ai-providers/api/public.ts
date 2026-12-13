@@ -122,7 +122,7 @@ export const aiProvidersPublicRouter = {
     .route({
       method: "POST",
       path: "/v1/ai-providers/test-connection",
-      summary: "Test an AI provider connection",
+      summary: "Test AI provider connection",
       description:
         "Sends the cheapest real request a provider offers (its model listing, with a short timeout) and overwrites the recorded health with the outcome: `ok` clears a previous failure, `invalidKey` records a permanent exclusion, `unreachable` records a temporary one. A provider that is not connected returns `notConnected` and nothing is stored. Use this after saving new credentials instead of waiting for the next live call.",
       tags: ["AI Providers"],
