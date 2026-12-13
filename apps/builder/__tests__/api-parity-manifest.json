@@ -25,6 +25,7 @@
     "ai-mcp-servers/delete-ai-mcp-server.action:deleteAIMcpServer": "covered:ai-mcp-servers",
     "ai-mcp-servers/update-ai-mcp-server.action:updateAIMcpServerAction": "covered:ai-mcp-servers",
     "ai-mcp-servers/validate-ai-mcp-server.action:validateAIMcpServer": "covered:ai-mcp-servers",
+    "ai-providers/test-connection.action:testAiProviderConnectionAction": "covered:ai-providers",
     "appointment-calendars/create-appointment-calendar.action:createAppointmentCalendarAction": "covered:appointment-calendars",
     "appointment-calendars/delete-appointment-calendars.action:deleteAppointmentCalendarsAction": "covered:appointment-calendars",
     "appointment-calendars/duplicate-appointment-calendar.action:duplicateAppointmentCalendarAction": "covered:appointment-calendars",
