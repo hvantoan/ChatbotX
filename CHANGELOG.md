@@ -12,6 +12,24 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-13
+
+### Added
+
+- **builder**: show AI provider health and add a test-connection action ([`e2b7a62`](https://github.com/hvantoan/ChatbotX/commit/e2b7a62))
+- **worker**: skip unhealthy providers in the reply fallback chain ([`e2408c4`](https://github.com/hvantoan/ChatbotX/commit/e2408c4))
+- **business**: track AI provider health in Redis and clear it on save ([`041191d`](https://github.com/hvantoan/ChatbotX/commit/041191d))
+
+### Changed
+
+- **worker**: stub provider health in reply-path suites and keep it best-effort ([`e1e6223`](https://github.com/hvantoan/ChatbotX/commit/e1e6223))
+- document AI provider health rules and the new CLI commands ([`4193f18`](https://github.com/hvantoan/ChatbotX/commit/4193f18))
+
+### Fixed
+
+- **builder**: classify the AI provider test-connection action in the API parity manifest (#73) ([`f11a139`](https://github.com/hvantoan/ChatbotX/commit/f11a139))
+- **business**: return the exact health overview shape and repair the service test mocks ([`817094c`](https://github.com/hvantoan/ChatbotX/commit/817094c))
+
 ## [2.7.2] - 2026-12-12
 
 ### Fixed
