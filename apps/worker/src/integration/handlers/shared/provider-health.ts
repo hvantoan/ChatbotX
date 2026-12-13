@@ -10,12 +10,18 @@ type HealthService = typeof aiProviderHealthService
 
 /**
  * Barrel `@inboxos.io/business` bị nhiều suite của worker mock bằng factory chỉ
- * khai báo vài service, nên service này có thể là `undefined` lúc chạy test. Bỏ
- * qua khi đó thay vì làm hỏng cả chuỗi trả lời.
+ * khai báo vài service, nên service này có thể vắng mặt lúc chạy test. Đọc một
+ * export không tồn tại trên mock còn ném lỗi ngay tại chỗ truy cập, nên phải
+ * bọc lại: thiếu service sức khỏe chỉ mất phần tối ưu, không được làm hỏng cả
+ * chuỗi trả lời.
  */
 function healthService(): HealthService | null {
-  const service = aiProviderHealthService as HealthService | undefined
-  return service ?? null
+  try {
+    const service = aiProviderHealthService as HealthService | undefined
+    return service ?? null
+  } catch {
+    return null
+  }
 }
 
 /** Khóa sức khỏe của một entry model (OpenAI-compatible tách theo kết nối). */

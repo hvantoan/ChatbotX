@@ -41,6 +41,14 @@ const tryAcquireMock = vi.hoisted(() =>
 const releaseMock = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock("@inboxos.io/business", () => ({
+  aiProviderHealthService: {
+    filterUsable: vi.fn(
+      async (input: { providers: unknown[] }) => input.providers,
+    ),
+    recordSuccess: vi.fn(async () => undefined),
+    recordFailure: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
+  },
   // CB-77: between provider retries the chain re-reads the conversation and
   // the AI pause state. This suite keeps both "still ours".
   conversationService: {

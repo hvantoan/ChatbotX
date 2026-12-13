@@ -74,6 +74,14 @@ vi.mock("@inboxos.io/automated-response", () => ({
 }))
 
 vi.mock("@inboxos.io/business", () => ({
+  aiProviderHealthService: {
+    filterUsable: vi.fn(
+      async (input: { providers: unknown[] }) => input.providers,
+    ),
+    recordSuccess: vi.fn(async () => undefined),
+    recordFailure: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
+  },
   aiAgentService: { findDefault: mocks.findDefaultAgent },
   aiDefaultsService: { resolveModels: mocks.resolveModels },
   aiPauseService: {

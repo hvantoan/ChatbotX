@@ -77,6 +77,14 @@ vi.mock("@inboxos.io/ai/server", () => ({
 }))
 
 vi.mock("@inboxos.io/business", () => ({
+  aiProviderHealthService: {
+    filterUsable: vi.fn(
+      async (input: { providers: unknown[] }) => input.providers,
+    ),
+    recordSuccess: vi.fn(async () => undefined),
+    recordFailure: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
+  },
   // runAgentReply resolves the model list through the workspace AI defaults
   // first (shared/ai-agent-runner.ts → aiDefaultsService.resolveModels). The
   // agents in these tests always carry their own non-empty list, so mirror
