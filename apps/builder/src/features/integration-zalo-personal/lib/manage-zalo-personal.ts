@@ -1,10 +1,18 @@
 import { randomBytes } from "node:crypto"
-import { integrationZaloPersonalService } from "@inboxos.io/business"
+import {
+  integrationZaloPersonalService,
+  zaloPersonalGroupService,
+} from "@inboxos.io/business"
 import type { ZaloPersonalGroupReplyConfig } from "@inboxos.io/database/schema"
 import {
   toContactSourceId,
   ZaloPersonalAPIException,
 } from "@inboxos.io/integration-zalo-personal"
+import {
+  LOW_BULK_PRIORITY,
+  LowJobAction,
+  lowQueue,
+} from "@inboxos.io/worker-config"
 import { logger } from "@/lib/log"
 import { zaloPersonalGateway } from "./gateway"
 
@@ -112,6 +120,7 @@ export async function syncZaloPersonalChannel(input: {
   ok: boolean
   friends: { total: number; imported: number; updated: number }
   groups: { total: number; imported: number; updated: number }
+  memberBackfillQueued: boolean
 } | null> {
   const row = await integrationZaloPersonalService.findById({
     id: input.id,
@@ -146,10 +155,44 @@ export async function syncZaloPersonalChannel(input: {
   if (!importedGroups) {
     return null
   }
+  await zaloPersonalGroupService.upsertSyncedGroups({
+    workspaceId: input.workspaceId,
+    inboxId: row.inboxId,
+    groups: groups.map((group) => ({
+      groupId: group.groupId,
+      name: group.name,
+      ...(group.avatar ? { avatar: group.avatar } : {}),
+    })),
+  })
+  let memberBackfillQueued = false
+  try {
+    await lowQueue.add(
+      LowJobAction.zaloPersonalMemberBackfill,
+      {
+        type: LowJobAction.zaloPersonalMemberBackfill,
+        data: {
+          workspaceId: input.workspaceId,
+          integrationId: row.id,
+        },
+      },
+      { priority: LOW_BULK_PRIORITY },
+    )
+    memberBackfillQueued = true
+  } catch (err) {
+    logger.warn(
+      { err, integrationId: row.id },
+      "Failed to enqueue Zalo group member backfill",
+    )
+  }
   const { ok } = await withSessionRestore(row, () =>
     zaloPersonalGateway.syncAccount(row.zaloUid),
   )
-  return { ok, friends: imported, groups: importedGroups }
+  return {
+    ok,
+    friends: imported,
+    groups: importedGroups,
+    memberBackfillQueued,
+  }
 }
 
 /**

@@ -65,6 +65,11 @@ import {
   getSentTemplateName,
 } from "../lib/payment-request-content"
 import {
+  buildZaloGroupTextSegments,
+  getZaloGroupContent,
+  senderInitials,
+} from "../lib/zalo-group-content"
+import {
   getThreadControlActivity,
   getThreadControlContextCard,
   isThreadControlEcho,
@@ -196,6 +201,7 @@ export const MessageItem = (props: MessageItemProps) => {
   // An inbound cart renders as its own bubble; the stored text is only its
   // plain-text summary for keywords and previews.
   const inboundOrder = getInboundOrder(message.contentAttributes)
+  const zaloGroup = getZaloGroupContent(message.contentAttributes)
   // Internal "the AI failed, a human owns this now" notice. It is written by the
   // worker as a system activity row and is for the team only: the guest Webchat
   // widget must never render it (the row is never sent to a channel either).
@@ -237,6 +243,39 @@ export const MessageItem = (props: MessageItemProps) => {
   // routing activity, not a chat bubble.
   if (paymentMethod) {
     variant = "full"
+  }
+
+  let messageTextContent: ReactNode = message.text
+  if (isDeleted) {
+    messageTextContent = (
+      <span className="text-xs italic">{t("messageDeleted")}</span>
+    )
+  } else if (zaloGroup && message.text) {
+    let offset = 0
+    messageTextContent = buildZaloGroupTextSegments({
+      text: message.text,
+      senderName: zaloGroup.sender.name,
+      mentions: zaloGroup.mentions,
+    }).map((segment) => {
+      const key = `${offset}-${segment.text.length}`
+      offset += segment.text.length
+      if (!segment.mention) {
+        return <span key={key}>{segment.text}</span>
+      }
+      return (
+        <mark
+          className={cn(
+            "rounded px-0.5",
+            segment.mention.isMe || segment.mention.isAll
+              ? "bg-yellow-200 font-semibold text-yellow-950"
+              : "bg-primary/20 text-inherit",
+          )}
+          key={key}
+        >
+          {segment.text}
+        </mark>
+      )
+    })
   }
 
   const createdAt = new Date(message.createdAt)
@@ -303,6 +342,29 @@ export const MessageItem = (props: MessageItemProps) => {
           </div>
         ) : (
           <>
+            {zaloGroup && !isDeleted && (
+              <div
+                className={cn(
+                  "flex items-center gap-1.5 text-muted-foreground text-xs",
+                  variant === "right" && "justify-end",
+                )}
+              >
+                <Avatar className="size-5">
+                  {zaloGroup.sender.avatar ? (
+                    <AvatarImage alt="" src={zaloGroup.sender.avatar} />
+                  ) : null}
+                  <AvatarFallback>
+                    {senderInitials(
+                      zaloGroup.sender.name,
+                      zaloGroup.sender.uid,
+                    )}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="truncate font-medium">
+                  {zaloGroup.sender.name || zaloGroup.sender.uid}
+                </span>
+              </div>
+            )}
             {(isDeleted || (message.text && message.text.length > 0)) &&
               !suppressRawText && (
                 <div
@@ -313,13 +375,7 @@ export const MessageItem = (props: MessageItemProps) => {
                   )}
                 >
                   <pre className="wrap-break-word whitespace-pre-line font-sans">
-                    {isDeleted ? (
-                      <span className="text-xs italic">
-                        {t("messageDeleted")}
-                      </span>
-                    ) : (
-                      message.text
-                    )}
+                    {messageTextContent}
                   </pre>
                 </div>
               )}

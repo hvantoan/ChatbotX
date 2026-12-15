@@ -15,6 +15,83 @@ import {
 
 export const GROUP_THREAD_PREFIX = "group:"
 
+type ZaloGroupSenderKind = "member" | "self" | "system"
+
+type ZaloGroupContentAttributes = {
+  zaloGroup: {
+    sender: {
+      uid: string
+      name: string
+      avatar?: string
+      isSelf: boolean
+      kind: ZaloGroupSenderKind
+    }
+    mentions: Array<{
+      uid: string
+      pos: number
+      len: number
+      isAll: boolean
+      isMe: boolean
+    }>
+  }
+}
+
+const SYSTEM_SENDER_IDS = new Set(["", "0"])
+
+function buildGroupContentAttributes(input: {
+  payload: ZaloPersonalWebhookPayload
+  storedText: string | undefined
+  zaloUid: string
+}): ZaloGroupContentAttributes | undefined {
+  const { payload, storedText, zaloUid } = input
+  if (payload.threadType !== "group") {
+    return
+  }
+  const senderUid = payload.senderId
+  let kind: ZaloGroupSenderKind = "member"
+  if (SYSTEM_SENDER_IDS.has(senderUid.trim())) {
+    kind = "system"
+  } else if (payload.isSelf) {
+    kind = "self"
+  }
+  const prefixLength = payload.text ? `[${payload.senderName}] `.length : 0
+  const storedLength = storedText?.length ?? 0
+  const mentions = (payload.mentions ?? []).flatMap((mention) => {
+    const pos = mention.pos + prefixLength
+    const len = mention.len
+    if (
+      !Number.isInteger(mention.pos) ||
+      !Number.isInteger(len) ||
+      pos < 0 ||
+      len <= 0 ||
+      pos + len > storedLength
+    ) {
+      return []
+    }
+    return [
+      {
+        uid: mention.uid,
+        pos,
+        len,
+        isAll: mention.uid === "-1",
+        isMe: mention.uid === zaloUid,
+      },
+    ]
+  })
+  return {
+    zaloGroup: {
+      sender: {
+        uid: senderUid,
+        name: payload.senderName,
+        ...(payload.senderAvatar ? { avatar: payload.senderAvatar } : {}),
+        isSelf: payload.isSelf,
+        kind,
+      },
+      mentions,
+    },
+  }
+}
+
 export function toContactSourceId(
   threadType: "user" | "group",
   threadId: string,
@@ -48,6 +125,7 @@ function resolveContactName(payload: ZaloPersonalWebhookPayload): string {
 }
 
 export const receiveMessage = ({
+  ctx,
   data,
 }: {
   ctx: Context<ZaloPersonalAuthValue>
@@ -71,17 +149,27 @@ export const receiveMessage = ({
     }),
   )
 
+  const storedText =
+    payload.threadType === "group" && payload.text
+      ? `[${payload.senderName}] ${payload.text}`
+      : payload.text || undefined
+  const groupContentAttributes = buildGroupContentAttributes({
+    payload,
+    storedText,
+    zaloUid: ctx.auth?.zaloUid ?? payload.zaloUid,
+  })
+
   const incomingMessage: IncomingMessage = {
     sourceId: payload.messageId,
     messageType: payload.isSelf
       ? messageTypes.enum.outgoing
       : messageTypes.enum.incoming,
-    text:
-      payload.threadType === "group" && payload.text
-        ? `[${payload.senderName}] ${payload.text}`
-        : payload.text || undefined,
+    text: storedText,
     contentType: contentTypes.enum.text,
     attachments,
+    ...(groupContentAttributes
+      ? { contentAttributes: groupContentAttributes }
+      : {}),
   }
 
   const avatar = payload.threadAvatar ?? payload.senderAvatar

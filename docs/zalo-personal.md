@@ -33,6 +33,84 @@ The response reports, per list, `total`, `imported` (new contacts) and
 `updated` (existing contacts whose name or avatar changed). The Sync toast
 shows the combined friend + group `updated` count.
 
+## Group snapshots and members
+
+Sync also stores every group in `ZaloPersonalGroup` (name, avatar, membership
+status, snapshot metadata) and enqueues a background `low`-queue job
+(`zaloPersonalMemberBackfill`) that snapshots each group's members from the
+gateway. Sync returns immediately with `memberBackfillQueued`; the job runs
+under the gateway's per-account member-call budget and stores members in
+`ZaloPersonalGroupMember`.
+
+The gateway snapshots a group through
+`GET /accounts/:zaloUid/groups/:groupId/members` (optional `refresh=true`,
+`priority=interactive|background`). It unions `memberIds`, `memVerList` and
+inline `currentMems`, reads profiles in batches of 20, fails the whole snapshot
+if any batch fails, resolves `owner`/`admin`/`member` roles, sorts
+owner -> admin -> member then display name (`vi`, case-insensitive), and reports
+`totalMember`, `returnedCount` and `isTruncated`. Work is serial per account;
+`ZALO_PERSONAL_MEMBER_CALLS_PER_MINUTE` (default 60) bounds real Zalo calls
+(`getGroupInfo` = 1, each 20-member `getGroupMembersInfo` chunk = 1). Manual
+refresh has a 60-second per-group cooldown and upstream 429/5xx puts
+non-interactive work into backoff.
+
+The public API is DB-first:
+
+- `GET /v1/zalo-personal-channels/{id}/groups` lists the channel's stored groups
+  for the allowlist picker.
+- `GET /v1/zalo-personal-channels/{id}/groups/{groupId}/members` returns the
+  stored snapshot (`group`, `members`, `syncedAt`, `isStale`,
+  `membershipStatus`, optional `staleReason` / `refreshCooldownUntil`) without
+  calling the gateway when a snapshot exists. `refresh=true` fetches a fresh
+  snapshot, honoring the per-group cooldown and rate limit; when the session is
+  disconnected, rate-limited or upstream fails and a snapshot exists, the
+  stored data is returned with `staleReason` (`session_disconnected`,
+  `rate_limited` or `upstream_error`). With no stored snapshot and a
+  disconnected session the response is 409; other upstream failures are 503 and
+  a cooldown/rate-limit is 429. A gateway 404 marks a known group
+  `membershipStatus=not_found`.
+
+Snapshot writes use `snapshotStartedAt` as a guard: absent members are deleted
+only when `lastEventAt` is null or not newer than the snapshot start, and
+upserts never overwrite rows touched by a newer event. The member panel
+("Members (N)") in the contact sidebar reads this API only for Zalo Personal
+group conversations (`sourceId` starts with `group:`), offers name/zalo/UID
+search, refresh with cooldown countdown, and banners for stale/offline, partial
+truncation and left/not-found membership. The settings dialog replaces the raw
+allowlist input with a searchable multi-select of synced groups (raw group ids
+are stored; unknown or left ids remain as warning chips).
+
+Group messages keep the stored `text` format `[senderName] raw text` for
+automation/AI/preview compatibility, and additionally carry structured
+`contentAttributes.zaloGroup`:
+
+```json
+{
+  "zaloGroup": {
+    "sender": { "uid": "...", "name": "...", "avatar": "...", "isSelf": false, "kind": "member" },
+    "mentions": [{ "uid": "...", "pos": 6, "len": 5, "isAll": false, "isMe": true }]
+  }
+}
+```
+
+`kind` is `system` for empty/`"0"` sender ids, `self` for self messages and
+`member` otherwise. Mention `pos`/`len` are UTF-16 offsets into the stored
+`text` (the `[senderName] ` prefix length is added) and invalid spans are
+dropped; 1-1 message payloads are unchanged. The inbox UI shows the sender name
+and avatar (initials fallback), hides the duplicated stored prefix visually and
+highlights mention spans; legacy messages without metadata render as before.
+
+`group_event` listener/webhook/worker reconcile is intentionally left for the
+follow-up task (B2).
+
+## Group message sender metadata
+
+The gateway's normalized webhook payload carries raw group `mentions`
+(`uid`, `pos`, `len`, optional `type`, preserving order) and optional
+`senderAvatar`; both are optional and absent on 1-1 messages. The integration
+converts mentions into the stored message offsets described above without any
+extra Zalo call per message.
+
 ## Inbound delivery guarantees
 
 The gateway forwards every Zalo event to the builder as a webhook with the same

@@ -21,6 +21,7 @@ import UpdateContactSequenceField, {
 } from "../contact-sequences/update-contact-sequence-field"
 import { useThreadControl } from "../conversations/hooks/use-thread-control"
 import type { TagResource } from "../tags/schema/resource"
+import { ZaloPersonalMembersAccordionItem } from "../integration-zalo-personal/components/zalo-personal-group-members-panel"
 import { ContactAdReferralsList } from "./components/contact-ad-referrals-list"
 import { ContactAppointmentsList } from "./components/contact-appointments-list"
 import { ContactThreadControlSection } from "./components/contact-thread-control-section"
@@ -262,6 +263,13 @@ export const ContactInboxPanel = ({
     activeConversationId,
   ])
 
+  const zaloGroupContactInbox = activeConversation?.contactInboxes?.find(
+    (contactInbox) =>
+      contactInbox.channel === "zalo_personal" &&
+      contactInbox.sourceId?.startsWith("group:"),
+  )
+  const zaloGroupId = zaloGroupContactInbox?.sourceId?.slice("group:".length)
+
   if (!storeContact) {
     return null
   }
@@ -310,6 +318,13 @@ export const ContactInboxPanel = ({
             </AccordionContent>
           </AccordionItem>
         ))}
+        {zaloGroupContactInbox && zaloGroupId ? (
+          <ZaloPersonalMembersAccordionItem
+            groupId={zaloGroupId}
+            inboxId={zaloGroupContactInbox.inboxId}
+            workspaceId={workspaceId}
+          />
+        ) : null}
       </Accordion>
     </div>
   )

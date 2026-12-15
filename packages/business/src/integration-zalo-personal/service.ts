@@ -100,6 +100,13 @@ export const integrationZaloPersonalService = {
     return row ? toSanitized(row) : null
   },
 
+  findByInboxId: async (input: { inboxId: string; workspaceId: string }) => {
+    const row = await db.query.integrationZaloPersonalModel.findFirst({
+      where: { inboxId: input.inboxId, workspaceId: input.workspaceId },
+    })
+    return row ? toSanitized(row) : null
+  },
+
   listByWorkspaceId: async (
     workspaceId: string,
   ): Promise<SanitizedZaloPersonalIntegration[]> => {

@@ -92,3 +92,19 @@ export const zaloPersonalChannelIdRequest = z.object({
     "Zalo Personal channel (integration) id, e.g. from zaloPersonalChannels.list.",
   ),
 })
+
+export const zaloPersonalGroupMembersRequest =
+  zaloPersonalChannelIdRequest.extend({
+    groupId: z
+      .string()
+      .min(1)
+      .describe(
+        "Raw Zalo group id (without the group: prefix), e.g. from zaloPersonalChannels.listGroups or the conversation contact sourceId.",
+      ),
+    refresh: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .optional()
+      .describe(
+        "When true, fetch a fresh snapshot from Zalo (subject to per-group cooldown and account rate limit). Omit for a DB-only read.",
+      ),
+  })

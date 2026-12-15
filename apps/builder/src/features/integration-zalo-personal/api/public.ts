@@ -15,11 +15,20 @@ import {
   updateZaloPersonalChannel,
 } from "../lib/manage-zalo-personal"
 import {
+  getZaloPersonalGroupMembers,
+  listZaloPersonalSyncedGroups,
+} from "../lib/zalo-personal-group-members"
+import {
   connectZaloPersonalCredentialsSchema,
   updateZaloPersonalSchema,
   zaloPersonalChannelIdRequest,
+  zaloPersonalGroupMembersRequest,
 } from "../schema/mutation"
-import { integrationZaloPersonalResource } from "../schema/resource"
+import {
+  integrationZaloPersonalResource,
+  zaloPersonalGroupMembersResource,
+  zaloPersonalSyncedGroupResource,
+} from "../schema/resource"
 
 const workspaceTokenAuthAPI = workspaceTokenAuthAPIForScope("channels")
 
@@ -150,7 +159,7 @@ export const zaloPersonalChannelsPublicRouter = {
       path: "/v1/zalo-personal-channels/{id}/sync",
       summary: "Sync Zalo Personal contacts and conversations",
       description:
-        "Adds every friend of a connected personal Zalo account as a contact and every group as a contact + conversation (including friends and groups with no messages yet), then starts a background group message history sync. Existing contacts have their name and avatar refreshed from Zalo, so a repeat Sync repairs stale group names. Returns how many friends and groups were found and how many contacts were created and refreshed for each.",
+        "Adds every friend of a connected personal Zalo account as a contact and every group as a contact + conversation (including friends and groups with no messages yet), stores the groups for the member panel and allowlist, enqueues a background group member backfill (returned before it finishes), then starts a background group message history sync. Existing contacts have their name and avatar refreshed from Zalo, so a repeat Sync repairs stale group names. Returns how many friends and groups were found, how many contacts were created and refreshed for each, and whether the member backfill was queued.",
       tags: ["Channels"],
     })
     .input(zaloPersonalChannelIdRequest)
@@ -167,6 +176,7 @@ export const zaloPersonalChannelsPublicRouter = {
           imported: z.number().int().nonnegative(),
           updated: z.number().int().nonnegative(),
         }),
+        memberBackfillQueued: z.boolean(),
       }),
     )
     .errors(possibleErrorsOnMutatingResource)
@@ -174,6 +184,54 @@ export const zaloPersonalChannelsPublicRouter = {
       const result = await syncZaloPersonalChannel({
         workspaceId: context.workspace.id,
         id: input.id,
+      })
+      if (!result) {
+        throw new ORPCError("NOT_FOUND")
+      }
+      return result
+    }),
+
+  listGroups: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/zalo-personal-channels/{id}/groups",
+      summary: "List synced Zalo Personal groups",
+      description:
+        "Lists the groups synced from a connected personal Zalo account (name, avatar, member counts and snapshot state), for building a group allowlist. Reads stored data only.",
+      tags: ["Channels"],
+    })
+    .input(zaloPersonalChannelIdRequest)
+    .output(z.object({ data: z.array(zaloPersonalSyncedGroupResource) }))
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      const data = await listZaloPersonalSyncedGroups({
+        workspaceId: context.workspace.id,
+        integrationId: input.id,
+      })
+      if (!data) {
+        throw new ORPCError("NOT_FOUND")
+      }
+      return { data }
+    }),
+
+  listGroupMembers: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/zalo-personal-channels/{id}/groups/{groupId}/members",
+      summary: "List Zalo Personal group members",
+      description:
+        "Returns a group's stored member snapshot (metadata, members, stale flag and membership status) without calling Zalo when a snapshot exists. Pass refresh=true to fetch a fresh snapshot from Zalo, subject to a per-group cooldown and the account's rate-limit budget; while on cooldown or when the session is disconnected, stored data is still returned with staleReason or refreshCooldownUntil when a snapshot exists.",
+      tags: ["Channels"],
+    })
+    .input(zaloPersonalGroupMembersRequest)
+    .output(zaloPersonalGroupMembersResource)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      const result = await getZaloPersonalGroupMembers({
+        workspaceId: context.workspace.id,
+        integrationId: input.id,
+        groupId: input.groupId,
+        refresh: input.refresh === true || input.refresh === "true",
       })
       if (!result) {
         throw new ORPCError("NOT_FOUND")

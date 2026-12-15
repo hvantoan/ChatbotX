@@ -1,6 +1,7 @@
 "use client"
 
 import type { ZaloPersonalGroupReplyConfig } from "@inboxos.io/database/schema"
+import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import {
   Dialog,
@@ -18,12 +19,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inboxos.io/ui/components/ui/select"
-import { SettingsIcon } from "lucide-react"
+import { MultiSelect } from "@inboxos.io/ui/components/ui/sersavan/multi-select"
+import { useQuery } from "@tanstack/react-query"
+import { SettingsIcon, XIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import { useAction } from "next-safe-action/hooks"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
+import { listZaloPersonalGroupsAction } from "../actions/group-members.action"
+import {
+  buildAllowedGroupOptions,
+  buildGroupReplyConfigPayload,
+  resolveUnknownGroupIds,
+} from "../lib/group-allowlist"
 import { updateZaloPersonalAction } from "../actions/update.action"
 
 type ZaloPersonalSettingsDialogProps = {
@@ -49,9 +58,38 @@ export function ZaloPersonalSettingsDialog({
   const [mode, setMode] = useState<ZaloPersonalGroupReplyConfig["mode"]>(
     initialGroupReplyConfig?.mode ?? "all",
   )
-  const [allowedIds, setAllowedIds] = useState(
-    (initialGroupReplyConfig?.allowedGroupIds ?? []).join(", "),
+  const [allowedGroupIds, setAllowedGroupIds] = useState<string[]>(
+    initialGroupReplyConfig?.allowedGroupIds ?? [],
   )
+
+  const groupsQuery = useQuery({
+    queryKey: ["zalo-personal-groups", workspaceId, integrationId],
+    queryFn: async () => {
+      const result = await listZaloPersonalGroupsAction(
+        workspaceId,
+        integrationId,
+      )
+      if (!result?.data) {
+        throw new Error(
+          result?.serverError ??
+            t("fields.zalo_personal.allowedGroupsLoadError"),
+        )
+      }
+      return result.data
+    },
+    enabled: open && mode === "allowlist",
+  })
+  const syncedGroups = groupsQuery.data ?? []
+  const groupOptions = useMemo(
+    () => buildAllowedGroupOptions(syncedGroups),
+    [syncedGroups],
+  )
+  const unknownGroupIds = useMemo(() => {
+    if (!groupsQuery.isSuccess) {
+      return []
+    }
+    return resolveUnknownGroupIds(allowedGroupIds, syncedGroups)
+  }, [allowedGroupIds, groupsQuery.isSuccess, syncedGroups])
 
   const { executeAsync: updateSettings, isPending } = useAction(
     updateZaloPersonalAction.bind(null, workspaceId, integrationId),
@@ -68,19 +106,15 @@ export function ZaloPersonalSettingsDialog({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault()
-    const parsedIds = allowedIds
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-
     updateSettings({
       name: name.trim(),
       proxyUrl: proxyUrl.trim() || null,
-      groupReplyConfig: {
-        mode,
-        ...(mode === "allowlist" ? { allowedGroupIds: parsedIds } : {}),
-      },
+      groupReplyConfig: buildGroupReplyConfigPayload(mode, allowedGroupIds),
     })
+  }
+
+  const removeAllowedGroup = (groupId: string) => {
+    setAllowedGroupIds((current) => current.filter((id) => id !== groupId))
   }
 
   return (
@@ -151,17 +185,57 @@ export function ZaloPersonalSettingsDialog({
 
           {mode === "allowlist" ? (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="zp-allowed-groups">
-                {t("fields.zalo_personal.allowedGroupIds")}
-              </Label>
-              <Input
-                id="zp-allowed-groups"
-                onChange={(e) => setAllowedIds(e.target.value)}
-                placeholder={t(
-                  "fields.zalo_personal.allowedGroupIdsPlaceholder",
-                )}
-                value={allowedIds}
+              <Label>{t("fields.zalo_personal.allowedGroups")}</Label>
+              <MultiSelect
+                className="min-h-9 w-full justify-between"
+                defaultValue={allowedGroupIds}
+                disabled={groupsQuery.isPending}
+                emptyIndicator={t("fields.zalo_personal.allowedGroupsEmpty")}
+                hideSelectAll
+                labels={{
+                  searchPlaceholder: t("actions.search"),
+                  searchAriaLabel: t("actions.search"),
+                  empty: t("fields.zalo_personal.allowedGroupsEmpty"),
+                  clear: t("actions.clear"),
+                  close: t("fields.zalo_personal.close"),
+                  optionsAriaLabel: t("fields.zalo_personal.allowedGroups"),
+                }}
+                maxCount={3}
+                onValueChange={setAllowedGroupIds}
+                options={groupOptions}
+                placeholder={t("fields.zalo_personal.allowedGroupsPlaceholder")}
               />
+              {unknownGroupIds.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {unknownGroupIds.map((groupId) => (
+                    <Badge
+                      className="flex items-center gap-1"
+                      key={groupId}
+                      variant="outline"
+                    >
+                      {t("fields.zalo_personal.unknownGroupChip", {
+                        id: groupId,
+                      })}
+                      <button
+                        aria-label={t(
+                          "fields.zalo_personal.removeAllowedGroup",
+                          { id: groupId },
+                        )}
+                        className="rounded hover:bg-muted"
+                        onClick={() => removeAllowedGroup(groupId)}
+                        type="button"
+                      >
+                        <XIcon className="size-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+              {groupsQuery.isError ? (
+                <p className="text-destructive text-xs">
+                  {t("fields.zalo_personal.allowedGroupsLoadError")}
+                </p>
+              ) : null}
             </div>
           ) : null}
 

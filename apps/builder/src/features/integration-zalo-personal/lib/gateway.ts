@@ -1,6 +1,7 @@
 import {
   startZaloPersonalGatewaySession,
   ZaloPersonalAPIException,
+  zaloGroupSnapshotSchema,
 } from "@inboxos.io/integration-zalo-personal"
 import { z } from "zod"
 import { logger } from "@/lib/log"
@@ -58,6 +59,7 @@ async function callGateway<T>(
     throw new ZaloPersonalAPIException(
       `Zalo Personal Gateway error (${res.status})`,
       res.status,
+      parseGatewayErrorMeta(text),
     )
   }
 
@@ -195,4 +197,52 @@ export const zaloPersonalGateway = {
       { method: "POST" },
       z.object({ ok: z.boolean() }),
     ),
+
+  getGroupMembers: (
+    zaloUid: string,
+    groupId: string,
+    options?: { refresh?: boolean; priority?: "interactive" | "background" },
+  ) => {
+    const query = new URLSearchParams()
+    if (options?.refresh) {
+      query.set("refresh", "true")
+    }
+    if (options?.priority) {
+      query.set("priority", options.priority)
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : ""
+    return callGateway(
+      `/accounts/${encodeURIComponent(zaloUid)}/groups/${encodeURIComponent(groupId)}/members${suffix}`,
+      { method: "GET" },
+      zaloGroupSnapshotSchema,
+    )
+  },
+}
+
+function parseGatewayErrorMeta(
+  text: string,
+): { retryAfterSeconds?: number; refreshCooldownUntil?: string } | undefined {
+  try {
+    const parsed = JSON.parse(text) as {
+      retryAfterSeconds?: unknown
+      refreshCooldownUntil?: unknown
+    }
+    const retryAfterSeconds =
+      typeof parsed.retryAfterSeconds === "number"
+        ? parsed.retryAfterSeconds
+        : undefined
+    const refreshCooldownUntil =
+      typeof parsed.refreshCooldownUntil === "string"
+        ? parsed.refreshCooldownUntil
+        : undefined
+    if (retryAfterSeconds === undefined && refreshCooldownUntil === undefined) {
+      return
+    }
+    return {
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+      ...(refreshCooldownUntil === undefined ? {} : { refreshCooldownUntil }),
+    }
+  } catch {
+    return
+  }
 }

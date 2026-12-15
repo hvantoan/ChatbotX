@@ -4318,6 +4318,16 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/zalo-personal-channels",
   },
   {
+    "method": "GET",
+    "operationId": "zaloPersonalChannels.listGroupMembers",
+    "path": "/v1/zalo-personal-channels/{id}/groups/{groupId}/members",
+  },
+  {
+    "method": "GET",
+    "operationId": "zaloPersonalChannels.listGroups",
+    "path": "/v1/zalo-personal-channels/{id}/groups",
+  },
+  {
     "method": "POST",
     "operationId": "zaloPersonalChannels.sync",
     "path": "/v1/zalo-personal-channels/{id}/sync",

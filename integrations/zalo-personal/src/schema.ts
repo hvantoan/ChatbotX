@@ -36,6 +36,16 @@ export type ZaloPersonalWebhookAttachment = z.infer<
   typeof zaloPersonalWebhookAttachmentSchema
 >
 
+export const zaloPersonalWebhookMentionSchema = z.object({
+  uid: z.string(),
+  pos: z.number().int().nonnegative(),
+  len: z.number().int().nonnegative(),
+  type: z.number().optional(),
+})
+export type ZaloPersonalWebhookMention = z.infer<
+  typeof zaloPersonalWebhookMentionSchema
+>
+
 export const zaloPersonalWebhookPayloadSchema = z.object({
   zaloUid: z.string().min(1),
   integrationId: z.string().min(1),
@@ -53,6 +63,7 @@ export const zaloPersonalWebhookPayloadSchema = z.object({
   threadName: z.string().optional(),
   threadAvatar: z.string().optional(),
   senderAvatar: z.string().optional(),
+  mentions: z.array(zaloPersonalWebhookMentionSchema).optional(),
 })
 export type ZaloPersonalWebhookPayload = z.infer<
   typeof zaloPersonalWebhookPayloadSchema

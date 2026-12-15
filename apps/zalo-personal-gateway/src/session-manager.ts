@@ -57,6 +57,14 @@ export type NormalizedWebhookPayload = {
   threadName?: string
   threadAvatar?: string
   senderAvatar?: string
+  mentions?: ZaloMessageMention[]
+}
+
+export type ZaloMessageMention = {
+  uid: string
+  pos: number
+  len: number
+  type?: number
 }
 
 export type ZaloFriend = {
@@ -72,10 +80,33 @@ export type ZaloGroup = {
   avatar?: string
 }
 
+export type ZaloGroupMemberRole = "owner" | "admin" | "member"
+
 export type ZaloGroupMember = {
   uid: string
   displayName: string
   zaloName: string
+  avatar?: string
+  role: ZaloGroupMemberRole
+}
+
+export type ZaloGroupSnapshot = {
+  group: {
+    groupId: string
+    name: string
+    avatar?: string
+    totalMember: number
+    returnedCount: number
+    isTruncated: boolean
+    creatorId?: string
+    adminIds: string[]
+  }
+  members: ZaloGroupMember[]
+}
+
+export type ZaloGroupSnapshotOptions = {
+  refresh?: boolean
+  priority?: "interactive" | "background"
 }
 
 export type SendMessageInput = {
@@ -111,6 +142,70 @@ const GROUP_HISTORY_PAGE_DELAY_MS = 400
 // `getGroupInfo` takes a batch of group ids and `getGroupMembersInfo` a batch
 // of member ids; Zalo rejects oversized ones.
 const GROUP_INFO_CHUNK_SIZE = 20
+const MEMBER_CALL_WINDOW_MS = 60_000
+const MEMBER_REFRESH_COOLDOWN_MS = 60_000
+const MEMBER_BACKOFF_BASE_MS = 5_000
+const MEMBER_BACKOFF_MAX_MS = 60_000
+const MEMBER_DEFAULT_CALLS_PER_MINUTE = 60
+
+type MemberPriority = "interactive" | "background"
+const MEMBER_PRIORITY_RANK: Record<MemberPriority, number> = {
+  interactive: 0,
+  background: 1,
+}
+
+type MemberQueueTask = {
+  priority: MemberPriority
+  seq: number
+  run: () => Promise<void>
+  reject: (error: unknown) => void
+}
+
+function isThrottleOrServerError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false
+  }
+  const candidate = error as {
+    status?: unknown
+    statusCode?: unknown
+    code?: unknown
+    message?: unknown
+  }
+  const status = Number(
+    candidate.status ?? candidate.statusCode ?? candidate.code,
+  )
+  if (status === 429 || (status >= 500 && status <= 599)) {
+    return true
+  }
+  const message = String(candidate.message ?? "").toLowerCase()
+  return (
+    message.includes("429") ||
+    message.includes("rate limit") ||
+    message.includes("too many") ||
+    message.includes("temporarily unavailable")
+  )
+}
+
+function isRateLimitError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false
+  }
+  const candidate = error as {
+    status?: unknown
+    statusCode?: unknown
+    code?: unknown
+    message?: unknown
+  }
+  const status = Number(
+    candidate.status ?? candidate.statusCode ?? candidate.code,
+  )
+  return (
+    status === 429 ||
+    String(candidate.message ?? "")
+      .toLowerCase()
+      .includes("429")
+  )
+}
 
 /**
  * The gateway holds no session for this account (never started, stopped, or
@@ -133,6 +228,32 @@ export class GroupNotFoundError extends Error {
   constructor(zaloUid: string, groupId: string) {
     super(`Zalo group ${groupId} was not found for ${zaloUid}`)
     this.name = "GroupNotFoundError"
+  }
+}
+
+export class RefreshCooldownError extends Error {
+  readonly retryAfterSeconds: number
+  readonly refreshCooldownUntil: Date
+
+  constructor(retryAfterSeconds: number, refreshCooldownUntil: Date) {
+    super(
+      `Zalo group refresh is on cooldown for ${retryAfterSeconds} more seconds`,
+    )
+    this.name = "RefreshCooldownError"
+    this.retryAfterSeconds = retryAfterSeconds
+    this.refreshCooldownUntil = refreshCooldownUntil
+  }
+}
+
+export class MemberRateLimitedError extends Error {
+  readonly retryAfterSeconds: number
+
+  constructor(retryAfterSeconds: number) {
+    super(
+      `Zalo member snapshot is rate limited; retry in ${retryAfterSeconds}s`,
+    )
+    this.name = "MemberRateLimitedError"
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -232,10 +353,30 @@ export function normalizeMessage(
     }
   }
 
-  const mentions = isGroup ? (msg as GroupMessage).data.mentions : undefined
-  const isMentionedMe = Array.isArray(mentions)
-    ? mentions.some((m) => m.uid === zaloUid)
+  const rawMentions = isGroup ? (msg as GroupMessage).data.mentions : undefined
+  const isMentionedMe = Array.isArray(rawMentions)
+    ? rawMentions.some((m) => m.uid === zaloUid)
     : false
+  const mentions: ZaloMessageMention[] = Array.isArray(rawMentions)
+    ? rawMentions.flatMap((mention) => {
+        if (!mention || typeof mention.uid !== "string") {
+          return []
+        }
+        const pos = Number(mention.pos)
+        const len = Number(mention.len)
+        if (!(Number.isFinite(pos) && Number.isFinite(len))) {
+          return []
+        }
+        return [
+          {
+            uid: mention.uid,
+            pos,
+            len,
+            ...(typeof mention.type === "number" ? { type: mention.type } : {}),
+          },
+        ]
+      })
+    : []
 
   return {
     zaloUid,
@@ -254,6 +395,7 @@ export function normalizeMessage(
     ...(options?.threadName ? { threadName: options.threadName } : {}),
     ...(options?.threadAvatar ? { threadAvatar: options.threadAvatar } : {}),
     ...(options?.senderAvatar ? { senderAvatar: options.senderAvatar } : {}),
+    ...(mentions.length > 0 ? { mentions } : {}),
   }
 }
 
@@ -292,6 +434,13 @@ type ManagedSession = {
     string,
     { name?: string; avatar?: string; fetchedAt: number }
   >
+  memberQueue: MemberQueueTask[]
+  memberQueueSeq: number
+  memberDraining: boolean
+  memberCallTimestamps: number[]
+  memberPausedUntil: number
+  memberBackoffAttempt: number
+  memberRefreshAttempts: Map<string, number>
   // The login currently running for this session, so a second `/accounts/start`
   // joins it instead of stopping the session mid-connect.
   connectPromise: Promise<void> | null
@@ -316,6 +465,9 @@ export class ZaloSessionManager {
     webhookRetryDelaysMs?: readonly number[]
     /** Chỉ để test: production giữ cache 10 phút. */
     groupMetadataCacheTtlMs?: number
+    memberCallsPerMinute?: number
+    memberRefreshCooldownMs?: number
+    memberRateWindowMs?: number
   }
 
   constructor(
@@ -326,6 +478,9 @@ export class ZaloSessionManager {
       defaultWebhookSecret?: string
       webhookRetryDelaysMs?: readonly number[]
       groupMetadataCacheTtlMs?: number
+      memberCallsPerMinute?: number
+      memberRefreshCooldownMs?: number
+      memberRateWindowMs?: number
     },
   ) {
     this.lockManager = lockManager
@@ -409,6 +564,13 @@ export class ZaloSessionManager {
       pendingWebhooks: [],
       drainingPending: false,
       groupMetadataCache: new Map(),
+      memberQueue: [],
+      memberQueueSeq: 0,
+      memberDraining: false,
+      memberCallTimestamps: [],
+      memberPausedUntil: 0,
+      memberBackoffAttempt: 0,
+      memberRefreshAttempts: new Map(),
       connectPromise: null,
     }
     this.sessions.set(input.zaloUid, session)
@@ -709,21 +871,157 @@ export class ZaloSessionManager {
   async listGroupMembers(
     zaloUid: string,
     groupId: string,
-  ): Promise<ZaloGroupMember[]> {
+    options?: ZaloGroupSnapshotOptions,
+  ): Promise<ZaloGroupSnapshot> {
     const session = this.sessions.get(zaloUid)
     if (!session?.api || session.stopped || session.state !== "connected") {
       throw new SessionNotConnectedError(zaloUid)
     }
+    const priority: MemberPriority = options?.priority ?? "interactive"
+    const cooldownMs =
+      this.options.memberRefreshCooldownMs ?? MEMBER_REFRESH_COOLDOWN_MS
+    if (options?.refresh) {
+      const lastAttempt = session.memberRefreshAttempts.get(groupId)
+      const now = Date.now()
+      if (lastAttempt !== undefined && now - lastAttempt < cooldownMs) {
+        const until = new Date(lastAttempt + cooldownMs)
+        throw new RefreshCooldownError(
+          Math.max(1, Math.ceil((until.getTime() - now) / 1000)),
+          until,
+        )
+      }
+      session.memberRefreshAttempts.set(groupId, now)
+    }
+
+    return await this.enqueueMemberTask(session, priority, async () => {
+      const activeSession = this.sessions.get(zaloUid)
+      if (
+        !activeSession?.api ||
+        activeSession.stopped ||
+        activeSession.state !== "connected"
+      ) {
+        throw new SessionNotConnectedError(zaloUid)
+      }
+      return await this.fetchGroupSnapshot(activeSession, groupId, priority)
+    })
+  }
+
+  private enqueueMemberTask<T>(
+    session: ManagedSession,
+    priority: MemberPriority,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const task: MemberQueueTask = {
+        priority,
+        seq: session.memberQueueSeq++,
+        reject,
+        run: async () => {
+          try {
+            resolve(await run())
+          } catch (err) {
+            reject(err)
+          }
+        },
+      }
+      session.memberQueue.push(task)
+      session.memberQueue.sort(
+        (a, b) =>
+          MEMBER_PRIORITY_RANK[a.priority] - MEMBER_PRIORITY_RANK[b.priority] ||
+          a.seq - b.seq,
+      )
+      void this.drainMemberQueue(session)
+    })
+  }
+
+  private async drainMemberQueue(session: ManagedSession): Promise<void> {
+    if (session.memberDraining) {
+      return
+    }
+    session.memberDraining = true
+    try {
+      while (!session.stopped && session.memberQueue.length > 0) {
+        const task = session.memberQueue.shift()
+        if (!task) {
+          break
+        }
+        await task.run()
+      }
+    } finally {
+      session.memberDraining = false
+    }
+  }
+
+  private async consumeMemberCall(
+    session: ManagedSession,
+    priority: MemberPriority,
+  ): Promise<void> {
+    const now = Date.now()
+    const windowMs = this.options.memberRateWindowMs ?? MEMBER_CALL_WINDOW_MS
+    const budget =
+      this.options.memberCallsPerMinute ?? MEMBER_DEFAULT_CALLS_PER_MINUTE
+    if (now < session.memberPausedUntil) {
+      const waitMs = session.memberPausedUntil - now
+      if (priority === "background") {
+        throw new MemberRateLimitedError(Math.max(1, Math.ceil(waitMs / 1000)))
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs))
+    }
+    session.memberCallTimestamps = session.memberCallTimestamps.filter(
+      (timestamp) => Date.now() - timestamp < windowMs,
+    )
+    if (session.memberCallTimestamps.length >= budget) {
+      const oldest = session.memberCallTimestamps[0] ?? Date.now()
+      const waitMs = Math.max(1, oldest + windowMs - Date.now())
+      if (priority === "background") {
+        throw new MemberRateLimitedError(Math.max(1, Math.ceil(waitMs / 1000)))
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs))
+      return this.consumeMemberCall(session, priority)
+    }
+    session.memberCallTimestamps.push(Date.now())
+  }
+
+  private async fetchGroupSnapshot(
+    session: ManagedSession,
+    groupId: string,
+    priority: MemberPriority,
+  ): Promise<ZaloGroupSnapshot> {
     const api = session.api
-    const info = await api.getGroupInfo([groupId])
+    if (!api) {
+      throw new SessionNotConnectedError(session.input.zaloUid)
+    }
+    const zaloUid = session.input.zaloUid
+    const callZalo = async <T>(call: () => Promise<T>): Promise<T> => {
+      await this.consumeMemberCall(session, priority)
+      try {
+        const result = await call()
+        session.memberBackoffAttempt = 0
+        return result
+      } catch (err) {
+        if (isThrottleOrServerError(err)) {
+          session.memberBackoffAttempt += 1
+          const delay = Math.min(
+            MEMBER_BACKOFF_MAX_MS,
+            MEMBER_BACKOFF_BASE_MS * 2 ** (session.memberBackoffAttempt - 1),
+          )
+          session.memberPausedUntil = Date.now() + delay
+          if (priority === "background" || isRateLimitError(err)) {
+            throw new MemberRateLimitedError(
+              Math.max(1, Math.ceil(delay / 1000)),
+            )
+          }
+        }
+        throw err
+      }
+    }
+
+    const info = await callZalo(() => api.getGroupInfo([groupId]))
     const group = info.gridInfoMap?.[groupId]
     if (!group) {
       throw new GroupNotFoundError(zaloUid, groupId)
     }
 
-    // Union every id source the group info carries. `memVerList` entries are
-    // `<uid>_<version>` (the same versioned shape zca-js sends), and inline
-    // profiles cost nothing; each source can only widen a truncated roster.
     const memberIds = [
       ...(group.memberIds ?? []),
       ...(group.memVerList ?? []).map((entry) => entry.split("_")[0] ?? entry),
@@ -733,14 +1031,22 @@ export class ZaloSessionManager {
     const inlineProfiles = new Map(
       (group.currentMems ?? []).map((m) => [m.id, m]),
     )
+    const creatorId = group.creatorId ? String(group.creatorId) : undefined
+    const adminIds = Array.isArray(group.adminIds)
+      ? group.adminIds.map((id) => String(id)).filter(Boolean)
+      : []
+    const rawTotal = Number(
+      (group as unknown as { totalMember?: unknown }).totalMember,
+    )
+    const totalMember =
+      Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : uniqueIds.length
+    const hasMoreMember = (group as unknown as { hasMoreMember?: unknown })
+      .hasMoreMember
 
     const members: ZaloGroupMember[] = []
     for (let i = 0; i < uniqueIds.length; i += GROUP_INFO_CHUNK_SIZE) {
       const chunk = uniqueIds.slice(i, i + GROUP_INFO_CHUNK_SIZE)
-      const res = await api.getGroupMembersInfo(chunk)
-      // zca-js sends each id as `<uid>_0`, so Zalo may key the profile map by
-      // that versioned id. Normalize both shapes; a wrong guess here would
-      // silently turn every name into a bare uid.
+      const res = await callZalo(() => api.getGroupMembersInfo(chunk))
       const profilesByUid = new Map(
         Object.entries(res.profiles ?? {}).map(([key, profile]) => [
           key.endsWith("_0") ? key.slice(0, -2) : key,
@@ -749,9 +1055,6 @@ export class ZaloSessionManager {
       )
       for (const uid of chunk) {
         const profile = profilesByUid.get(uid)
-        // Zalo sometimes omits a profile even though the group info already
-        // carried the member's names, so prefer those over dropping to the uid
-        // (which would read as a different person to whoever matches names).
         const inline = inlineProfiles.get(uid)
         const displayName =
           profile?.displayName?.trim() ||
@@ -759,17 +1062,62 @@ export class ZaloSessionManager {
           inline?.dName?.trim() ||
           inline?.zaloName?.trim() ||
           uid
+        const zaloName =
+          profile?.zaloName?.trim() || inline?.zaloName?.trim() || displayName
+        const avatar =
+          profile?.avatar?.trim() ||
+          (inline as { avatar?: string } | undefined)?.avatar?.trim() ||
+          undefined
+        const role: ZaloGroupMemberRole =
+          creatorId && uid === creatorId
+            ? "owner"
+            : adminIds.includes(uid)
+              ? "admin"
+              : "member"
         members.push({
           uid,
           displayName,
-          zaloName:
-            profile?.zaloName?.trim() ||
-            inline?.zaloName?.trim() ||
-            displayName,
+          zaloName,
+          ...(avatar ? { avatar } : {}),
+          role,
         })
       }
     }
-    return members
+
+    const roleRank: Record<ZaloGroupMemberRole, number> = {
+      owner: 0,
+      admin: 1,
+      member: 2,
+    }
+    members.sort(
+      (a, b) =>
+        roleRank[a.role] - roleRank[b.role] ||
+        a.displayName.localeCompare(b.displayName, "vi", {
+          sensitivity: "base",
+        }),
+    )
+
+    const groupName = group.name?.trim() || `Group ${groupId}`
+    const groupAvatar = group.avt?.trim()
+    const returnedCount = members.length
+    const isTruncated =
+      totalMember > returnedCount ||
+      Number(hasMoreMember) === 1 ||
+      hasMoreMember === true
+
+    return {
+      group: {
+        groupId,
+        name: groupName,
+        ...(groupAvatar ? { avatar: groupAvatar } : {}),
+        totalMember,
+        returnedCount,
+        isTruncated,
+        ...(creatorId ? { creatorId } : {}),
+        adminIds,
+      },
+      members,
+    }
   }
 
   private requestOldMessages(zaloUid: string): void {
@@ -1047,6 +1395,10 @@ export class ZaloSessionManager {
     }
     await this.cleanupLockOnly(session)
     session.state = "disconnected"
+    const pendingMemberTasks = session.memberQueue.splice(0)
+    for (const task of pendingMemberTasks) {
+      task.reject(new SessionNotConnectedError(zaloUid))
+    }
     if (session.pendingWebhooks.length > 0) {
       /** Hàng đợi thuộc phiên tích hợp đang dừng; giữ lại sẽ phát nhầm sang tích hợp mới. */
       logger.warn(
