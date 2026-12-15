@@ -107,10 +107,7 @@ export const zaloPersonalWebhookPayloadSchema = z.object({
   threadName: z.string().optional(),
   threadAvatar: z.string().optional(),
   senderAvatar: z.string().optional(),
-  mentions: z
-    .array(z.unknown())
-    .transform(sanitizeWebhookMentions)
-    .optional(),
+  mentions: z.array(z.unknown()).transform(sanitizeWebhookMentions).optional(),
 })
 export type ZaloPersonalWebhookPayload = z.infer<
   typeof zaloPersonalWebhookPayloadSchema

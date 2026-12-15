@@ -64,7 +64,7 @@ vi.mock("@inboxos.io/database/client", () => {
           target.push({ table, values, config })
           record(table, values, config)
           return {
-            returning: vi.fn(async () => {
+            returning: vi.fn(() => {
               if (mocks.returningResults.length > 0) {
                 return mocks.returningResults.shift() ?? []
               }
@@ -294,7 +294,7 @@ describe("zaloPersonalGroupService", () => {
       tables.member.memberUid,
       ["u-1", "u-2"],
     ])
-    const guard = mocks.orCalls[0]
+    const guard = { op: "or", args: mocks.orCalls[0] }
     const lastAnd = mocks.andCalls.at(-1) ?? []
     expect(lastAnd).toContainEqual(guard)
   })

@@ -60,9 +60,7 @@ async function assertGroupConversationAccess(input: {
     throw notFoundException("Conversation not found")
   }
   if (
-    !conversation.contactInboxes.some(
-      (inbox) => inbox.id === contactInbox.id,
-    )
+    !conversation.contactInboxes.some((inbox) => inbox.id === contactInbox.id)
   ) {
     throw notFoundException("Conversation not found")
   }

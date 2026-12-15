@@ -43,10 +43,7 @@ describe("Zalo Personal group allowlist helpers", () => {
 
   test("keeps unknown, left and not_found group ids as warnings without dropping them", () => {
     expect(
-      resolveUnknownGroupIds(
-        ["g-1", "g-left", "g-gone", "g-old"],
-        groups,
-      ),
+      resolveUnknownGroupIds(["g-1", "g-left", "g-gone", "g-old"], groups),
     ).toEqual(["g-left", "g-gone", "g-old"])
   })
 
