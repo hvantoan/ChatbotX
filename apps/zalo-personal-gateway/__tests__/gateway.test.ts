@@ -135,6 +135,68 @@ describe("normalizeIncomingMessage", () => {
     })
   })
 
+  test("drops invalid group mentions individually before they reach the webhook", () => {
+    const result = normalizeMessage(
+      {
+        type: ThreadType.Group,
+        threadId: "group-99",
+        isSelf: false,
+        data: {
+          msgId: "m-invalid-mention",
+          cliMsgId: "c-invalid-mention",
+          uidFrom: "member-7",
+          dName: "Bob",
+          ts: "1700000002500",
+          content: "Hi @Bob @All",
+          msgType: "webchat",
+          mentions: [
+            { uid: "negative", pos: -1, len: 2, type: 0 },
+            { uid: "fractional", pos: 1.5, len: 2, type: 0 },
+            { uid: "zero-len", pos: 0, len: 0, type: 0 },
+            { uid: "out-of-bounds", pos: 8, len: 10, type: 0 },
+            { uid: "member-8", pos: 3, len: 4, type: 1 },
+            { uid: "-1", pos: 8, len: 4, type: 0 },
+          ],
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+    )
+
+    expect(result).toMatchObject({
+      isMentionedMe: false,
+      mentions: [
+        { uid: "member-8", pos: 3, len: 4, type: 1 },
+        { uid: "-1", pos: 8, len: 4, type: 0 },
+      ],
+    })
+  })
+
+  test("does not treat an invalid self mention as mentioning the account", () => {
+    const result = normalizeMessage(
+      {
+        type: ThreadType.Group,
+        threadId: "group-99",
+        isSelf: false,
+        data: {
+          msgId: "m-invalid-self",
+          cliMsgId: "c-invalid-self",
+          uidFrom: "member-7",
+          dName: "Bob",
+          ts: "1700000002600",
+          content: "Hello",
+          msgType: "webchat",
+          mentions: [{ uid: "own-uid", pos: -1, len: 4, type: 0 }],
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+    )
+
+    expect(result?.isMentionedMe).toBe(false)
+    expect(result).not.toHaveProperty("mentions")
+  })
+
   test("preserves raw group mentions and optional sender avatar", () => {
     const result = normalizeMessage(
       {

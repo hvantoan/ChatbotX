@@ -1717,7 +1717,8 @@ inboxos zalo-personal-channels update <id>
 inboxos zalo-personal-channels delete <id>
 inboxos zalo-personal-channels sync add <id>
 inboxos zalo-personal-channels groups list <id>
-inboxos zalo-personal-channels members list <id> <groupId> [--refresh true]
+inboxos zalo-personal-channels members list <id> <groupId>
+inboxos zalo-personal-channels members refresh <id> <groupId>
 ```
 
 ---

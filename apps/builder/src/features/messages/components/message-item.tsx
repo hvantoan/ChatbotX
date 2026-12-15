@@ -65,15 +65,15 @@ import {
   getSentTemplateName,
 } from "../lib/payment-request-content"
 import {
-  buildZaloGroupTextSegments,
-  getZaloGroupContent,
-  senderInitials,
-} from "../lib/zalo-group-content"
-import {
   getThreadControlActivity,
   getThreadControlContextCard,
   isThreadControlEcho,
 } from "../lib/thread-control-content"
+import {
+  buildZaloGroupTextSegments,
+  getZaloGroupContent,
+  senderInitials,
+} from "../lib/zalo-group-content"
 import type { MessageResourceWithRelations } from "../schema/resource"
 import { AiFallbackDivider } from "./ai-fallback-divider"
 import { InboundOrderBubble } from "./inbound-order-bubble"

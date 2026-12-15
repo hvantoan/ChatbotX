@@ -1464,7 +1464,7 @@
       "allowedGroupsPlaceholder": "Select synced groups",
       "allowedGroupsEmpty": "No synced groups found. Run Sync first.",
       "allowedGroupsLoadError": "Could not load synced groups.",
-      "unknownGroupChip": "Group {id} — not synced or left",
+      "unknownGroupChip": "Group {id} — unavailable or not synced",
       "removeAllowedGroup": "Remove group {id}",
       "groupMembers": {
         "tabTitle": "Members ({count})",

@@ -10,16 +10,16 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core"
 import {
+  bigintAsString,
+  sharedColumns,
+  timestampConfig,
+} from "../partials/shared"
+import {
   type ZaloPersonalGroupMembershipStatus,
   type ZaloPersonalGroupRole,
   zaloPersonalGroupMembershipStatuses,
   zaloPersonalGroupRoles,
 } from "../partials/zalo-personal-group"
-import {
-  bigintAsString,
-  sharedColumns,
-  timestampConfig,
-} from "../partials/shared"
 import { inboxModel } from "./inbox"
 import { workspaceModel } from "./workspace"
 

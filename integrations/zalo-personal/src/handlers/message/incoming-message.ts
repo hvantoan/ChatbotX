@@ -9,6 +9,8 @@ import {
 } from "@inboxos.io/sdk"
 import {
   type ZaloPersonalAuthValue,
+  type ZaloPersonalWebhookAttachment,
+  type ZaloPersonalWebhookMention,
   type ZaloPersonalWebhookPayload,
   zaloPersonalWebhookPayloadSchema,
 } from "../../schema"
@@ -56,16 +58,23 @@ function buildGroupContentAttributes(input: {
   }
   const prefixLength = payload.text ? `[${payload.senderName}] `.length : 0
   const storedLength = storedText?.length ?? 0
-  const mentions = (payload.mentions ?? []).flatMap((mention) => {
-    const pos = mention.pos + prefixLength
+  const payloadMentions: ZaloPersonalWebhookMention[] = payload.mentions ?? []
+  const mentions = payloadMentions.flatMap((mention) => {
+    if (!Number.isSafeInteger(mention.pos)) {
+      return []
+    }
     const len = mention.len
-    if (
-      !Number.isInteger(mention.pos) ||
-      !Number.isInteger(len) ||
-      pos < 0 ||
-      len <= 0 ||
-      pos + len > storedLength
-    ) {
+    if (!Number.isSafeInteger(len)) {
+      return []
+    }
+    const pos = mention.pos + prefixLength
+    if (pos < 0) {
+      return []
+    }
+    if (len <= 0) {
+      return []
+    }
+    if (pos + len > storedLength) {
       return []
     }
     return [
@@ -135,9 +144,12 @@ export const receiveMessage = ({
     payload: unknown
   }
 }): Promise<ReceivedMessageResult> => {
-  const payload = zaloPersonalWebhookPayloadSchema.parse(data.payload)
+  const payload: ZaloPersonalWebhookPayload =
+    zaloPersonalWebhookPayloadSchema.parse(data.payload)
 
-  const attachments: IncomingAttachment[] = payload.attachments.map(
+  const payloadAttachments: ZaloPersonalWebhookAttachment[] =
+    payload.attachments
+  const attachments: IncomingAttachment[] = payloadAttachments.map(
     (att, idx) => ({
       sourceId: `${payload.messageId}:${idx}`,
       fileType: att.type,

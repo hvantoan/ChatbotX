@@ -20,8 +20,8 @@ import UpdateContactSequenceField, {
   type ContactSequence,
 } from "../contact-sequences/update-contact-sequence-field"
 import { useThreadControl } from "../conversations/hooks/use-thread-control"
-import type { TagResource } from "../tags/schema/resource"
 import { ZaloPersonalMembersAccordionItem } from "../integration-zalo-personal/components/zalo-personal-group-members-panel"
+import type { TagResource } from "../tags/schema/resource"
 import { ContactAdReferralsList } from "./components/contact-ad-referrals-list"
 import { ContactAppointmentsList } from "./components/contact-appointments-list"
 import { ContactThreadControlSection } from "./components/contact-thread-control-section"

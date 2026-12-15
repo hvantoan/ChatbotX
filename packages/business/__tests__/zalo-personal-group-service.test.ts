@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
+  returningResults: [] as unknown[][],
   insertCalls: [] as Array<{
     table: unknown
     values: unknown
@@ -35,6 +36,7 @@ const tables = vi.hoisted(() => {
       "groupId",
       "workspaceId",
       "lastEventAt",
+      "snapshotStartedAt",
     ]),
     member: make("ZaloPersonalGroupMember", [
       "inboxId",
@@ -61,7 +63,14 @@ vi.mock("@inboxos.io/database/client", () => {
         onConflictDoUpdate: vi.fn((config: Record<string, unknown>) => {
           target.push({ table, values, config })
           record(table, values, config)
-          return Promise.resolve([])
+          return {
+            returning: vi.fn(async () => {
+              if (mocks.returningResults.length > 0) {
+                return mocks.returningResults.shift() ?? []
+              }
+              return [{ id: "applied-group" }]
+            }),
+          }
         }),
       })),
     }))
@@ -177,6 +186,7 @@ const snapshot = {
 describe("zaloPersonalGroupService", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.returningResults.length = 0
     mocks.insertCalls.length = 0
     mocks.deleteCalls.length = 0
     mocks.andCalls.length = 0
@@ -187,7 +197,7 @@ describe("zaloPersonalGroupService", () => {
     mocks.eqCalls.length = 0
   })
 
-  test("applyGroupSnapshot upserts the group and members explicitly with write guards", async () => {
+  test("applyGroupSnapshot upserts the group and members explicitly with write guards and keeps omitted members on truncated snapshots", async () => {
     const snapshotStartedAt = new Date("2026-12-15T08:00:00.000Z")
     const syncedAt = new Date("2026-12-15T08:00:05.000Z")
 
@@ -223,7 +233,12 @@ describe("zaloPersonalGroupService", () => {
       tables.group.inboxId,
       tables.group.groupId,
     ])
-    expect(groupCall?.config.setWhere).toBeDefined()
+    expect(groupCall?.config.setWhere).toMatchObject({
+      values: expect.arrayContaining([
+        tables.group.snapshotStartedAt,
+        snapshotStartedAt,
+      ]),
+    })
 
     expect(memberCall?.table).toBe(tables.member)
     expect(memberCall?.values).toEqual([
@@ -253,12 +268,26 @@ describe("zaloPersonalGroupService", () => {
       tables.member.memberUid,
     ])
 
+    expect(mocks.deleteCalls).toHaveLength(0)
+  })
+
+  test("applyGroupSnapshot deletes absent members for a complete snapshot under the event guard", async () => {
+    await zaloPersonalGroupService.applyGroupSnapshot({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      snapshot: {
+        ...snapshot,
+        group: { ...snapshot.group, isTruncated: false },
+      },
+      snapshotStartedAt: new Date("2026-12-15T08:00:00.000Z"),
+    })
+
     expect(mocks.deleteCalls).toHaveLength(1)
     expect(mocks.deleteCalls[0]?.table).toBe(tables.member)
     expect(mocks.isNullCalls).toContainEqual([tables.member.lastEventAt])
     expect(mocks.lteCalls).toContainEqual([
       tables.member.lastEventAt,
-      snapshotStartedAt,
+      expect.any(Date),
     ])
     expect(mocks.orCalls).toHaveLength(1)
     expect(mocks.notInArrayCalls).toContainEqual([
@@ -270,11 +299,33 @@ describe("zaloPersonalGroupService", () => {
     expect(lastAnd).toContainEqual(guard)
   })
 
+  test("applyGroupSnapshot rejects an older snapshot before touching members", async () => {
+    mocks.returningResults.push([])
+
+    await zaloPersonalGroupService.applyGroupSnapshot({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      snapshot: {
+        ...snapshot,
+        group: { ...snapshot.group, isTruncated: false },
+      },
+      snapshotStartedAt: new Date("2026-12-15T07:00:00.000Z"),
+    })
+
+    expect(mocks.insertCalls).toHaveLength(1)
+    expect(mocks.insertCalls[0]?.table).toBe(tables.group)
+    expect(mocks.deleteCalls).toHaveLength(0)
+  })
+
   test("applyGroupSnapshot deletes every absent member for an empty snapshot under the same guard", async () => {
     await zaloPersonalGroupService.applyGroupSnapshot({
       workspaceId: "ws-1",
       inboxId: "inbox-1",
-      snapshot: { ...snapshot, members: [] },
+      snapshot: {
+        ...snapshot,
+        group: { ...snapshot.group, isTruncated: false },
+        members: [],
+      },
       snapshotStartedAt: new Date("2026-12-15T08:00:00.000Z"),
     })
 

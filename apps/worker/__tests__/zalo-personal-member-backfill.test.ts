@@ -7,6 +7,7 @@ const applyGroupSnapshot = vi.fn()
 const markGroupNotFound = vi.fn()
 const getGroupMembers = vi.fn()
 const loggerWarn = vi.fn()
+const lowQueueAdd = vi.fn()
 
 vi.mock("@inboxos.io/business", () => ({
   integrationZaloPersonalService: {
@@ -22,9 +23,17 @@ vi.mock("@inboxos.io/business", () => ({
 vi.mock("@inboxos.io/integration-zalo-personal", () => {
   class ZaloPersonalAPIException extends Error {
     httpStatusCode: number
-    constructor(message: string, status = 500) {
+    retryAfterSeconds?: number
+    refreshCooldownUntil?: string
+    constructor(
+      message: string,
+      status = 500,
+      meta?: { retryAfterSeconds?: number; refreshCooldownUntil?: string },
+    ) {
       super(message)
       this.httpStatusCode = status
+      this.retryAfterSeconds = meta?.retryAfterSeconds
+      this.refreshCooldownUntil = meta?.refreshCooldownUntil
     }
   }
   return {
@@ -35,8 +44,17 @@ vi.mock("@inboxos.io/integration-zalo-personal", () => {
   }
 })
 
+vi.mock("@inboxos.io/worker-config", () => ({
+  LOW_BULK_PRIORITY: 10,
+  LowJobAction: { zaloPersonalMemberBackfill: "zaloPersonalMemberBackfill" },
+  lowQueue: { add: (...args: unknown[]) => lowQueueAdd(...args) },
+}))
+
 vi.mock("../src/lib/logger", () => ({
-  logger: { warn: (...args: unknown[]) => loggerWarn(...args) },
+  logger: {
+    warn: (...args: unknown[]) => loggerWarn(...args),
+    error: vi.fn(),
+  },
 }))
 
 const { ZaloPersonalAPIException } = await import(
@@ -75,10 +93,11 @@ describe("backfillZaloPersonalGroupMembers", () => {
       inboxId: "inbox-1",
     })
     listSyncedGroups.mockResolvedValue([
-      { groupId: "g-1", membershipStatus: "active" },
-      { groupId: "g-2", membershipStatus: "left" },
+      { groupId: "g-1", membershipStatus: "active", syncedAt: null },
+      { groupId: "g-2", membershipStatus: "left", syncedAt: null },
     ])
     applyGroupSnapshot.mockResolvedValue(undefined)
+    lowQueueAdd.mockResolvedValue({})
     markGroupNotFound.mockResolvedValue(undefined)
     getGroupMembers.mockResolvedValue(snapshot)
   })
@@ -103,8 +122,8 @@ describe("backfillZaloPersonalGroupMembers", () => {
 
   test("marks a group not_found on 404 and continues with the next group", async () => {
     listSyncedGroups.mockResolvedValue([
-      { groupId: "g-404", membershipStatus: "active" },
-      { groupId: "g-2", membershipStatus: "active" },
+      { groupId: "g-404", membershipStatus: "active", syncedAt: null },
+      { groupId: "g-2", membershipStatus: "active", syncedAt: null },
     ])
     getGroupMembers
       .mockRejectedValueOnce(new ZaloPersonalAPIException("not found", 404))
@@ -126,8 +145,8 @@ describe("backfillZaloPersonalGroupMembers", () => {
 
   test("pauses remaining groups on 429 or session disconnect", async () => {
     listSyncedGroups.mockResolvedValue([
-      { groupId: "g-1", membershipStatus: "active" },
-      { groupId: "g-2", membershipStatus: "active" },
+      { groupId: "g-1", membershipStatus: "active", syncedAt: null },
+      { groupId: "g-2", membershipStatus: "active", syncedAt: null },
     ])
     getGroupMembers.mockRejectedValue(
       new ZaloPersonalAPIException("rate limited", 429),
@@ -141,6 +160,89 @@ describe("backfillZaloPersonalGroupMembers", () => {
     expect(getGroupMembers).toHaveBeenCalledTimes(1)
     expect(applyGroupSnapshot).not.toHaveBeenCalled()
     expect(loggerWarn).toHaveBeenCalled()
+    expect(lowQueueAdd).toHaveBeenCalledWith(
+      "zaloPersonalMemberBackfill",
+      {
+        type: "zaloPersonalMemberBackfill",
+        data: { workspaceId: "ws-1", integrationId: "int-1" },
+      },
+      { delay: 60_000, priority: 10 },
+    )
+  })
+
+  test("skips groups that already have a stored snapshot", async () => {
+    listSyncedGroups.mockResolvedValue([
+      {
+        groupId: "g-done",
+        membershipStatus: "active",
+        syncedAt: new Date(),
+      },
+      { groupId: "g-new", membershipStatus: "active", syncedAt: null },
+    ])
+
+    await backfillZaloPersonalGroupMembers({
+      workspaceId: "ws-1",
+      integrationId: "int-1",
+    })
+
+    expect(getGroupMembers).toHaveBeenCalledTimes(1)
+    expect(getGroupMembers).toHaveBeenCalledWith("uid-1", "g-new", {
+      priority: "background",
+    })
+    expect(applyGroupSnapshot).toHaveBeenCalledTimes(1)
+  })
+
+  test("defers the unfinished group on budget exhaustion and resumes without redoing completed ones", async () => {
+    const pending = [
+      { groupId: "g-1", membershipStatus: "active", syncedAt: null },
+      { groupId: "g-2", membershipStatus: "active", syncedAt: null },
+    ]
+    listSyncedGroups.mockImplementation(async () => pending)
+    getGroupMembers
+      .mockResolvedValueOnce({
+        ...snapshot,
+        group: { ...snapshot.group, groupId: "g-1" },
+      })
+      .mockRejectedValueOnce(
+        new ZaloPersonalAPIException("budget exhausted", 429, {
+          retryAfterSeconds: 30,
+        }),
+      )
+      .mockResolvedValueOnce({
+        ...snapshot,
+        group: { ...snapshot.group, groupId: "g-2" },
+      })
+
+    await backfillZaloPersonalGroupMembers({
+      workspaceId: "ws-1",
+      integrationId: "int-1",
+    })
+
+    expect(applyGroupSnapshot).toHaveBeenCalledTimes(1)
+    expect(lowQueueAdd).toHaveBeenCalledWith(
+      "zaloPersonalMemberBackfill",
+      {
+        type: "zaloPersonalMemberBackfill",
+        data: { workspaceId: "ws-1", integrationId: "int-1" },
+      },
+      { delay: 30_000, priority: 10 },
+    )
+
+    pending[0] = {
+      ...pending[0],
+      syncedAt: new Date(),
+    } as (typeof pending)[number]
+    await backfillZaloPersonalGroupMembers({
+      workspaceId: "ws-1",
+      integrationId: "int-1",
+    })
+
+    expect(getGroupMembers.mock.calls.map((call) => call[1])).toEqual([
+      "g-1",
+      "g-2",
+      "g-2",
+    ])
+    expect(applyGroupSnapshot).toHaveBeenCalledTimes(2)
   })
 
   test("does nothing when the integration no longer exists", async () => {

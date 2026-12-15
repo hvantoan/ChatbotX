@@ -28,12 +28,12 @@ import { useAction } from "next-safe-action/hooks"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { listZaloPersonalGroupsAction } from "../actions/group-members.action"
+import { updateZaloPersonalAction } from "../actions/update.action"
 import {
   buildAllowedGroupOptions,
   buildGroupReplyConfigPayload,
   resolveUnknownGroupIds,
 } from "../lib/group-allowlist"
-import { updateZaloPersonalAction } from "../actions/update.action"
 
 type ZaloPersonalSettingsDialogProps = {
   workspaceId: string

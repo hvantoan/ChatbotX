@@ -37,10 +37,15 @@ shows the combined friend + group `updated` count.
 
 Sync also stores every group in `ZaloPersonalGroup` (name, avatar, membership
 status, snapshot metadata) and enqueues a background `low`-queue job
-(`zaloPersonalMemberBackfill`) that snapshots each group's members from the
-gateway. Sync returns immediately with `memberBackfillQueued`; the job runs
-under the gateway's per-account member-call budget and stores members in
-`ZaloPersonalGroupMember`.
+(`zaloPersonalMemberBackfill`) that snapshots active groups whose roster is
+missing or stale (older than 24 hours, `syncedAt IS NULL` or past the
+freshness window) from the gateway. Sync returns
+immediately with `memberBackfillQueued`; the job runs under the gateway's
+per-account member-call budget and stores members in
+`ZaloPersonalGroupMember`. Each completed group gets `syncedAt`, so a run that
+hits the call budget or a transient gateway error requeues itself with a delay
+(from the gateway's `retryAfterSeconds`/backoff, capped at 5 minutes) and
+resumes at the unfinished group without redoing completed ones.
 
 The gateway snapshots a group through
 `GET /accounts/:zaloUid/groups/:groupId/members` (optional `refresh=true`,
@@ -54,31 +59,41 @@ owner -> admin -> member then display name (`vi`, case-insensitive), and reports
 refresh has a 60-second per-group cooldown and upstream 429/5xx puts
 non-interactive work into backoff.
 
-The public API is DB-first:
+The public API separates stored reads from snapshot writes:
 
 - `GET /v1/zalo-personal-channels/{id}/groups` lists the channel's stored groups
   for the allowlist picker.
-- `GET /v1/zalo-personal-channels/{id}/groups/{groupId}/members` returns the
-  stored snapshot (`group`, `members`, `syncedAt`, `isStale`,
-  `membershipStatus`, optional `staleReason` / `refreshCooldownUntil`) without
-  calling the gateway when a snapshot exists. `refresh=true` fetches a fresh
-  snapshot, honoring the per-group cooldown and rate limit; when the session is
-  disconnected, rate-limited or upstream fails and a snapshot exists, the
-  stored data is returned with `staleReason` (`session_disconnected`,
-  `rate_limited` or `upstream_error`). With no stored snapshot and a
-  disconnected session the response is 409; other upstream failures are 503 and
-  a cooldown/rate-limit is 429. A gateway 404 marks a known group
-  `membershipStatus=not_found`.
+- `GET /v1/zalo-personal-channels/{id}/groups/{groupId}/members` is strictly
+  read-only: it returns the stored snapshot (`group`, `members`, `syncedAt`,
+  `isStale`, `membershipStatus`, optional `staleReason` / `refreshCooldownUntil`)
+  without calling the gateway or writing. A group synced by Sync but not yet
+  snapshotted returns its metadata with `syncedAt=null` and `members=[]`; an
+  unknown/unstored group returns 404. A read-only token can call this route.
+- `POST /v1/zalo-personal-channels/{id}/groups/{groupId}/members/refresh`
+  fetches a fresh snapshot from Zalo and stores it, honoring the per-group
+  cooldown and account rate limit. It is a mutation, so workspace tokens need
+  write permission (read-only tokens are rejected) and trial-expired
+  workspaces are blocked. When the session is disconnected, rate-limited or
+  upstream fails and a snapshot exists, the stored data is returned with
+  `staleReason` (`session_disconnected`, `rate_limited` or `upstream_error`).
+  With no stored snapshot and a disconnected session the response is 409;
+  other upstream failures are 503 and a cooldown/rate-limit is 429. A gateway
+  404 marks a known group `membershipStatus=not_found`.
 
-Snapshot writes use `snapshotStartedAt` as a guard: absent members are deleted
-only when `lastEventAt` is null or not newer than the snapshot start, and
-upserts never overwrite rows touched by a newer event. The member panel
-("Members (N)") in the contact sidebar reads this API only for Zalo Personal
-group conversations (`sourceId` starts with `group:`), offers name/zalo/UID
-search, refresh with cooldown countdown, and banners for stale/offline, partial
-truncation and left/not-found membership. The settings dialog replaces the raw
-allowlist input with a searchable multi-select of synced groups (raw group ids
-are stored; unknown or left ids remain as warning chips).
+Snapshot writes use `snapshotStartedAt` as a freshness guard: a snapshot whose
+`snapshotStartedAt` is older than the stored one aborts before touching any
+members, and upserts/deletes never overwrite rows touched by a newer event
+(`lastEventAt` newer than the snapshot start). Absence-based deletion runs only
+for complete snapshots: when `isTruncated` is true the returned members are
+upserted but stored members omitted from the partial response are kept. The
+member panel ("Members (N)") in the contact sidebar reads the stored roster only
+for Zalo Personal group conversations (`sourceId` starts with `group:`),
+enforces the caller's conversation chat scope, remains readable after trial
+expiry, and offers name/zalo/UID search, refresh with cooldown countdown, and
+banners for stale/offline, partial truncation and left/not-found membership.
+The settings dialog replaces the raw allowlist input with a searchable
+multi-select of active synced groups (raw group ids are stored; unknown, left or
+not_found ids are not offered as normal options and remain as warning chips).
 
 Group messages keep the stored `text` format `[senderName] raw text` for
 automation/AI/preview compatibility, and additionally carry structured
@@ -95,8 +110,10 @@ automation/AI/preview compatibility, and additionally carry structured
 
 `kind` is `system` for empty/`"0"` sender ids, `self` for self messages and
 `member` otherwise. Mention `pos`/`len` are UTF-16 offsets into the stored
-`text` (the `[senderName] ` prefix length is added) and invalid spans are
-dropped; 1-1 message payloads are unchanged. The inbox UI shows the sender name
+`text` (the `[senderName] ` prefix length is added). The gateway and
+integration both drop invalid mentions individually (non-safe-integer,
+negative/fractional, zero/negative length, or out of bounds) so one malformed
+mention never rejects a group message; 1-1 message payloads are unchanged. The inbox UI shows the sender name
 and avatar (initials fallback), hides the duplicated stored prefix visually and
 highlights mention spans; legacy messages without metadata render as before.
 

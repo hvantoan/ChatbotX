@@ -144,7 +144,7 @@ const GROUP_HISTORY_PAGE_DELAY_MS = 400
 const GROUP_INFO_CHUNK_SIZE = 20
 const MEMBER_CALL_WINDOW_MS = 60_000
 const MEMBER_REFRESH_COOLDOWN_MS = 60_000
-const MEMBER_BACKOFF_BASE_MS = 5_000
+const MEMBER_BACKOFF_BASE_MS = 5000
 const MEMBER_BACKOFF_MAX_MS = 60_000
 const MEMBER_DEFAULT_CALLS_PER_MINUTE = 60
 
@@ -354,29 +354,40 @@ export function normalizeMessage(
   }
 
   const rawMentions = isGroup ? (msg as GroupMessage).data.mentions : undefined
-  const isMentionedMe = Array.isArray(rawMentions)
-    ? rawMentions.some((m) => m.uid === zaloUid)
-    : false
-  const mentions: ZaloMessageMention[] = Array.isArray(rawMentions)
-    ? rawMentions.flatMap((mention) => {
-        if (!mention || typeof mention.uid !== "string") {
-          return []
-        }
-        const pos = Number(mention.pos)
-        const len = Number(mention.len)
-        if (!(Number.isFinite(pos) && Number.isFinite(len))) {
-          return []
-        }
-        return [
-          {
-            uid: mention.uid,
-            pos,
-            len,
-            ...(typeof mention.type === "number" ? { type: mention.type } : {}),
-          },
-        ]
+  const mentions: ZaloMessageMention[] = []
+  if (Array.isArray(rawMentions)) {
+    for (const mention of rawMentions) {
+      if (!mention || typeof mention.uid !== "string") {
+        continue
+      }
+      const pos = Number(mention.pos)
+      if (!Number.isSafeInteger(pos)) {
+        continue
+      }
+      if (pos < 0) {
+        continue
+      }
+      const len = Number(mention.len)
+      if (!Number.isSafeInteger(len)) {
+        continue
+      }
+      if (len <= 0) {
+        continue
+      }
+      if (pos + len > text.length) {
+        continue
+      }
+      mentions.push({
+        uid: mention.uid,
+        pos,
+        len,
+        ...(typeof mention.type === "number" && Number.isFinite(mention.type)
+          ? { type: mention.type }
+          : {}),
       })
-    : []
+    }
+  }
+  const isMentionedMe = mentions.some((mention) => mention.uid === zaloUid)
 
   return {
     zaloUid,
@@ -930,7 +941,9 @@ export class ZaloSessionManager {
           MEMBER_PRIORITY_RANK[a.priority] - MEMBER_PRIORITY_RANK[b.priority] ||
           a.seq - b.seq,
       )
-      void this.drainMemberQueue(session)
+      this.drainMemberQueue(session).catch((err) => {
+        logger.error({ err }, "Failed to drain Zalo member queue")
+      })
     })
   }
 
@@ -1068,12 +1081,12 @@ export class ZaloSessionManager {
           profile?.avatar?.trim() ||
           (inline as { avatar?: string } | undefined)?.avatar?.trim() ||
           undefined
-        const role: ZaloGroupMemberRole =
-          creatorId && uid === creatorId
-            ? "owner"
-            : adminIds.includes(uid)
-              ? "admin"
-              : "member"
+        let role: ZaloGroupMemberRole = "member"
+        if (creatorId && uid === creatorId) {
+          role = "owner"
+        } else if (adminIds.includes(uid)) {
+          role = "admin"
+        }
         members.push({
           uid,
           displayName,

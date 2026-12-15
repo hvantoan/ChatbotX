@@ -37,10 +37,15 @@ vi.mock("@/lib/log", () => ({
 const { ZaloPersonalAPIException } = await import(
   "@inboxos.io/integration-zalo-personal"
 )
-const { getZaloPersonalGroupMembers, listZaloPersonalSyncedGroups } =
-  await import(
-    "../src/features/integration-zalo-personal/lib/zalo-personal-group-members"
-  )
+const {
+  getZaloPersonalGroupMembers,
+  getZaloPersonalGroupMembersByInbox,
+  refreshZaloPersonalGroupMembers,
+  refreshZaloPersonalGroupMembersByInbox,
+  listZaloPersonalSyncedGroups,
+} = await import(
+  "../src/features/integration-zalo-personal/lib/zalo-personal-group-members"
+)
 
 const row = {
   id: "int-1",
@@ -127,7 +132,7 @@ const makeRow = (overrides?: { zaloUid?: string }) => ({
   zaloUid: overrides?.zaloUid ?? "uid-1",
 })
 
-describe("getZaloPersonalGroupMembers", () => {
+describe("getZaloPersonalGroupMembers (DB-only read)", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     findById.mockResolvedValue(row)
@@ -141,10 +146,10 @@ describe("getZaloPersonalGroupMembers", () => {
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-db-only",
-      refresh: false,
     })
 
     expect(getGroupMembers).not.toHaveBeenCalled()
+    expect(applyGroupSnapshot).not.toHaveBeenCalled()
     expect(result).toMatchObject({
       isStale: false,
       membershipStatus: "active",
@@ -162,7 +167,6 @@ describe("getZaloPersonalGroupMembers", () => {
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-stale",
-      refresh: false,
     })
 
     expect(result?.isStale).toBe(true)
@@ -177,11 +181,75 @@ describe("getZaloPersonalGroupMembers", () => {
         workspaceId: "ws-other",
         integrationId: "int-1",
         groupId: "g-1",
-        refresh: true,
       }),
     ).resolves.toBeNull()
     expect(getGroupMembers).not.toHaveBeenCalled()
     expect(getGroupWithMembers).not.toHaveBeenCalled()
+  })
+
+  test("returns stored clear state for a synced group whose roster was never snapshotted without mutating", async () => {
+    getGroupWithMembers.mockResolvedValue({
+      ...dbData({ syncedAt: null, groupId: "g-unsynced" }),
+      members: [],
+    })
+
+    const result = await getZaloPersonalGroupMembers({
+      workspaceId: "ws-1",
+      integrationId: "int-1",
+      groupId: "g-unsynced",
+    })
+
+    expect(result).toMatchObject({
+      syncedAt: null,
+      isStale: true,
+      membershipStatus: "active",
+      members: [],
+    })
+    expect(getGroupMembers).not.toHaveBeenCalled()
+    expect(applyGroupSnapshot).not.toHaveBeenCalled()
+  })
+
+  test("returns null when the group has no stored row and never calls the gateway", async () => {
+    getGroupWithMembers.mockResolvedValue(null)
+
+    await expect(
+      getZaloPersonalGroupMembers({
+        workspaceId: "ws-1",
+        integrationId: "int-1",
+        groupId: "g-missing",
+      }),
+    ).resolves.toBeNull()
+    expect(getGroupMembers).not.toHaveBeenCalled()
+    expect(applyGroupSnapshot).not.toHaveBeenCalled()
+  })
+
+  test("uses the inbox lookup and stays DB-only", async () => {
+    findByInboxId.mockResolvedValue(row)
+
+    const result = await getZaloPersonalGroupMembersByInbox({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      groupId: "g-by-inbox",
+    })
+
+    expect(findByInboxId).toHaveBeenCalledWith({
+      inboxId: "inbox-1",
+      workspaceId: "ws-1",
+    })
+    expect(result?.members).toHaveLength(2)
+    expect(getGroupMembers).not.toHaveBeenCalled()
+    expect(applyGroupSnapshot).not.toHaveBeenCalled()
+  })
+})
+
+describe("refreshZaloPersonalGroupMembers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    findById.mockResolvedValue(row)
+    findByInboxId.mockResolvedValue(row)
+    getGroupWithMembers.mockResolvedValue(dbData())
+    applyGroupSnapshot.mockResolvedValue(undefined)
+    markGroupNotFound.mockResolvedValue(undefined)
   })
 
   test("fetches and stores a snapshot for an on-demand first load", async () => {
@@ -193,15 +261,14 @@ describe("getZaloPersonalGroupMembers", () => {
       group: { ...snapshot.group, groupId: "g-fresh" },
     })
 
-    const result = await getZaloPersonalGroupMembers({
+    const result = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-fresh",
-      refresh: false,
     })
 
     expect(getGroupMembers).toHaveBeenCalledWith("uid-1", "g-fresh", {
-      refresh: false,
+      refresh: true,
       priority: "interactive",
     })
     expect(applyGroupSnapshot).toHaveBeenCalledWith(
@@ -218,29 +285,49 @@ describe("getZaloPersonalGroupMembers", () => {
     })
   })
 
+  test("refreshes via the inbox lookup for the UI action path", async () => {
+    getGroupWithMembers
+      .mockResolvedValueOnce(dbData({ syncedAt: null, groupId: "g-inbox" }))
+      .mockResolvedValueOnce(dbData({ groupId: "g-inbox" }))
+    getGroupMembers.mockResolvedValue({
+      ...snapshot,
+      group: { ...snapshot.group, groupId: "g-inbox" },
+    })
+
+    const result = await refreshZaloPersonalGroupMembersByInbox({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      groupId: "g-inbox",
+    })
+
+    expect(findByInboxId).toHaveBeenCalledWith({
+      inboxId: "inbox-1",
+      workspaceId: "ws-1",
+    })
+    expect(applyGroupSnapshot).toHaveBeenCalledTimes(1)
+    expect(result?.isStale).toBe(false)
+  })
+
   test("honours the refresh cooldown and returns stored data with a retry hint", async () => {
-    const resultRow = makeRow({ zaloUid: "uid-cooldown" })
-    findById.mockResolvedValue(resultRow)
+    findById.mockResolvedValue(makeRow({ zaloUid: "uid-cooldown" }))
     getGroupWithMembers.mockResolvedValue(dbData({ groupId: "g-cooldown" }))
     getGroupMembers.mockResolvedValue({
       ...snapshot,
       group: { ...snapshot.group, groupId: "g-cooldown" },
     })
 
-    const first = await getZaloPersonalGroupMembers({
+    const first = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-cooldown",
-      refresh: true,
     })
     expect(first?.refreshCooldownUntil).toBeInstanceOf(Date)
     expect(getGroupMembers).toHaveBeenCalledTimes(1)
 
-    const second = await getZaloPersonalGroupMembers({
+    const second = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-cooldown",
-      refresh: true,
     })
 
     expect(getGroupMembers).toHaveBeenCalledTimes(1)
@@ -255,11 +342,10 @@ describe("getZaloPersonalGroupMembers", () => {
       new ZaloPersonalAPIException("not connected", 409),
     )
 
-    const result = await getZaloPersonalGroupMembers({
+    const result = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-409",
-      refresh: true,
     })
 
     expect(result).toMatchObject({
@@ -278,11 +364,10 @@ describe("getZaloPersonalGroupMembers", () => {
       new ZaloPersonalAPIException("not connected", 409),
     )
 
-    const error = await getZaloPersonalGroupMembers({
+    const error = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-409-empty",
-      refresh: false,
     }).catch((err: unknown) => err)
 
     expect(error).toBeInstanceOf(ZaloPersonalAPIException)
@@ -303,11 +388,10 @@ describe("getZaloPersonalGroupMembers", () => {
       new ZaloPersonalAPIException("not found", 404),
     )
 
-    const result = await getZaloPersonalGroupMembers({
+    const result = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-404",
-      refresh: true,
     })
 
     expect(markGroupNotFound).toHaveBeenCalledWith({
@@ -325,11 +409,10 @@ describe("getZaloPersonalGroupMembers", () => {
       new ZaloPersonalAPIException("not found", 404),
     )
 
-    const error = await getZaloPersonalGroupMembers({
+    const error = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-404-unknown",
-      refresh: false,
     }).catch((err: unknown) => err)
 
     expect(
@@ -348,11 +431,10 @@ describe("getZaloPersonalGroupMembers", () => {
       }),
     )
 
-    const result = await getZaloPersonalGroupMembers({
+    const result = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-429",
-      refresh: true,
     })
 
     expect(result).toMatchObject({
@@ -371,11 +453,10 @@ describe("getZaloPersonalGroupMembers", () => {
       }),
     )
 
-    const error = await getZaloPersonalGroupMembers({
+    const error = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-429-empty",
-      refresh: false,
     }).catch((err: unknown) => err)
 
     expect(error).toBeInstanceOf(ZaloPersonalAPIException)
@@ -389,11 +470,10 @@ describe("getZaloPersonalGroupMembers", () => {
     getGroupWithMembers.mockResolvedValue(dbData({ groupId: "g-500" }))
     getGroupMembers.mockRejectedValue(new ZaloPersonalAPIException("boom", 500))
 
-    const result = await getZaloPersonalGroupMembers({
+    const result = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-500",
-      refresh: true,
     })
 
     expect(result?.staleReason).toBe("upstream_error")
@@ -404,11 +484,10 @@ describe("getZaloPersonalGroupMembers", () => {
     getGroupWithMembers.mockResolvedValue(null)
     getGroupMembers.mockRejectedValue(new ZaloPersonalAPIException("boom", 500))
 
-    const error = await getZaloPersonalGroupMembers({
+    const error = await refreshZaloPersonalGroupMembers({
       workspaceId: "ws-1",
       integrationId: "int-1",
       groupId: "g-500-empty",
-      refresh: false,
     }).catch((err: unknown) => err)
 
     expect(

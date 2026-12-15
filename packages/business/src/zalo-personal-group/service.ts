@@ -8,14 +8,14 @@ import {
   or,
   sql,
 } from "@inboxos.io/database/client"
-import {
-  zaloPersonalGroupMemberModel,
-  zaloPersonalGroupModel,
-} from "@inboxos.io/database/schema"
 import type {
   ZaloPersonalGroupMembershipStatus,
   ZaloPersonalGroupRole,
 } from "@inboxos.io/database/partials"
+import {
+  zaloPersonalGroupMemberModel,
+  zaloPersonalGroupModel,
+} from "@inboxos.io/database/schema"
 import { createId } from "@inboxos.io/utils"
 
 const GROUP_INSERT_CHUNK_SIZE = 200
@@ -218,7 +218,7 @@ export const zaloPersonalGroupService = {
         lastEventAt: null,
         snapshotStartedAt,
       }
-      await tx
+      const [appliedGroup] = await tx
         .insert(zaloPersonalGroupModel)
         .values(groupValues)
         .onConflictDoUpdate({
@@ -240,8 +240,12 @@ export const zaloPersonalGroupService = {
             snapshotStartedAt,
             updatedAt: snapshotAt,
           },
-          setWhere: sql`${zaloPersonalGroupModel.lastEventAt} IS NULL OR ${zaloPersonalGroupModel.lastEventAt} <= ${snapshotStartedAt}`,
+          setWhere: sql`(${zaloPersonalGroupModel.lastEventAt} IS NULL OR ${zaloPersonalGroupModel.lastEventAt} <= ${snapshotStartedAt}) AND (${zaloPersonalGroupModel.snapshotStartedAt} IS NULL OR ${zaloPersonalGroupModel.snapshotStartedAt} <= ${snapshotStartedAt})`,
         })
+        .returning({ id: zaloPersonalGroupModel.id })
+      if (!appliedGroup) {
+        return
+      }
 
       const memberValues = snapshot.members.map((member) => ({
         id: createId(),
@@ -286,6 +290,9 @@ export const zaloPersonalGroupService = {
           })
       }
 
+      if (snapshot.group.isTruncated) {
+        return
+      }
       const memberUids = snapshot.members.map((member) => member.uid)
       const absentGuard = or(
         isNull(zaloPersonalGroupMemberModel.lastEventAt),

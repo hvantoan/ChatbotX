@@ -17,6 +17,7 @@ import {
 import {
   getZaloPersonalGroupMembers,
   listZaloPersonalSyncedGroups,
+  refreshZaloPersonalGroupMembers,
 } from "../lib/zalo-personal-group-members"
 import {
   connectZaloPersonalCredentialsSchema,
@@ -218,9 +219,9 @@ export const zaloPersonalChannelsPublicRouter = {
     .route({
       method: "GET",
       path: "/v1/zalo-personal-channels/{id}/groups/{groupId}/members",
-      summary: "List Zalo Personal group members",
+      summary: "List stored Zalo Personal group members",
       description:
-        "Returns a group's stored member snapshot (metadata, members, stale flag and membership status) without calling Zalo when a snapshot exists. Pass refresh=true to fetch a fresh snapshot from Zalo, subject to a per-group cooldown and the account's rate-limit budget; while on cooldown or when the session is disconnected, stored data is still returned with staleReason or refreshCooldownUntil when a snapshot exists.",
+        "Read-only: returns the stored member snapshot (metadata, members, stale flag and membership status). Never calls Zalo or writes data, so a read-only token can use it safely. Returns 404 when the group has no stored row; a group synced by Sync but not yet snapshotted returns its metadata with syncedAt=null and members=[]. Use POST .../members/refresh to populate or refresh the snapshot from Zalo.",
       tags: ["Channels"],
     })
     .input(zaloPersonalGroupMembersRequest)
@@ -231,7 +232,30 @@ export const zaloPersonalChannelsPublicRouter = {
         workspaceId: context.workspace.id,
         integrationId: input.id,
         groupId: input.groupId,
-        refresh: input.refresh === true || input.refresh === "true",
+      })
+      if (!result) {
+        throw new ORPCError("NOT_FOUND")
+      }
+      return result
+    }),
+
+  refreshGroupMembers: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/zalo-personal-channels/{id}/groups/{groupId}/members/refresh",
+      summary: "Refresh Zalo Personal group members",
+      description:
+        "Fetches a fresh group member snapshot from Zalo and stores it, subject to the per-group cooldown and account rate-limit budget. Requires write authorization (read-only tokens are rejected). While on cooldown, disconnected or upstream-failed with a stored snapshot, returns the stored data with staleReason or refreshCooldownUntil; without a stored snapshot a cooldown/rate-limit is 429, a disconnected session is 409, other upstream failures are 503, and an unknown group is 404 (marking a known group not_found).",
+      tags: ["Channels"],
+    })
+    .input(zaloPersonalGroupMembersRequest)
+    .output(zaloPersonalGroupMembersResource)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) => {
+      const result = await refreshZaloPersonalGroupMembers({
+        workspaceId: context.workspace.id,
+        integrationId: input.id,
+        groupId: input.groupId,
       })
       if (!result) {
         throw new ORPCError("NOT_FOUND")

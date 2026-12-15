@@ -3121,7 +3121,7 @@
       "allowedGroupsPlaceholder": "Chọn nhóm đã đồng bộ",
       "allowedGroupsEmpty": "Chưa có nhóm đồng bộ. Hãy Đồng bộ trước.",
       "allowedGroupsLoadError": "Không tải được danh sách nhóm đã đồng bộ.",
-      "unknownGroupChip": "Nhóm {id} — chưa đồng bộ hoặc đã rời",
+      "unknownGroupChip": "Nhóm {id} — không khả dụng hoặc chưa đồng bộ",
       "removeAllowedGroup": "Bỏ nhóm {id}",
       "groupMembers": {
         "tabTitle": "Thành viên ({count})",

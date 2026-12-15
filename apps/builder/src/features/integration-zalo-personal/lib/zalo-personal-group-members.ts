@@ -1,6 +1,6 @@
 import {
-  type SanitizedZaloPersonalIntegration,
   integrationZaloPersonalService,
+  type SanitizedZaloPersonalIntegration,
   zaloPersonalGroupService,
 } from "@inboxos.io/business"
 import type {
@@ -114,13 +114,12 @@ const buildResponse = (
 async function fetchAndStoreSnapshot(input: {
   row: SanitizedZaloPersonalIntegration
   groupId: string
-  refresh: boolean
   existing: NonNullable<
     Awaited<ReturnType<typeof zaloPersonalGroupService.getGroupWithMembers>>
   > | null
   refreshCooldownUntil?: Date
 }): Promise<ZaloPersonalGroupMembersResponse> {
-  const { row, groupId, refresh, existing, refreshCooldownUntil } = input
+  const { row, groupId, existing, refreshCooldownUntil } = input
   const hasSnapshot = Boolean(existing?.group.syncedAt)
   const key = cooldownKey(row.zaloUid, groupId)
   const snapshotStartedAt = new Date()
@@ -129,7 +128,7 @@ async function fetchAndStoreSnapshot(input: {
     const snapshot = await zaloPersonalGateway.getGroupMembers(
       row.zaloUid,
       groupId,
-      { refresh, priority: "interactive" },
+      { refresh: true, priority: "interactive" },
     )
     const syncedAt = new Date()
     await zaloPersonalGroupService.applyGroupSnapshot({
@@ -241,12 +240,23 @@ async function fetchAndStoreSnapshot(input: {
   }
 }
 
-async function getMembersForIntegration(input: {
+async function getStoredMembersForIntegration(input: {
   row: SanitizedZaloPersonalIntegration
   groupId: string
-  refresh: boolean
+}): Promise<ZaloPersonalGroupMembersResponse | null> {
+  const existing = await zaloPersonalGroupService.getGroupWithMembers({
+    workspaceId: input.row.workspaceId,
+    inboxId: input.row.inboxId,
+    groupId: input.groupId,
+  })
+  return existing ? buildResponse(existing) : null
+}
+
+async function refreshMembersForIntegration(input: {
+  row: SanitizedZaloPersonalIntegration
+  groupId: string
 }): Promise<ZaloPersonalGroupMembersResponse> {
-  const { row, groupId, refresh } = input
+  const { row, groupId } = input
   const existing = await zaloPersonalGroupService.getGroupWithMembers({
     workspaceId: row.workspaceId,
     inboxId: row.inboxId,
@@ -257,11 +267,7 @@ async function getMembersForIntegration(input: {
   const key = cooldownKey(row.zaloUid, groupId)
   const cooldownUntil = refreshCooldownByAccountGroup.get(key)
 
-  if (!refresh && hasSnapshot && existing) {
-    return buildResponse(existing)
-  }
-
-  if (refresh && cooldownUntil && cooldownUntil > now) {
+  if (cooldownUntil && cooldownUntil > now) {
     const until = new Date(cooldownUntil)
     if (existing && hasSnapshot) {
       return buildResponse(existing, {
@@ -275,17 +281,12 @@ async function getMembersForIntegration(input: {
     })
   }
 
-  let refreshCooldownUntil: Date | undefined
-  if (refresh) {
-    const attemptUntil = now + REFRESH_COOLDOWN_MS
-    refreshCooldownByAccountGroup.set(key, attemptUntil)
-    refreshCooldownUntil = new Date(attemptUntil)
-  }
+  const refreshCooldownUntil = new Date(now + REFRESH_COOLDOWN_MS)
+  refreshCooldownByAccountGroup.set(key, refreshCooldownUntil.getTime())
 
   return await fetchAndStoreSnapshot({
     row,
     groupId,
-    refresh,
     existing,
     refreshCooldownUntil,
   })
@@ -295,7 +296,6 @@ export async function getZaloPersonalGroupMembers(input: {
   workspaceId: string
   integrationId: string
   groupId: string
-  refresh: boolean
 }): Promise<ZaloPersonalGroupMembersResponse | null> {
   const row = await integrationZaloPersonalService.findById({
     id: input.integrationId,
@@ -304,10 +304,9 @@ export async function getZaloPersonalGroupMembers(input: {
   if (!row) {
     return null
   }
-  return await getMembersForIntegration({
+  return await getStoredMembersForIntegration({
     row,
     groupId: input.groupId,
-    refresh: input.refresh,
   })
 }
 
@@ -315,7 +314,6 @@ export async function getZaloPersonalGroupMembersByInbox(input: {
   workspaceId: string
   inboxId: string
   groupId: string
-  refresh: boolean
 }): Promise<ZaloPersonalGroupMembersResponse | null> {
   const row = await integrationZaloPersonalService.findByInboxId({
     inboxId: input.inboxId,
@@ -324,10 +322,45 @@ export async function getZaloPersonalGroupMembersByInbox(input: {
   if (!row) {
     return null
   }
-  return await getMembersForIntegration({
+  return await getStoredMembersForIntegration({
     row,
     groupId: input.groupId,
-    refresh: input.refresh,
+  })
+}
+
+export async function refreshZaloPersonalGroupMembers(input: {
+  workspaceId: string
+  integrationId: string
+  groupId: string
+}): Promise<ZaloPersonalGroupMembersResponse | null> {
+  const row = await integrationZaloPersonalService.findById({
+    id: input.integrationId,
+    workspaceId: input.workspaceId,
+  })
+  if (!row) {
+    return null
+  }
+  return await refreshMembersForIntegration({
+    row,
+    groupId: input.groupId,
+  })
+}
+
+export async function refreshZaloPersonalGroupMembersByInbox(input: {
+  workspaceId: string
+  inboxId: string
+  groupId: string
+}): Promise<ZaloPersonalGroupMembersResponse | null> {
+  const row = await integrationZaloPersonalService.findByInboxId({
+    inboxId: input.inboxId,
+    workspaceId: input.workspaceId,
+  })
+  if (!row) {
+    return null
+  }
+  return await refreshMembersForIntegration({
+    row,
+    groupId: input.groupId,
   })
 }
 
