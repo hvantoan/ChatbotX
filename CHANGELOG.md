@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-16
+
+### Added
+
+- **zalo-personal**: persist group members with DB-first API and UI (#74) ([`3f94ca8`](https://github.com/hvantoan/ChatbotX/commit/3f94ca8))
+
 ## [2.8.0] - 2026-12-13
 
 ### Added
