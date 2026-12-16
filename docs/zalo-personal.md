@@ -120,6 +120,71 @@ highlights mention spans; legacy messages without metadata render as before.
 `group_event` listener/webhook/worker reconcile is intentionally left for the
 follow-up task (B2).
 
+## Group events (membership, name, avatar)
+
+The gateway registers `api.listener.on("group_event", ...)` when a session
+connects and again after every reconnect (a reconnect logs in again, so the new
+listener gets its own registration). Each event is normalized to a compact
+payload and delivered over the same signed webhook as messages, in a
+backward-compatible envelope: `eventType: "group_event"`. A message payload is
+unchanged and may omit `eventType` (or send `"message"`).
+
+Deploy order: the builder and worker must accept the envelope **before** the
+gateway that emits it. An older builder rejects the payload on `zod` parse and
+answers 400, which the gateway drops after one attempt (no retry storm); group
+events are lost during that window, and the next reconcile repairs them.
+
+Applied events (idempotent, ordered by `lastEventAt`):
+
+| zca-js `type` | Effect |
+| --- | --- |
+| `join` | upsert members from `updateMembers` (role `member` for new rows, existing role preserved); a member without a name is stored as its uid placeholder and the group is flagged `needsReconcile` |
+| `leave` / `remove_member` / `block_member` | hard-delete the listed members, drop them from `adminIds`, decrement `totalMember`; if the removed uid is the connected account the group becomes `membershipStatus=left` and is never auto-reconciled again (chat history and the group contact are untouched); a later `join` that re-adds the account reactivates the group and flags it for reconcile |
+| `add_admin` / `remove_admin` | maintain `adminIds` and the member role (`owner` for `creatorId`, never demoted) |
+| `update` | group `name` (non-empty only), `creatorId`, and the group contact's `firstName` |
+| `update_avatar` | group avatar (`fullAvt` then `avt`) and the group contact's `avatar`; an empty value never clears a stored one |
+| `join_request` | ignored — no member is added and nothing is auto-approved |
+| everything else (`update_setting`, topics, boards, links, unknowns) | logged and ignored |
+
+The group contact is the `ContactInbox` with `sourceId = group:<groupId>` in the
+same inbox; its caches (`contacts`, `contacts:{workspaceId}`,
+`contacts:{contactId}`) are invalidated after the write commits.
+
+Group events never run the group reply filter or any automation: membership data
+stays accurate when auto-reply is disabled, and an event can never produce a bot
+reply. Group events whose group was never stored by Sync are ignored (no row is
+created from a webhook).
+
+## Reconcile
+
+Events can be missed (gateway restart, builder downtime, a group that was never
+snapshotted). Reconcile re-runs the member snapshot at low priority, so it never
+queues ahead of a customer reply and never blocks a panel read:
+
+- **Gateway reconnect.** When a session reconnects, the gateway sends a
+  synthetic `group_event` with `type: "reconnect"` over the same webhook. The
+  worker enqueues a `low` job that re-snapshots every active group of that
+  account. A gateway process restart has no such signal; the sweep covers it.
+- **`needsReconcile`.** A group flagged by an event (missing profile, creator
+  left without a replacement) is re-snapshotted once, then the flag clears.
+- **Sweep.** A schedule job every 6 hours enqueues the same `low` job for every
+  Zalo Personal account, which picks groups that are stale (`syncedAt` older
+  than 24 hours or never synced).
+
+Reconcile never runs for `membershipStatus = left | not_found` (only a `join`
+event that re-adds the account brings such a group back to `active`). It shares the
+gateway's per-account serial call budget (`ZALO_PERSONAL_MEMBER_CALLS_PER_MINUTE`,
+default 60) with the Sync backfill; priority order is interactive refresh >
+Sync/event work > reconcile. A 429/5xx pauses the non-interactive work, keeps
+the stored data (fail soft) and requeues with the gateway's retry delay, so a
+sustained Zalo limit never becomes a call burst. Reconnect and sweep reconcile
+the same active groups as a normal snapshot, so the write guards against a
+concurrent event (below) apply unchanged.
+
+Updates reach the panel on the next read: there is no realtime push, so the
+stored snapshot is the source of truth and the stale/partial banners keep their
+"eventually consistent" wording.
+
 ## Group message sender metadata
 
 The gateway's normalized webhook payload carries raw group `mentions`

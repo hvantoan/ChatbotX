@@ -34,7 +34,7 @@ import {
   isNoRedisEnv,
 } from "../../lib/connection"
 import { queueNames } from "../../lib/types"
-import { lowQueue } from "../low"
+import { LOW_BULK_PRIORITY, lowQueue } from "../low"
 import type { BotResponseTrackingContext } from "../types"
 import type { ResolvedFlowFile } from "./flow-response-files"
 
@@ -112,6 +112,8 @@ export const IntegrationJobAction = {
   // Conversation routing (thread control).
   threadControlEvent: "threadControlEvent",
   threadControlAction: "threadControlAction",
+  // Sự kiện nhóm Zalo Personal (thành viên, tên, ảnh) — cập nhật DB, không BAO GIỜ chạy automation.
+  zaloPersonalGroupEvent: "zaloPersonalGroupEvent",
   aiHandoverTakeBack: "aiHandoverTakeBack",
   aiHandoverBulkToggle: "aiHandoverBulkToggle",
   // Follow/unfollow, group join/leave, group messages and the bot's own group
@@ -295,6 +297,11 @@ export type IntegrationJobMessageReaction = {
 export type IntegrationJobChannelAudienceEvent = {
   type: typeof IntegrationJobAction.channelAudienceEvent
   data: ChannelAudienceEventJobData
+}
+
+export type IntegrationJobZaloPersonalGroupEvent = {
+  type: typeof IntegrationJobAction.zaloPersonalGroupEvent
+  data: IntegrationJobReceiveMessage["data"]
 }
 
 /**
@@ -1533,6 +1540,7 @@ export type IntegrationJobData =
   | IntegrationJobAiHandoverTakeBack
   | IntegrationJobAiHandoverBulkToggle
   | IntegrationJobChannelAudienceEvent
+  | IntegrationJobZaloPersonalGroupEvent
 
 export const integrationQueue = isNoRedisEnv()
   ? fakeQueue
@@ -1591,6 +1599,15 @@ const jobOptionsByAction: Partial<
     NATIVE_CALL_CAPTURE_RETRY_OPTIONS,
   [IntegrationJobAction.whatsappCallNativeTranscriptFetch]:
     NATIVE_CALL_CAPTURE_RETRY_OPTIONS,
+  /**
+   * Sự kiện nhóm là việc ghi sổ, không phải câu trả lời cho khách: xếp sau mọi
+   * job không ưu tiên trên cùng hàng đợi `integration`.
+   */
+  [IntegrationJobAction.zaloPersonalGroupEvent]: {
+    priority: LOW_BULK_PRIORITY,
+    attempts: 5,
+    backoff: { type: "exponential", delay: 30_000 },
+  },
 }
 
 /**

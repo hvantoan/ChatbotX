@@ -87,6 +87,7 @@ import {
 import { receiveTiktokHighIntentComment } from "./handlers/tiktok-high-intent-comment"
 import { runWaitResume } from "./handlers/wait-resume"
 import { handleWhatsappCallEvent } from "./handlers/whatsapp-call"
+import { handleZaloPersonalGroupEvent } from "./handlers/zalo-personal-group-event"
 import { handleWhatsappCallNativeRecordingFetch } from "./handlers/whatsapp-call-native-recording"
 import { handleWhatsappCallNativeTranscriptFetch } from "./handlers/whatsapp-call-native-transcript"
 import { handleWhatsappCallRecordingReady } from "./handlers/whatsapp-call-recording"
@@ -269,6 +270,10 @@ function startIntegrationWorker() {
             case IntegrationJobAction.incomingMessage:
             case IntegrationJobAction.incomingMessageEcho: {
               await processIncomingMessage(job.data.data)
+              return
+            }
+            case IntegrationJobAction.zaloPersonalGroupEvent: {
+              await handleZaloPersonalGroupEvent(job.data.data)
               return
             }
             case IntegrationJobAction.incomingComment: {

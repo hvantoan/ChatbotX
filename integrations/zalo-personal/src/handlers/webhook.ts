@@ -1,10 +1,12 @@
 import type { HandleRequestProps } from "@inboxos.io/sdk"
 import { timingSafeStringEqual } from "@inboxos.io/utils/crypto"
 import { ZaloPersonalWebhookException } from "../exception"
+import { logger } from "../lib/logger"
 import {
   type ZaloPersonalConfig,
   type ZaloPersonalGroupReplyConfig,
   type ZaloPersonalWebhookPayload,
+  zaloPersonalGroupEventPayloadSchema,
   zaloPersonalWebhookPayloadSchema,
 } from "../schema"
 
@@ -53,6 +55,47 @@ export function shouldProcessGroupMessage(
   }
 }
 
+/**
+ * Sự kiện nhóm đi cùng webhook với tin nhắn nhưng tuyệt đối không qua bộ lọc
+ * trả lời nhóm: dữ liệu thành viên phải đúng kể cả khi tự động trả lời đang tắt.
+ * Trả `null` khi body không phải sự kiện nhóm để luồng tin nhắn xử lý tiếp.
+ */
+async function routeGroupEvent(props: {
+  body: unknown
+  config: ZaloPersonalConfig
+  queue: HandleRequestProps<ZaloPersonalConfig>["queue"]
+}): Promise<string | null> {
+  if (
+    !props.body ||
+    typeof props.body !== "object" ||
+    (props.body as { eventType?: unknown }).eventType !== "group_event"
+  ) {
+    return null
+  }
+  const zaloUid = props.config.zaloUid
+  if (!zaloUid) {
+    logger.warn({}, "Dropped a Zalo Personal group event with no account")
+    return "ok"
+  }
+  const parsed = zaloPersonalGroupEventPayloadSchema.safeParse(props.body)
+  if (!parsed.success) {
+    logger.warn(
+      { err: parsed.error, zaloUid },
+      "Dropped a malformed Zalo Personal group event",
+    )
+    return "ok"
+  }
+  await props.queue?.add("zaloPersonalGroupEvent", {
+    type: "zaloPersonalGroupEvent",
+    data: {
+      integrationType: "zalo_personal",
+      integrationIdentifier: zaloUid,
+      payload: parsed.data,
+    },
+  })
+  return "ok"
+}
+
 export const webhookHandler = async (
   props: HandleRequestProps<ZaloPersonalConfig>,
 ): Promise<string> => {
@@ -73,7 +116,23 @@ export const webhookHandler = async (
     throw new ZaloPersonalWebhookException("Invalid webhook signature")
   }
 
-  const payload = zaloPersonalWebhookPayloadSchema.parse(JSON.parse(body))
+  let parsedBody: unknown
+  try {
+    parsedBody = JSON.parse(body)
+  } catch {
+    throw new ZaloPersonalWebhookException("Unreadable webhook payload")
+  }
+
+  const groupEventResult = await routeGroupEvent({
+    body: parsedBody,
+    config,
+    queue,
+  })
+  if (groupEventResult !== null) {
+    return groupEventResult
+  }
+
+  const payload = zaloPersonalWebhookPayloadSchema.parse(parsedBody)
   // A self message is the account's own send seen from another device (or a
   // send ChatbotX made, echoed back). It is routed to `incomingMessageEcho`
   // like a history self message: stored as outgoing, never treated as contact

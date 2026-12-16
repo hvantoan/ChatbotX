@@ -2,6 +2,7 @@ import {
   and,
   db,
   eq,
+  inArray,
   isNull,
   lte,
   notInArray,
@@ -13,13 +14,28 @@ import type {
   ZaloPersonalGroupRole,
 } from "@inboxos.io/database/partials"
 import {
+  contactInboxModel,
+  contactModel,
   zaloPersonalGroupMemberModel,
   zaloPersonalGroupModel,
 } from "@inboxos.io/database/schema"
+import { invalidateCacheByTags } from "@inboxos.io/redis"
 import { createId } from "@inboxos.io/utils"
+import { logger } from "../logger"
+import {
+  planZaloPersonalGroupEvent,
+  type ZaloPersonalGroupEventInput,
+} from "./group-event"
 
 const GROUP_INSERT_CHUNK_SIZE = 200
 const MEMBER_INSERT_CHUNK_SIZE = 500
+
+/**
+ * `sourceId` của contact nhóm, trùng với id mà tin nhắn nhóm dẫn xuất
+ * (`group:<groupId>`). Business không import integration, nên hằng này phải
+ * khớp `GROUP_THREAD_PREFIX` của integration.
+ */
+const GROUP_CONTACT_SOURCE_PREFIX = "group:"
 
 const ROLE_ORDER: Record<ZaloPersonalGroupRole, number> = {
   owner: 0,
@@ -312,6 +328,213 @@ export const zaloPersonalGroupService = {
           ),
         )
     })
+  },
+
+  applyGroupEvent: async (input: {
+    workspaceId: string
+    inboxId: string
+    accountUid: string
+    event: ZaloPersonalGroupEventInput
+  }): Promise<{
+    status: "applied" | "ignored" | "out_of_order"
+    reason?: string
+    groupId: string
+    needsReconcile: boolean
+  }> => {
+    const { workspaceId, inboxId, event } = input
+    const group = await db.query.zaloPersonalGroupModel.findFirst({
+      where: { workspaceId, inboxId, groupId: event.groupId },
+    })
+    if (!group) {
+      return {
+        status: "ignored",
+        reason: "group_unknown",
+        groupId: event.groupId,
+        needsReconcile: false,
+      }
+    }
+    const memberRows = await db
+      .select()
+      .from(zaloPersonalGroupMemberModel)
+      .where(
+        and(
+          eq(zaloPersonalGroupMemberModel.workspaceId, workspaceId),
+          eq(zaloPersonalGroupMemberModel.inboxId, inboxId),
+          eq(zaloPersonalGroupMemberModel.groupId, event.groupId),
+        ),
+      )
+    const plan = planZaloPersonalGroupEvent({
+      event,
+      accountUid: input.accountUid,
+      group: {
+        name: group.name,
+        avatar: group.avatar,
+        creatorId: group.creatorId,
+        adminIds: group.adminIds ?? [],
+        membershipStatus: group.membershipStatus,
+        totalMember: group.totalMember,
+        needsReconcile: group.needsReconcile,
+        lastEventAt: group.lastEventAt,
+      },
+      members: memberRows.map((member) => ({
+        uid: member.memberUid,
+        displayName: member.displayName,
+        zaloName: member.zaloName,
+        avatar: member.avatar,
+        role: member.role,
+      })),
+    })
+    if (plan.status !== "applied") {
+      return {
+        status: plan.status,
+        ...(plan.reason ? { reason: plan.reason } : {}),
+        groupId: event.groupId,
+        needsReconcile: plan.group.needsReconcile,
+      }
+    }
+
+    const eventAt = event.time
+    const now = new Date()
+    let changedContactId: string | undefined
+
+    await db.transaction(async (tx) => {
+      const applied = await tx
+        .update(zaloPersonalGroupModel)
+        .set({
+          name: plan.group.name,
+          avatar: plan.group.avatar,
+          creatorId: plan.group.creatorId,
+          adminIds: plan.group.adminIds,
+          totalMember: plan.group.totalMember,
+          returnedCount: plan.group.returnedCount,
+          needsReconcile: plan.group.needsReconcile,
+          membershipStatus: plan.group.membershipStatus,
+          lastEventAt: eventAt,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(zaloPersonalGroupModel.workspaceId, workspaceId),
+            eq(zaloPersonalGroupModel.inboxId, inboxId),
+            eq(zaloPersonalGroupModel.groupId, event.groupId),
+            or(
+              isNull(zaloPersonalGroupModel.lastEventAt),
+              lte(zaloPersonalGroupModel.lastEventAt, eventAt),
+            ),
+          ),
+        )
+        .returning({ id: zaloPersonalGroupModel.id })
+      /**
+       * Một sự kiện mới hơn đã ghi trước: bỏ toàn bộ phần thành viên, nếu không
+       * insert của sự kiện cũ sẽ hồi sinh thành viên mà sự kiện mới đã xoá.
+       */
+      if (applied.length === 0) {
+        return
+      }
+
+      if (plan.deleteMembers.length > 0) {
+        await tx
+          .delete(zaloPersonalGroupMemberModel)
+          .where(
+            and(
+              eq(zaloPersonalGroupMemberModel.workspaceId, workspaceId),
+              eq(zaloPersonalGroupMemberModel.inboxId, inboxId),
+              eq(zaloPersonalGroupMemberModel.groupId, event.groupId),
+              inArray(
+                zaloPersonalGroupMemberModel.memberUid,
+                plan.deleteMembers,
+              ),
+              or(
+                isNull(zaloPersonalGroupMemberModel.lastEventAt),
+                lte(zaloPersonalGroupMemberModel.lastEventAt, eventAt),
+              ),
+            ),
+          )
+      }
+
+      if (plan.upsertMembers.length > 0) {
+        await tx
+          .insert(zaloPersonalGroupMemberModel)
+          .values(
+            plan.upsertMembers.map((member) => ({
+              id: createId(),
+              workspaceId,
+              inboxId,
+              groupId: event.groupId,
+              memberUid: member.uid,
+              displayName: member.displayName,
+              zaloName: member.zaloName,
+              avatar: member.avatar,
+              role: member.role,
+              syncedAt: null,
+              lastEventAt: eventAt,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: [
+              zaloPersonalGroupMemberModel.inboxId,
+              zaloPersonalGroupMemberModel.groupId,
+              zaloPersonalGroupMemberModel.memberUid,
+            ],
+            set: {
+              displayName: sql`excluded."displayName"`,
+              zaloName: sql`excluded."zaloName"`,
+              avatar: sql`excluded."avatar"`,
+              role: sql`excluded."role"`,
+              lastEventAt: sql`excluded."lastEventAt"`,
+              updatedAt: now,
+            },
+            setWhere: sql`${zaloPersonalGroupMemberModel.lastEventAt} IS NULL OR ${zaloPersonalGroupMemberModel.lastEventAt} <= ${eventAt}`,
+          })
+      }
+
+      if (
+        plan.contact.firstName !== undefined ||
+        plan.contact.avatar !== undefined
+      ) {
+        const [contactInbox] = await tx
+          .select({ contactId: contactInboxModel.contactId })
+          .from(contactInboxModel)
+          .where(
+            and(
+              eq(contactInboxModel.inboxId, inboxId),
+              eq(
+                contactInboxModel.sourceId,
+                `${GROUP_CONTACT_SOURCE_PREFIX}${event.groupId}`,
+              ),
+            ),
+          )
+          .limit(1)
+        if (contactInbox) {
+          await tx
+            .update(contactModel)
+            .set(plan.contact)
+            .where(eq(contactModel.id, contactInbox.contactId))
+          changedContactId = contactInbox.contactId
+        }
+      }
+    })
+
+    if (changedContactId) {
+      try {
+        await invalidateCacheByTags([
+          "contacts",
+          `contacts:${workspaceId}`,
+          `contacts:${changedContactId}`,
+        ])
+      } catch (err) {
+        logger.warn(
+          { err, workspaceId, contactId: changedContactId },
+          "Zalo group event contact cache invalidation failed",
+        )
+      }
+    }
+
+    return {
+      status: "applied",
+      groupId: event.groupId,
+      needsReconcile: plan.group.needsReconcile,
+    }
   },
 
   markGroupNotFound: async (input: {

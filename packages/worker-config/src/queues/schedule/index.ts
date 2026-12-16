@@ -42,6 +42,7 @@ export const ScheduleJobData = {
   scanAiHandoverBulkRuns: "scanAiHandoverBulkRuns",
   reconcileMetaCatalogSyncs: "reconcileMetaCatalogSyncs",
   restoreZaloPersonalSessions: "restoreZaloPersonalSessions",
+  reconcileZaloPersonalGroups: "reconcileZaloPersonalGroups",
   purgeCoexistStaging: "purgeCoexistStaging",
   purgeWhatsappSignupSessions: "purgeWhatsappSignupSessions",
   purgeExpiredConnectSessions: "purgeExpiredConnectSessions",
@@ -288,6 +289,11 @@ export type ScheduleJobRestoreZaloPersonalSessions = {
   data: Record<string, never>
 }
 
+export type ScheduleJobReconcileZaloPersonalGroups = {
+  type: typeof ScheduleJobData.reconcileZaloPersonalGroups
+  data: Record<string, never>
+}
+
 export type ScheduleJobReconcileMac = {
   type: typeof ScheduleJobData.reconcileMac
   data: Record<string, never>
@@ -485,6 +491,7 @@ export type ScheduleJobData =
   | ScheduleJobScanAiHandoverBulkRuns
   | ScheduleJobReconcileMetaCatalogSyncs
   | ScheduleJobRestoreZaloPersonalSessions
+  | ScheduleJobReconcileZaloPersonalGroups
   | ScheduleJobPurgeCoexistStaging
   | ScheduleJobPurgeWhatsappSignupSessions
   | ScheduleJobPurgeExpiredConnectSessions

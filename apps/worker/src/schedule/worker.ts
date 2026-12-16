@@ -54,13 +54,14 @@ import { purgeWhatsappSignupSessions } from "./handlers/purge-whatsapp-signup-se
 import { purgeWorkspaces } from "./handlers/purge-workspaces"
 import { reconcileBroadcasts } from "./handlers/reconcile-broadcasts"
 import { reconcileMetaCatalogSyncs } from "./handlers/reconcile-meta-catalog-syncs"
+import { reconcileZaloPersonalGroupsSweep } from "./handlers/reconcile-zalo-personal-groups"
 import { reconcileTenants } from "./handlers/reconcile-tenants"
 import { redispatchInboundWebhookRequests } from "./handlers/redispatch-inbound-webhook-requests"
 import { redispatchTemplateJobs } from "./handlers/redispatch-template-jobs"
 import { refreshChannelTokens } from "./handlers/refresh-channel-tokens"
 import { registerSchedules } from "./handlers/register-schedules"
-import { restoreZaloPersonalSessions } from "./handlers/restore-zalo-personal-sessions"
 import { resumeExpiredAiPauses } from "./handlers/resume-expired-ai-pauses"
+import { restoreZaloPersonalSessions } from "./handlers/restore-zalo-personal-sessions"
 import { scanAbandonedCarts } from "./handlers/scan-abandoned-carts"
 import { scanAiHandoverBulkRuns } from "./handlers/scan-ai-handover-bulk-runs"
 import { scanAppointmentReminders } from "./handlers/scan-appointment-reminders"
@@ -215,6 +216,10 @@ async function startScheduleWorker() {
 
             case ScheduleJobData.restoreZaloPersonalSessions:
               await restoreZaloPersonalSessions()
+              return
+
+            case ScheduleJobData.reconcileZaloPersonalGroups:
+              await reconcileZaloPersonalGroupsSweep()
               return
 
             case ScheduleJobData.purgeCoexistStaging:
