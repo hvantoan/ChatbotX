@@ -95,6 +95,7 @@ export type ZaloPersonalGroupRow = {
   syncedAt: Date | null
   lastEventAt: Date | null
   snapshotStartedAt: Date | null
+  metadataEventAt: Date | null
 }
 
 const sortMembers = <
@@ -146,6 +147,7 @@ export const zaloPersonalGroupService = {
             syncedAt: null,
             lastEventAt: null,
             snapshotStartedAt: null,
+            metadataEventAt: null,
           })),
         )
         .onConflictDoUpdate({
@@ -233,6 +235,7 @@ export const zaloPersonalGroupService = {
         syncedAt: snapshotAt,
         lastEventAt: null,
         snapshotStartedAt,
+        metadataEventAt: null,
       }
       const [appliedGroup] = await tx
         .insert(zaloPersonalGroupModel)
@@ -251,12 +254,18 @@ export const zaloPersonalGroupService = {
             creatorId: snapshot.group.creatorId ?? null,
             adminIds: snapshot.group.adminIds,
             membershipStatus: "active",
-            needsReconcile: false,
+            /**
+             * Snapshot từng phần không chứng minh được roster đầy đủ nên không
+             * được xoá cờ cần reconcile đang chờ.
+             */
+            needsReconcile: snapshot.group.isTruncated
+              ? sql`${zaloPersonalGroupModel.needsReconcile}`
+              : false,
             syncedAt: snapshotAt,
             snapshotStartedAt,
             updatedAt: snapshotAt,
           },
-          setWhere: sql`(${zaloPersonalGroupModel.lastEventAt} IS NULL OR ${zaloPersonalGroupModel.lastEventAt} <= ${snapshotStartedAt}) AND (${zaloPersonalGroupModel.snapshotStartedAt} IS NULL OR ${zaloPersonalGroupModel.snapshotStartedAt} <= ${snapshotStartedAt})`,
+          setWhere: sql`(${zaloPersonalGroupModel.lastEventAt} IS NULL OR ${zaloPersonalGroupModel.lastEventAt} <= ${snapshotStartedAt}) AND (${zaloPersonalGroupModel.metadataEventAt} IS NULL OR ${zaloPersonalGroupModel.metadataEventAt} <= ${snapshotStartedAt}) AND (${zaloPersonalGroupModel.snapshotStartedAt} IS NULL OR ${zaloPersonalGroupModel.snapshotStartedAt} <= ${snapshotStartedAt})`,
         })
         .returning({ id: zaloPersonalGroupModel.id })
       if (!appliedGroup) {
@@ -390,6 +399,7 @@ export const zaloPersonalGroupService = {
           isTruncated: group.isTruncated,
           needsReconcile: group.needsReconcile,
           lastEventAt: group.lastEventAt,
+          metadataEventAt: group.metadataEventAt,
           snapshotStartedAt: group.snapshotStartedAt,
         },
         members: memberRows.map((member) => ({
@@ -398,6 +408,7 @@ export const zaloPersonalGroupService = {
           zaloName: member.zaloName,
           avatar: member.avatar,
           role: member.role,
+          syncedAt: member.syncedAt,
         })),
       })
       status = plan.status
@@ -416,7 +427,8 @@ export const zaloPersonalGroupService = {
             returnedCount: plan.group.returnedCount,
             needsReconcile: plan.group.needsReconcile,
             membershipStatus: plan.group.membershipStatus,
-            lastEventAt: eventAt,
+            lastEventAt: plan.group.lastEventAt,
+            metadataEventAt: plan.group.metadataEventAt,
             updatedAt: now,
           })
           .where(scopedGroup)
@@ -473,6 +485,30 @@ export const zaloPersonalGroupService = {
               },
               setWhere: sql`${zaloPersonalGroupMemberModel.lastEventAt} IS NULL OR ${zaloPersonalGroupMemberModel.lastEventAt} <= ${eventAt}`,
             })
+        }
+      } else {
+        /**
+         * Sự kiện bị bỏ vẫn phải ghi lại yêu cầu sửa (cờ reconcile) và mốc
+         * metadata nếu nó được chấp nhận, nhưng không đụng mốc roster.
+         */
+        const metadataChanged =
+          (plan.group.metadataEventAt?.getTime() ?? null) !==
+          (group.metadataEventAt?.getTime() ?? null)
+        const patch: {
+          needsReconcile?: boolean
+          metadataEventAt?: Date | null
+        } = {}
+        if (plan.group.needsReconcile !== group.needsReconcile) {
+          patch.needsReconcile = plan.group.needsReconcile
+        }
+        if (metadataChanged) {
+          patch.metadataEventAt = plan.group.metadataEventAt
+        }
+        if (Object.keys(patch).length > 0) {
+          await tx
+            .update(zaloPersonalGroupModel)
+            .set({ ...patch, updatedAt: now })
+            .where(scopedGroup)
         }
       }
 
@@ -559,6 +595,10 @@ export const zaloPersonalGroupService = {
                 or(
                   isNull(zaloPersonalGroupModel.lastEventAt),
                   lte(zaloPersonalGroupModel.lastEventAt, lookupAt),
+                ),
+                or(
+                  isNull(zaloPersonalGroupModel.metadataEventAt),
+                  lte(zaloPersonalGroupModel.metadataEventAt, lookupAt),
                 ),
                 or(
                   isNull(zaloPersonalGroupModel.snapshotStartedAt),

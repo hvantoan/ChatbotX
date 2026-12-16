@@ -39,6 +39,7 @@ const tables = vi.hoisted(() => {
       "workspaceId",
       "lastEventAt",
       "snapshotStartedAt",
+      "metadataEventAt",
     ]),
     member: make("ZaloPersonalGroupMember", [
       "inboxId",
@@ -252,7 +253,9 @@ describe("zaloPersonalGroupService", () => {
       syncedAt,
       lastEventAt: null,
       snapshotStartedAt,
+      metadataEventAt: null,
     })
+    expect(groupCall?.config.set.needsReconcile).not.toBe(false)
     expect(groupCall?.config.target).toEqual([
       tables.group.inboxId,
       tables.group.groupId,
@@ -356,6 +359,7 @@ describe("zaloPersonalGroupService", () => {
     expect(mocks.deleteCalls).toHaveLength(1)
     expect(mocks.notInArrayCalls).toHaveLength(0)
     expect(mocks.orCalls).toHaveLength(1)
+    expect(mocks.insertCalls[0]?.config.set.needsReconcile).toBe(false)
   })
 
   test("upsertSyncedGroups writes all not-null columns explicitly and keeps snapshot state", async () => {
@@ -515,6 +519,7 @@ describe("zaloPersonalGroupService", () => {
           syncedAt: null,
           lastEventAt: null,
           snapshotStartedAt: null,
+          metadataEventAt: null,
         },
       ],
       [],
@@ -540,6 +545,161 @@ describe("zaloPersonalGroupService", () => {
     expect(mocks.updateWhere).toHaveBeenCalledTimes(1)
     expect(mocks.insertCalls).toHaveLength(1)
     expect(mocks.insertCalls[0]?.table).toBe(tables.member)
+  })
+
+  test("applyGroupEvent persists needsReconcile for an out-of-order roster event", async () => {
+    mocks.txSelectResults.push(
+      [
+        {
+          id: "grp-1",
+          workspaceId: "ws-1",
+          inboxId: "inbox-1",
+          groupId: "g-1",
+          name: "Team",
+          avatar: null,
+          totalMember: 3,
+          returnedCount: 3,
+          isTruncated: false,
+          creatorId: "u-owner",
+          adminIds: [],
+          membershipStatus: "active",
+          needsReconcile: false,
+          syncedAt: new Date("2026-12-16T01:00:00.000Z"),
+          lastEventAt: new Date("2026-12-16T03:00:00.000Z"),
+          snapshotStartedAt: null,
+          metadataEventAt: null,
+        },
+      ],
+      [],
+    )
+
+    const result = await zaloPersonalGroupService.applyGroupEvent({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      accountUid: "u-owner",
+      event: {
+        type: "remove_member",
+        groupId: "g-1",
+        updateMembers: [{ uid: "u-mai" }],
+        time: new Date("2026-12-16T02:00:00.000Z"),
+      },
+    })
+
+    expect(result.status).toBe("out_of_order")
+    expect(result.needsReconcile).toBe(true)
+    const patch = mocks.updateSet.mock.calls.at(-1)?.[0] as Record<
+      string,
+      unknown
+    >
+    expect(patch.needsReconcile).toBe(true)
+    expect(patch).not.toHaveProperty("lastEventAt")
+    expect(patch).not.toHaveProperty("metadataEventAt")
+    expect(mocks.deleteCalls).toHaveLength(0)
+    expect(mocks.insertCalls).toHaveLength(0)
+  })
+
+  test("applyGroupEvent persists needsReconcile for a superseded truncated-roster event", async () => {
+    mocks.txSelectResults.push(
+      [
+        {
+          id: "grp-1",
+          workspaceId: "ws-1",
+          inboxId: "inbox-1",
+          groupId: "g-1",
+          name: "Team",
+          avatar: null,
+          totalMember: 850,
+          returnedCount: 200,
+          isTruncated: true,
+          creatorId: "u-owner",
+          adminIds: [],
+          membershipStatus: "active",
+          needsReconcile: false,
+          syncedAt: new Date("2026-12-16T02:30:00.000Z"),
+          lastEventAt: null,
+          snapshotStartedAt: new Date("2026-12-16T02:30:00.000Z"),
+          metadataEventAt: null,
+        },
+      ],
+      [],
+    )
+
+    const result = await zaloPersonalGroupService.applyGroupEvent({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      accountUid: "u-owner",
+      event: {
+        type: "remove_member",
+        groupId: "g-1",
+        updateMembers: [{ uid: "u-mai" }],
+        time: new Date("2026-12-16T02:00:00.000Z"),
+      },
+    })
+
+    expect(result.status).toBe("ignored")
+    expect(result.reason).toBe("superseded_by_snapshot")
+    expect(result.needsReconcile).toBe(true)
+    const patch = mocks.updateSet.mock.calls.at(-1)?.[0] as Record<
+      string,
+      unknown
+    >
+    expect(patch.needsReconcile).toBe(true)
+    expect(patch).not.toHaveProperty("lastEventAt")
+    expect(mocks.deleteCalls).toHaveLength(0)
+    expect(mocks.insertCalls).toHaveLength(0)
+  })
+
+  test("applyGroupEvent persists the metadata watermark for a superseded rename", async () => {
+    const eventAt = new Date("2026-12-16T02:00:00.000Z")
+    mocks.txSelectResults.push(
+      [
+        {
+          id: "grp-1",
+          workspaceId: "ws-1",
+          inboxId: "inbox-1",
+          groupId: "g-1",
+          name: "Team",
+          avatar: null,
+          totalMember: 3,
+          returnedCount: 3,
+          isTruncated: false,
+          creatorId: "u-owner",
+          adminIds: [],
+          membershipStatus: "active",
+          needsReconcile: false,
+          syncedAt: new Date("2026-12-16T02:30:00.000Z"),
+          lastEventAt: new Date("2026-12-16T01:00:00.000Z"),
+          snapshotStartedAt: new Date("2026-12-16T02:30:00.000Z"),
+          metadataEventAt: null,
+        },
+      ],
+      [],
+    )
+
+    const result = await zaloPersonalGroupService.applyGroupEvent({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      accountUid: "u-owner",
+      event: {
+        type: "update",
+        groupId: "g-1",
+        groupName: "   ",
+        updateMembers: [],
+        time: eventAt,
+      },
+    })
+
+    expect(result.status).toBe("ignored")
+    expect(result.reason).toBe("superseded_by_snapshot")
+    const patch = mocks.updateSet.mock.calls.at(-1)?.[0] as Record<
+      string,
+      unknown
+    >
+    expect(patch.metadataEventAt).toEqual(eventAt)
+    expect(patch).not.toHaveProperty("lastEventAt")
+    expect(patch).not.toHaveProperty("name")
+    expect(mocks.insertCalls).toHaveLength(0)
+    expect(mocks.deleteCalls).toHaveLength(0)
   })
 
   test("applyGroupEvent ignores an unknown group without writing", async () => {
@@ -574,10 +734,11 @@ describe("zaloPersonalGroupService", () => {
       snapshotStartedAt: lookupAt,
     })
 
-    expect(mocks.lteCalls).toHaveLength(2)
+    expect(mocks.lteCalls).toHaveLength(3)
     expect(mocks.lteCalls[0]?.[1]).toBe(lookupAt)
     expect(mocks.lteCalls[1]?.[1]).toBe(lookupAt)
-    expect(mocks.orCalls).toHaveLength(2)
-    expect(mocks.isNullCalls).toHaveLength(2)
+    expect(mocks.lteCalls[2]?.[1]).toBe(lookupAt)
+    expect(mocks.orCalls).toHaveLength(3)
+    expect(mocks.isNullCalls).toHaveLength(3)
   })
 })

@@ -45,7 +45,10 @@ export type ZaloPersonalGroupEventCurrentGroup = {
   totalMember: number
   isTruncated: boolean
   needsReconcile: boolean
+  /** Mốc sự kiện roster gần nhất (join/leave/quản trị/đổi owner), không tính đổi tên/ảnh. */
   lastEventAt: Date | null
+  /** Mốc sự kiện metadata (tên/ảnh nhóm) gần nhất đã áp vào contact. */
+  metadataEventAt: Date | null
   /** Mốc bắt đầu snapshot gần nhất; snapshot mới hơn sự kiện thì sự kiện đã cũ. */
   snapshotStartedAt: Date | null
 }
@@ -56,6 +59,8 @@ export type ZaloPersonalGroupEventCurrentMember = {
   zaloName: string
   avatar: string | null
   role: ZaloPersonalGroupRole
+  /** Lần xác nhận gần nhất bởi snapshot; dòng kế thừa từ snapshot cũ có mốc cũ hơn. */
+  syncedAt: Date | null
 }
 
 export type ZaloPersonalGroupEventPlannedMember = {
@@ -78,6 +83,8 @@ export type ZaloPersonalGroupEventPlan = {
     returnedCount: number
     needsReconcile: boolean
     membershipStatus: ZaloPersonalGroupMembershipStatus
+    lastEventAt: Date | null
+    metadataEventAt: Date | null
   }
   upsertMembers: ZaloPersonalGroupEventPlannedMember[]
   deleteMembers: string[]
@@ -108,7 +115,8 @@ const trimmed = (value: string | undefined): string | undefined => {
 /**
  * Tính trạng thái kế tiếp của một nhóm và roster từ một sự kiện nhóm, không
  * chạm DB. Hàm thuần để test được toàn bộ ánh xạ sự kiện (idempotent replay,
- * event cũ, placeholder, creator rời nhóm, kẹp `totalMember`).
+ * event cũ, placeholder, creator rời nhóm, kẹp `totalMember`, watermark roster
+ * và watermark metadata tách riêng).
  */
 export const planZaloPersonalGroupEvent = (input: {
   event: ZaloPersonalGroupEventInput
@@ -117,12 +125,17 @@ export const planZaloPersonalGroupEvent = (input: {
   members: ZaloPersonalGroupEventCurrentMember[]
 }): ZaloPersonalGroupEventPlan => {
   const { event, accountUid, group } = input
+  const eventAt = event.time.getTime()
   const rosterEvent = ROSTER_EVENT_KINDS.has(event.type)
+  const metadataEvent =
+    event.type === "update" || event.type === "update_avatar"
   const ignored = (
     reason: string,
     options?: {
       needsReconcile?: boolean
       contact?: { firstName?: string; avatar?: string }
+      metadataEventAt?: Date
+      lastEventAt?: Date
     },
   ): ZaloPersonalGroupEventPlan => ({
     status: "ignored",
@@ -136,6 +149,8 @@ export const planZaloPersonalGroupEvent = (input: {
       returnedCount: input.members.length,
       needsReconcile: options?.needsReconcile ?? group.needsReconcile,
       membershipStatus: group.membershipStatus,
+      lastEventAt: options?.lastEventAt ?? group.lastEventAt,
+      metadataEventAt: options?.metadataEventAt ?? group.metadataEventAt,
     },
     upsertMembers: [],
     deleteMembers: [],
@@ -155,41 +170,25 @@ export const planZaloPersonalGroupEvent = (input: {
     return ignored("membership_status")
   }
   /**
-   * Sự kiện cũ hơn mốc đã lưu: không áp dụng (một thay đổi cũ sẽ đè dữ liệu
-   * mới), nhưng roster có thể đã lệch nên xếp reconcile.
+   * Roster chỉ xếp thứ tự theo mốc sự kiện roster: một lần đổi tên/ảnh đến
+   * trước không được làm một sự kiện rời nhóm (dù cũ hơn) bị bỏ.
    */
-  if (group.lastEventAt && event.time.getTime() < group.lastEventAt.getTime()) {
+  if (
+    rosterEvent &&
+    group.lastEventAt &&
+    eventAt < group.lastEventAt.getTime()
+  ) {
     return {
-      ...ignored("out_of_order", {
-        needsReconcile: rosterEvent || group.needsReconcile,
-      }),
+      ...ignored("out_of_order", { needsReconcile: true }),
       status: "out_of_order",
     }
   }
-  /**
-   * Snapshot hoàn tất sau thời điểm sự kiện thì dữ liệu snapshot đã mới hơn
-   * roster delta này (ví dụ join 10:01, snapshot 10:03 không còn người đó):
-   * bỏ phần roster, nhưng Contact không do snapshot ghi nên tên/ảnh vẫn áp.
-   */
   if (
-    group.snapshotStartedAt &&
-    event.time.getTime() < group.snapshotStartedAt.getTime()
+    metadataEvent &&
+    group.metadataEventAt &&
+    eventAt < group.metadataEventAt.getTime()
   ) {
-    const staleContact: { firstName?: string; avatar?: string } = {}
-    if (event.type === "update" && trimmed(event.groupName)) {
-      staleContact.firstName = trimmed(event.groupName)
-    }
-    if (
-      (event.type === "update" || event.type === "update_avatar") &&
-      trimmed(event.avatar)
-    ) {
-      staleContact.avatar = trimmed(event.avatar)
-    }
-    return ignored("superseded_by_snapshot", {
-      needsReconcile:
-        group.needsReconcile || (rosterEvent && group.isTruncated),
-      contact: staleContact,
-    })
+    return { ...ignored("out_of_order"), status: "out_of_order" }
   }
 
   const membersByUid = new Map(
@@ -204,6 +203,8 @@ export const planZaloPersonalGroupEvent = (input: {
   let adminIds = [...group.adminIds]
   let membershipStatus: ZaloPersonalGroupMembershipStatus = "active"
   let needsReconcile = group.needsReconcile || rejoined
+  let lastEventAt = group.lastEventAt
+  let metadataEventAt = group.metadataEventAt
   let added = 0
   let removed = 0
 
@@ -235,6 +236,7 @@ export const planZaloPersonalGroupEvent = (input: {
         zaloName: resolvedName,
         avatar: memberAvatar ?? null,
         role: resolveRole(member.uid, newRole),
+        syncedAt: null,
       })
       added += 1
       touched.add(member.uid)
@@ -282,91 +284,195 @@ export const planZaloPersonalGroupEvent = (input: {
     }
   }
 
-  const listedUids = event.updateMembers.map((member) => member.uid)
-
-  switch (event.type) {
-    case "join": {
-      for (const member of event.updateMembers) {
-        upsertMember(member, "member")
-      }
-      break
+  /**
+   * Dòng đã được snapshot gần nhất xác nhận (trả về trong roster), hoặc được
+   * xác nhận muộn hơn chính sự kiện, thì sự kiện cũ hơn không được xoá. Dòng kế
+   * thừa từ snapshot từng phần (không được trả về lần này) vẫn bị một sự kiện
+   * mới hơn lần xác nhận cuối của nó loại bỏ.
+   */
+  const protectedBySnapshot = (uid: string): boolean => {
+    const row = membersByUid.get(uid)
+    if (!row?.syncedAt) {
+      return false
     }
-    case "leave":
-    case "remove_member":
-    case "block_member": {
-      const unknownDepartures = listedUids.filter(
-        (uid) => !membersByUid.has(uid),
-      )
-      for (const uid of listedUids) {
-        removeMember(uid)
-      }
-      /** Roster từng phần có thể không có dòng của người rời: vẫn phải gỡ admin. */
-      adminIds = adminIds.filter((uid) => !listedUids.includes(uid))
-      if (listedUids.includes(accountUid)) {
-        membershipStatus = "left"
-      }
-      if (unknownDepartures.length > 0) {
+    if (
+      group.snapshotStartedAt &&
+      row.syncedAt.getTime() >= group.snapshotStartedAt.getTime()
+    ) {
+      return true
+    }
+    return eventAt < row.syncedAt.getTime()
+  }
+
+  const applyDeparture = (uids: string[]) => {
+    const unknownDepartures = uids.filter((uid) => !membersByUid.has(uid))
+    const adminKeyBefore = adminIds.join("\u0000")
+    const creatorBefore = creatorId
+    for (const uid of uids) {
+      removeMember(uid)
+    }
+    /** Roster từng phần có thể không có dòng của người rời: vẫn phải gỡ admin. */
+    adminIds = adminIds.filter((uid) => !uids.includes(uid))
+    if (uids.includes(accountUid)) {
+      membershipStatus = "left"
+    }
+    if (creatorId && uids.includes(creatorId)) {
+      const nextCreatorId = trimmed(event.creatorId)
+      if (nextCreatorId && nextCreatorId !== creatorId) {
+        applyCreatorChange(nextCreatorId)
+      } else {
+        creatorId = null
         needsReconcile = true
       }
-      if (creatorId && listedUids.includes(creatorId)) {
-        const nextCreatorId = trimmed(event.creatorId)
-        if (nextCreatorId && nextCreatorId !== creatorId) {
-          applyCreatorChange(nextCreatorId)
-        } else {
-          creatorId = null
-          needsReconcile = true
-        }
-      }
-      break
     }
-    case "add_admin": {
-      for (const uid of listedUids) {
-        if (uid !== creatorId && !adminIds.includes(uid)) {
-          adminIds.push(uid)
-        }
-        upsertMember({ uid, displayName: undefined }, "admin")
-        const member = membersByUid.get(uid)
-        if (member) {
-          member.role = resolveRole(uid, "admin")
-        }
+    const changed =
+      deleted.size > 0 ||
+      adminIds.join("\u0000") !== adminKeyBefore ||
+      creatorId !== creatorBefore ||
+      membershipStatus === "left"
+    return { unknownDepartures, changed }
+  }
+
+  const listedUids = event.updateMembers.map((member) => member.uid)
+  const supersededBySnapshot = Boolean(
+    group.snapshotStartedAt && eventAt < group.snapshotStartedAt.getTime(),
+  )
+
+  /** Sự kiện metadata: đổi tên/ảnh nhóm, không bao giờ đổi watermark roster. */
+  if (metadataEvent) {
+    const nextName = trimmed(event.groupName)
+    const nextAvatar = trimmed(event.avatar)
+    if (supersededBySnapshot) {
+      /**
+       * Cả tên/ảnh nhóm trong DB đã mới hơn sự kiện (snapshot ghi đè), nhưng
+       * Contact không do snapshot ghi nên vẫn cập nhật contact theo mốc metadata.
+       */
+      const staleContact: { firstName?: string; avatar?: string } = {}
+      if (event.type === "update" && nextName) {
+        staleContact.firstName = nextName
       }
-      break
-    }
-    case "remove_admin": {
-      for (const uid of listedUids) {
-        adminIds = adminIds.filter((adminId) => adminId !== uid)
-        const member = membersByUid.get(uid)
-        if (member) {
-          member.role = resolveRole(uid, "member")
-          touched.add(uid)
-        }
+      if (nextAvatar) {
+        staleContact.avatar = nextAvatar
       }
-      break
+      return ignored("superseded_by_snapshot", {
+        contact: staleContact,
+        metadataEventAt: event.time,
+      })
     }
-    case "update": {
-      const nextName = trimmed(event.groupName)
+    if (event.type === "update") {
       if (nextName && nextName !== name) {
         name = nextName
         contact.firstName = nextName
       }
-      const nextAvatar = trimmed(event.avatar)
       if (nextAvatar && nextAvatar !== avatar) {
         avatar = nextAvatar
         contact.avatar = nextAvatar
       }
-      applyCreatorChange(trimmed(event.creatorId))
-      break
-    }
-    case "update_avatar": {
-      const nextAvatar = trimmed(event.avatar)
-      if (nextAvatar && nextAvatar !== avatar) {
-        avatar = nextAvatar
-        contact.avatar = nextAvatar
+      const nextCreatorId = trimmed(event.creatorId)
+      if (nextCreatorId && nextCreatorId !== creatorId) {
+        const previousCreator = creatorId
+        creatorId = nextCreatorId
+        if (previousCreator) {
+          const previousMember = membersByUid.get(previousCreator)
+          if (previousMember) {
+            previousMember.role = adminIds.includes(previousCreator)
+              ? "admin"
+              : "member"
+            touched.add(previousCreator)
+          }
+        }
+        upsertMember({ uid: nextCreatorId }, "owner")
+        const nextMember = membersByUid.get(nextCreatorId)
+        if (nextMember) {
+          nextMember.role = "owner"
+        }
+        lastEventAt = event.time
       }
-      break
+    } else if (nextAvatar && nextAvatar !== avatar) {
+      avatar = nextAvatar
+      contact.avatar = nextAvatar
     }
-    default:
-      return ignored(event.type)
+    metadataEventAt = event.time
+  } else if (rosterEvent) {
+    if (supersededBySnapshot) {
+      if (
+        event.type === "leave" ||
+        event.type === "remove_member" ||
+        event.type === "block_member"
+      ) {
+        /**
+         * Chỉ dòng kế thừa (snapshot từng phần không trả về) mới bị sự kiện cũ
+         * hơn snapshot loại bỏ; dòng snapshot đã xác nhận và chính tài khoản
+         * (snapshot chứng minh còn trong nhóm) được giữ.
+         */
+        const removable = listedUids.filter(
+          (uid) => uid !== accountUid && !protectedBySnapshot(uid),
+        )
+        const { unknownDepartures, changed } = applyDeparture(removable)
+        if (!changed) {
+          return ignored("superseded_by_snapshot", {
+            needsReconcile:
+              group.needsReconcile ||
+              (group.isTruncated && unknownDepartures.length > 0),
+          })
+        }
+        lastEventAt = event.time
+        if (group.isTruncated && unknownDepartures.length > 0) {
+          needsReconcile = true
+        }
+      } else {
+        return ignored("superseded_by_snapshot", {
+          needsReconcile: group.needsReconcile || group.isTruncated,
+        })
+      }
+    } else {
+      switch (event.type) {
+        case "join": {
+          for (const member of event.updateMembers) {
+            upsertMember(member, "member")
+          }
+          break
+        }
+        case "leave":
+        case "remove_member":
+        case "block_member": {
+          const { unknownDepartures } = applyDeparture(listedUids)
+          if (unknownDepartures.length > 0) {
+            needsReconcile = true
+          }
+          break
+        }
+        case "add_admin": {
+          for (const uid of listedUids) {
+            if (uid !== creatorId && !adminIds.includes(uid)) {
+              adminIds.push(uid)
+            }
+            upsertMember({ uid, displayName: undefined }, "admin")
+            const member = membersByUid.get(uid)
+            if (member) {
+              member.role = resolveRole(uid, "admin")
+            }
+          }
+          break
+        }
+        case "remove_admin": {
+          for (const uid of listedUids) {
+            adminIds = adminIds.filter((adminId) => adminId !== uid)
+            const member = membersByUid.get(uid)
+            if (member) {
+              member.role = resolveRole(uid, "member")
+              touched.add(uid)
+            }
+          }
+          break
+        }
+        default:
+          return ignored(event.type)
+      }
+      lastEventAt = event.time
+    }
+  } else {
+    return ignored(event.type)
   }
 
   if (membershipStatus !== "active") {
@@ -383,7 +489,13 @@ export const planZaloPersonalGroupEvent = (input: {
   for (const uid of touched) {
     const member = membersByUid.get(uid)
     if (member) {
-      upsertMembers.push(member)
+      upsertMembers.push({
+        uid: member.uid,
+        displayName: member.displayName,
+        zaloName: member.zaloName,
+        avatar: member.avatar,
+        role: member.role,
+      })
     }
   }
 
@@ -398,6 +510,8 @@ export const planZaloPersonalGroupEvent = (input: {
       returnedCount,
       needsReconcile,
       membershipStatus,
+      lastEventAt,
+      metadataEventAt,
     },
     upsertMembers,
     deleteMembers: [...deleted],

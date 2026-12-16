@@ -22,6 +22,7 @@ const group = (
   isTruncated: false,
   needsReconcile: false,
   lastEventAt: EARLIER,
+  metadataEventAt: null,
   snapshotStartedAt: null,
   ...overrides,
 })
@@ -35,6 +36,7 @@ const member = (
   zaloName: uid,
   avatar: null,
   role: "member",
+  syncedAt: null,
   ...overrides,
 })
 
@@ -368,17 +370,166 @@ describe("planZaloPersonalGroupEvent", () => {
 
     expect(result.status).toBe("ignored")
     expect(result.contact).toEqual({ firstName: "Tên mới" })
+    expect(result.group.metadataEventAt?.getTime()).toBe(EARLIER.getTime())
+    expect(result.group.name).toBe("Nhóm A")
   })
 
-  test("a departure seen after a newer rename is discarded but triggers a repair", () => {
-    const leave = plan(
+  test("a rename does not make an older departure stale", () => {
+    const renamed = plan(
+      event({ type: "update", groupName: "Nhóm B", time: EVENT_TIME }),
+      { group: { lastEventAt: null } },
+    )
+    expect(renamed.status).toBe("applied")
+    expect(renamed.group.lastEventAt).toBeNull()
+    expect(renamed.group.metadataEventAt?.getTime()).toBe(EVENT_TIME.getTime())
+
+    const departure = plan(
       event({ type: "leave", updateMembers: [{ uid: "u-3" }], time: EARLIER }),
-      { group: { lastEventAt: EVENT_TIME } },
+      {
+        group: {
+          lastEventAt: renamed.group.lastEventAt,
+          metadataEventAt: renamed.group.metadataEventAt,
+        },
+      },
     )
 
-    expect(leave.status).toBe("out_of_order")
-    expect(leave.deleteMembers).toEqual([])
-    expect(leave.group.needsReconcile).toBe(true)
+    expect(departure.status).toBe("applied")
+    expect(departure.deleteMembers).toEqual(["u-3"])
+    expect(departure.group.lastEventAt?.getTime()).toBe(EARLIER.getTime())
+  })
+
+  test("two independent roster events keep their relative ordering", () => {
+    const joined = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-9", displayName: "Mai" }],
+        time: EVENT_TIME,
+      }),
+      { group: { lastEventAt: null } },
+    )
+    const lateLeave = plan(
+      event({ type: "leave", updateMembers: [{ uid: "u-3" }], time: EARLIER }),
+      { group: { lastEventAt: joined.group.lastEventAt } },
+    )
+
+    expect(lateLeave.status).toBe("out_of_order")
+    expect(lateLeave.deleteMembers).toEqual([])
+    expect(lateLeave.group.needsReconcile).toBe(true)
+  })
+
+  test("a truncated snapshot leaves carried-forward rows removable by an older departure", () => {
+    const members = baseMembers().map((row) =>
+      row.uid === "u-3"
+        ? { ...row, syncedAt: EVENT_TIME }
+        : { ...row, syncedAt: new Date("2026-12-15T00:00:00.000Z") },
+    )
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-admin" }, { uid: "u-3" }],
+        time: EARLIER,
+      }),
+      {
+        group: { snapshotStartedAt: EVENT_TIME, isTruncated: true },
+        members,
+      },
+    )
+
+    expect(result.status).toBe("applied")
+    expect(result.deleteMembers).toEqual(["u-admin"])
+    expect(result.group.returnedCount).toBe(2)
+    expect(result.group.totalMember).toBe(2)
+    expect(result.group.needsReconcile).toBe(false)
+  })
+
+  test("a member confirmed by the snapshot is not removed by an older event", () => {
+    const members = baseMembers().map((row) =>
+      row.uid === "u-3" ? { ...row, syncedAt: EVENT_TIME } : row,
+    )
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-3" }],
+        time: EARLIER,
+      }),
+      {
+        group: { snapshotStartedAt: EVENT_TIME, isTruncated: true },
+        members,
+      },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.reason).toBe("superseded_by_snapshot")
+    expect(result.deleteMembers).toEqual([])
+    expect(result.group.needsReconcile).toBe(false)
+  })
+
+  test("a carried-forward row confirmed after the event is not removed", () => {
+    const members = baseMembers().map((row) =>
+      row.uid === "u-admin"
+        ? { ...row, syncedAt: new Date("2026-12-16T01:30:00.000Z") }
+        : row,
+    )
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-admin" }],
+        time: EARLIER,
+      }),
+      {
+        group: { snapshotStartedAt: EVENT_TIME, isTruncated: true },
+        members,
+      },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.deleteMembers).toEqual([])
+  })
+
+  test("two out-of-order renames leave the contact with the newer name", () => {
+    const laterTime = new Date("2026-12-16T02:01:00.000Z")
+    const newer = plan(
+      event({ type: "update", groupName: "Sales East", time: laterTime }),
+      { group: { metadataEventAt: null, snapshotStartedAt: null } },
+    )
+    expect(newer.status).toBe("applied")
+    expect(newer.contact).toEqual({ firstName: "Sales East" })
+
+    const older = plan(
+      event({ type: "update", groupName: "Sales", time: EVENT_TIME }),
+      {
+        group: {
+          metadataEventAt: newer.group.metadataEventAt,
+          snapshotStartedAt: null,
+        },
+      },
+    )
+
+    expect(older.status).toBe("out_of_order")
+    expect(older.contact).toEqual({})
+  })
+
+  test("a rename older than a newer applied rename is ignored for the contact", () => {
+    const snapshotAt = new Date("2026-12-16T02:02:00.000Z")
+    const laterTime = new Date("2026-12-16T02:01:00.000Z")
+    const newer = plan(
+      event({ type: "update", groupName: "Sales East", time: laterTime }),
+      { group: { metadataEventAt: null, snapshotStartedAt: snapshotAt } },
+    )
+    expect(newer.contact).toEqual({ firstName: "Sales East" })
+
+    const older = plan(
+      event({ type: "update", groupName: "Sales", time: EVENT_TIME }),
+      {
+        group: {
+          metadataEventAt: newer.group.metadataEventAt,
+          snapshotStartedAt: snapshotAt,
+        },
+      },
+    )
+
+    expect(older.status).toBe("out_of_order")
+    expect(older.contact).toEqual({})
   })
 
   test("a departure older than a newer event for the same member is discarded", () => {

@@ -161,18 +161,33 @@ Ordering and races:
   transaction that locks the group row**, so an overlapping join and removal see
   each other's committed roster instead of each planning from the same stale
   read.
-- An event older than the group's `lastEventAt` is discarded, and an event older
-  than the stored `snapshotStartedAt` (a snapshot completed after it) is also
-  discarded — a delayed join cannot put back a member a fresh snapshot already
-  excluded. Discarded roster deltas (and a departure of someone the stored
-  roster does not list) flag the group `needsReconcile` so the repair runs
-  without applying the stale change. Name/avatar still reach the group contact
-  in that case, because snapshots only write the group and member tables.
+- Events are ordered by two separate watermarks. `lastEventAt` tracks the last
+  **roster** event (join/leave/remove/block/admins/creator change); a rename or
+  avatar change never advances it, so a delayed departure is not made stale by
+  a newer rename. `metadataEventAt` tracks the last accepted **metadata** event
+  (rename/avatar) used for the group contact: an older rename never overwrites a
+  newer one, and a superseded rename still reaches the contact when no newer
+  rename was applied (snapshots write the group and member tables only, not the
+  contact).
+- A roster event older than `lastEventAt` is discarded, as is a join/admin
+  event older than the stored `snapshotStartedAt` (a snapshot completed after
+  it). For a departure older than a snapshot, the snapshot is authoritative only
+  for the rows it actually returned: rows it confirmed are kept, while
+  carried-forward rows (omitted by a truncated snapshot) are still removed if
+  the departure is newer than the row's last confirmation and never newer than
+  `lastEventAt`. Such a removal decrements `totalMember` by exactly one.
+- Discarded roster deltas (and a departure of someone the stored roster does
+  not list) set `needsReconcile` on the group — the flag is persisted even
+  though the event itself is not applied, so the enqueued reconcile selects the
+  group and repairs it.
+- A truncated snapshot does not clear a pending `needsReconcile` (it did not
+  verify the full roster); only a complete snapshot does.
 - Departures prune `adminIds` and clear `creatorId` from the event's own uid
   list, so a partial roster that omits the row still drops the admin/owner.
 - A 404 lookup (manual refresh or background reconcile) only marks the group
-  `not_found` while both its `lastEventAt` and `snapshotStartedAt` are not newer
-  than the moment the lookup started — a slow 404 cannot undo a rejoin.
+  `not_found` while `lastEventAt`, `metadataEventAt` and `snapshotStartedAt`
+  are not newer than the moment the lookup started — a slow 404 cannot undo a
+  rejoin. (The snapshot write guard applies the same three watermarks.)
 
 ## Reconcile
 

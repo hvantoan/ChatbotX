@@ -23,6 +23,7 @@ const groupRow = (
   syncedAt: new Date("2026-12-16T00:00:00.000Z"),
   lastEventAt: null,
   snapshotStartedAt: null,
+  metadataEventAt: null,
   ...overrides,
 })
 

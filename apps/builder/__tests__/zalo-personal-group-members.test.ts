@@ -115,6 +115,7 @@ const dbData = (overrides?: {
       syncedAt,
       lastEventAt: null,
       snapshotStartedAt: null,
+      metadataEventAt: null,
     },
     members: snapshot.members.map((member) => ({
       uid: member.uid,
