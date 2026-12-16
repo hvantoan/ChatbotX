@@ -175,7 +175,15 @@ Ordering and races:
   for the rows it actually returned: rows it confirmed are kept, while
   carried-forward rows (omitted by a truncated snapshot) are still removed if
   the departure is newer than the row's last confirmation and never newer than
-  `lastEventAt`. Such a removal decrements `totalMember` by exactly one.
+  `lastEventAt`. That removal is local roster cleanup of stale rows the
+  refreshed provider total already excludes, so it does not decrement
+  `totalMember`; real departures still do.
+- A rename/avatar event carrying an owner change applies that change only when
+  the event is newer than `lastEventAt` and not superseded by the snapshot (it
+  then advances `lastEventAt` to its own time). A stale owner change is dropped
+  — the owner and roles are left untouched, `lastEventAt` is never regressed,
+  and the group is flagged `needsReconcile` so a snapshot repairs ownership —
+  while the group name/avatar and contact still follow the metadata watermark.
 - Discarded roster deltas (and a departure of someone the stored roster does
   not list) set `needsReconcile` on the group — the flag is persisted even
   though the event itself is not applied, so the enqueued reconcile selects the

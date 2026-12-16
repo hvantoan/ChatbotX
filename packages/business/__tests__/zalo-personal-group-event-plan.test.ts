@@ -438,7 +438,7 @@ describe("planZaloPersonalGroupEvent", () => {
     expect(result.status).toBe("applied")
     expect(result.deleteMembers).toEqual(["u-admin"])
     expect(result.group.returnedCount).toBe(2)
-    expect(result.group.totalMember).toBe(2)
+    expect(result.group.totalMember).toBe(3)
     expect(result.group.needsReconcile).toBe(false)
   })
 
@@ -530,6 +530,164 @@ describe("planZaloPersonalGroupEvent", () => {
 
     expect(older.status).toBe("out_of_order")
     expect(older.contact).toEqual({})
+  })
+
+  test("a delayed rename cannot restore a departed owner or regress the roster watermark", () => {
+    const snapshotAt = new Date("2026-12-16T00:50:00.000Z")
+    const departure = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-owner" }],
+        creatorId: "u-3",
+        time: EVENT_TIME,
+      }),
+      {
+        accountUid: "u-me",
+        group: { snapshotStartedAt: snapshotAt, lastEventAt: null },
+      },
+    )
+    expect(departure.status).toBe("applied")
+    expect(departure.group.creatorId).toBe("u-3")
+    expect(departure.group.lastEventAt?.getTime()).toBe(EVENT_TIME.getTime())
+
+    const delayed = plan(
+      event({
+        type: "update",
+        groupName: "Nhóm B",
+        creatorId: "u-owner",
+        time: EARLIER,
+      }),
+      {
+        accountUid: "u-me",
+        group: {
+          creatorId: departure.group.creatorId,
+          adminIds: departure.group.adminIds,
+          lastEventAt: departure.group.lastEventAt,
+          metadataEventAt: departure.group.metadataEventAt,
+          snapshotStartedAt: snapshotAt,
+        },
+        members: [
+          member("u-admin", { role: "admin" }),
+          member("u-3", { role: "owner" }),
+        ],
+      },
+    )
+
+    expect(delayed.status).toBe("applied")
+    expect(delayed.group.creatorId).toBe("u-3")
+    expect(delayed.group.name).toBe("Nhóm B")
+    expect(delayed.contact).toEqual({ firstName: "Nhóm B" })
+    expect(delayed.group.metadataEventAt?.getTime()).toBe(EARLIER.getTime())
+    expect(delayed.group.lastEventAt?.getTime()).toBe(EVENT_TIME.getTime())
+    expect(delayed.group.needsReconcile).toBe(true)
+    expect(delayed.upsertMembers).toEqual([])
+  })
+
+  test("a superseded rename never restores an old owner", () => {
+    const result = plan(
+      event({
+        type: "update",
+        groupName: "Tên mới",
+        creatorId: "u-owner",
+        time: EARLIER,
+      }),
+      {
+        group: { creatorId: "u-3", snapshotStartedAt: EVENT_TIME },
+      },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.group.creatorId).toBe("u-3")
+    expect(result.upsertMembers).toEqual([])
+    expect(result.group.needsReconcile).toBe(true)
+    expect(result.contact).toEqual({ firstName: "Tên mới" })
+    expect(result.group.lastEventAt?.getTime()).toBe(EARLIER.getTime())
+  })
+
+  test("a rename newer than the roster watermark applies its ownership change", () => {
+    const result = plan(
+      event({
+        type: "update",
+        creatorId: "u-3",
+        time: EVENT_TIME,
+      }),
+      { group: { lastEventAt: EARLIER, snapshotStartedAt: null } },
+    )
+
+    expect(result.status).toBe("applied")
+    expect(result.group.creatorId).toBe("u-3")
+    expect(result.group.lastEventAt?.getTime()).toBe(EVENT_TIME.getTime())
+    expect(result.upsertMembers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ uid: "u-3", role: "owner" }),
+        expect.objectContaining({ uid: "u-owner", role: "member" }),
+      ]),
+    )
+  })
+
+  test("a superseded departure keeps the refreshed provider total", () => {
+    const members = baseMembers().map((row) =>
+      row.uid === "u-3"
+        ? { ...row, syncedAt: EVENT_TIME }
+        : { ...row, syncedAt: new Date("2026-12-15T00:00:00.000Z") },
+    )
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-admin" }],
+        time: EARLIER,
+      }),
+      {
+        group: {
+          snapshotStartedAt: EVENT_TIME,
+          isTruncated: true,
+          totalMember: 849,
+        },
+        members,
+      },
+    )
+
+    expect(result.status).toBe("applied")
+    expect(result.deleteMembers).toEqual(["u-admin"])
+    expect(result.group.totalMember).toBe(849)
+  })
+
+  test("real events after a partial snapshot still adjust the provider total", () => {
+    const joined = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-10", displayName: "Mai" }],
+        time: EVENT_TIME,
+      }),
+      {
+        group: {
+          snapshotStartedAt: EARLIER,
+          isTruncated: true,
+          totalMember: 849,
+          lastEventAt: null,
+        },
+      },
+    )
+    expect(joined.status).toBe("applied")
+    expect(joined.group.totalMember).toBe(850)
+
+    const left = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-3" }],
+        time: EVENT_TIME,
+      }),
+      {
+        group: {
+          snapshotStartedAt: EARLIER,
+          isTruncated: true,
+          totalMember: 849,
+          lastEventAt: null,
+        },
+      },
+    )
+    expect(left.status).toBe("applied")
+    expect(left.group.totalMember).toBe(848)
   })
 
   test("a departure older than a newer event for the same member is discarded", () => {

@@ -253,7 +253,7 @@ export const planZaloPersonalGroupEvent = (input: {
     touched.add(member.uid)
   }
 
-  const removeMember = (uid: string) => {
+  const removeMember = (uid: string, countsTowardTotal = true) => {
     const existing = membersByUid.get(uid)
     if (!existing) {
       return
@@ -261,7 +261,9 @@ export const planZaloPersonalGroupEvent = (input: {
     membersByUid.delete(uid)
     touched.delete(uid)
     deleted.add(uid)
-    removed += 1
+    if (countsTowardTotal) {
+      removed += 1
+    }
   }
 
   const applyCreatorChange = (nextCreatorId: string | undefined) => {
@@ -304,12 +306,12 @@ export const planZaloPersonalGroupEvent = (input: {
     return eventAt < row.syncedAt.getTime()
   }
 
-  const applyDeparture = (uids: string[]) => {
+  const applyDeparture = (uids: string[], cleanupOnly = false) => {
     const unknownDepartures = uids.filter((uid) => !membersByUid.has(uid))
     const adminKeyBefore = adminIds.join("\u0000")
     const creatorBefore = creatorId
     for (const uid of uids) {
-      removeMember(uid)
+      removeMember(uid, !cleanupOnly)
     }
     /** Roster từng phần có thể không có dòng của người rời: vẫn phải gỡ admin. */
     adminIds = adminIds.filter((uid) => !uids.includes(uid))
@@ -342,10 +344,16 @@ export const planZaloPersonalGroupEvent = (input: {
   if (metadataEvent) {
     const nextName = trimmed(event.groupName)
     const nextAvatar = trimmed(event.avatar)
+    const nextCreatorId = trimmed(event.creatorId)
+    const changesCreator = Boolean(nextCreatorId && nextCreatorId !== creatorId)
+    const rosterStale = Boolean(
+      group.lastEventAt && eventAt < group.lastEventAt.getTime(),
+    )
     if (supersededBySnapshot) {
       /**
        * Cả tên/ảnh nhóm trong DB đã mới hơn sự kiện (snapshot ghi đè), nhưng
        * Contact không do snapshot ghi nên vẫn cập nhật contact theo mốc metadata.
+       * Đổi owner trong sự kiện cũ bị bỏ và xin reconcile để snapshot sửa lại.
        */
       const staleContact: { firstName?: string; avatar?: string } = {}
       if (event.type === "update" && nextName) {
@@ -357,6 +365,7 @@ export const planZaloPersonalGroupEvent = (input: {
       return ignored("superseded_by_snapshot", {
         contact: staleContact,
         metadataEventAt: event.time,
+        needsReconcile: group.needsReconcile || changesCreator,
       })
     }
     if (event.type === "update") {
@@ -368,25 +377,13 @@ export const planZaloPersonalGroupEvent = (input: {
         avatar = nextAvatar
         contact.avatar = nextAvatar
       }
-      const nextCreatorId = trimmed(event.creatorId)
-      if (nextCreatorId && nextCreatorId !== creatorId) {
-        const previousCreator = creatorId
-        creatorId = nextCreatorId
-        if (previousCreator) {
-          const previousMember = membersByUid.get(previousCreator)
-          if (previousMember) {
-            previousMember.role = adminIds.includes(previousCreator)
-              ? "admin"
-              : "member"
-            touched.add(previousCreator)
-          }
+      if (changesCreator) {
+        if (rosterStale) {
+          needsReconcile = true
+        } else {
+          applyCreatorChange(nextCreatorId)
+          lastEventAt = event.time
         }
-        upsertMember({ uid: nextCreatorId }, "owner")
-        const nextMember = membersByUid.get(nextCreatorId)
-        if (nextMember) {
-          nextMember.role = "owner"
-        }
-        lastEventAt = event.time
       }
     } else if (nextAvatar && nextAvatar !== avatar) {
       avatar = nextAvatar
@@ -408,7 +405,7 @@ export const planZaloPersonalGroupEvent = (input: {
         const removable = listedUids.filter(
           (uid) => uid !== accountUid && !protectedBySnapshot(uid),
         )
-        const { unknownDepartures, changed } = applyDeparture(removable)
+        const { unknownDepartures, changed } = applyDeparture(removable, true)
         if (!changed) {
           return ignored("superseded_by_snapshot", {
             needsReconcile:
