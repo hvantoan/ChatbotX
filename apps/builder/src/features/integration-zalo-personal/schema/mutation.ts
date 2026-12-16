@@ -92,3 +92,13 @@ export const zaloPersonalChannelIdRequest = z.object({
     "Zalo Personal channel (integration) id, e.g. from zaloPersonalChannels.list.",
   ),
 })
+
+export const zaloPersonalGroupMembersRequest =
+  zaloPersonalChannelIdRequest.extend({
+    groupId: z
+      .string()
+      .min(1)
+      .describe(
+        "Raw Zalo group id (without the group: prefix), e.g. from zaloPersonalChannels.listGroups or the conversation contact sourceId.",
+      ),
+  })

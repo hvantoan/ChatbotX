@@ -1,0 +1,65 @@
+// @vitest-environment node
+import { describe, expect, test } from "vitest"
+import {
+  buildAllowedGroupOptions,
+  buildGroupReplyConfigPayload,
+  resolveUnknownGroupIds,
+} from "../src/features/integration-zalo-personal/lib/group-allowlist"
+
+describe("Zalo Personal group allowlist helpers", () => {
+  const groups = [
+    {
+      groupId: "g-1",
+      name: "Team",
+      totalMember: 12,
+      membershipStatus: "active" as const,
+    },
+    {
+      groupId: "g-2",
+      name: "Family",
+      totalMember: 0,
+      membershipStatus: "active" as const,
+    },
+    {
+      groupId: "g-left",
+      name: "Left group",
+      totalMember: 5,
+      membershipStatus: "left" as const,
+    },
+    {
+      groupId: "g-gone",
+      name: "Not found group",
+      totalMember: 3,
+      membershipStatus: "not_found" as const,
+    },
+  ]
+
+  test("builds options only for active groups with group name, raw groupId and member count", () => {
+    expect(buildAllowedGroupOptions(groups)).toEqual([
+      { label: "Team · 12 · g-1", value: "g-1" },
+      { label: "Family · g-2", value: "g-2" },
+    ])
+  })
+
+  test("keeps unknown, left and not_found group ids as warnings without dropping them", () => {
+    expect(
+      resolveUnknownGroupIds(["g-1", "g-left", "g-gone", "g-old"], groups),
+    ).toEqual(["g-left", "g-gone", "g-old"])
+  })
+
+  test("round-trips allowlist config with raw group ids only for allowlist mode", () => {
+    const payload = buildGroupReplyConfigPayload("allowlist", ["g-1", "g-old"])
+    expect(payload).toEqual({
+      mode: "allowlist",
+      allowedGroupIds: ["g-1", "g-old"],
+    })
+
+    expect(buildGroupReplyConfigPayload("mentions", ["g-1"])).toEqual({
+      mode: "mentions",
+    })
+    expect(buildGroupReplyConfigPayload("all", [])).toEqual({ mode: "all" })
+    expect(buildGroupReplyConfigPayload("disabled", [])).toEqual({
+      mode: "disabled",
+    })
+  })
+})

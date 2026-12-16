@@ -154,6 +154,158 @@ describe("receiveMessage and resolveTargetThread", () => {
 
     expect(groupReceived.contact.sourceId).toBe("group:g-1")
     expect(groupReceived.message.text).toBe("[Alice] Xin chao")
+    expect(groupReceived.message.contentAttributes).toEqual({
+      zaloGroup: {
+        sender: {
+          uid: "sender-1",
+          name: "Alice",
+          isSelf: false,
+          kind: "member",
+        },
+        mentions: [],
+      },
+    })
+  })
+
+  test("stores group sender and UTF-16 mention offsets in contentAttributes", async () => {
+    const rawText = "Chào @Minh 🎉 @All"
+    const rawMentions = [
+      { uid: "member-2", pos: 5, len: 5, type: 1 },
+      { uid: "-1", pos: 14, len: 4, type: 0 },
+      { uid: "99999", pos: 0, len: 2, type: 0 },
+      { uid: "bad", pos: -1, len: 2, type: 0 },
+      { uid: "bad2", pos: 100, len: 2, type: 0 },
+    ]
+    const received = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          threadType: "group",
+          threadId: "g-1",
+          senderId: "member-1",
+          senderName: "Bob",
+          senderAvatar: "http://a/bob",
+          text: rawText,
+          mentions: rawMentions,
+        },
+      },
+    })
+
+    expect(received.message.text).toBe(`[Bob] ${rawText}`)
+    const attrs = received.message.contentAttributes as {
+      zaloGroup: {
+        sender: { uid: string; name: string; avatar?: string; kind: string }
+        mentions: Array<{
+          uid: string
+          pos: number
+          len: number
+          isAll: boolean
+          isMe: boolean
+        }>
+      }
+    }
+    expect(attrs.zaloGroup.sender).toEqual({
+      uid: "member-1",
+      name: "Bob",
+      avatar: "http://a/bob",
+      isSelf: false,
+      kind: "member",
+    })
+    const storedText = received.message.text as string
+    const prefixLength = "[Bob] ".length
+    expect(attrs.zaloGroup.mentions).toEqual([
+      {
+        uid: "member-2",
+        pos: 5 + prefixLength,
+        len: 5,
+        isAll: false,
+        isMe: false,
+      },
+      { uid: "-1", pos: 14 + prefixLength, len: 4, isAll: true, isMe: false },
+      {
+        uid: "99999",
+        pos: 0 + prefixLength,
+        len: 2,
+        isAll: false,
+        isMe: true,
+      },
+    ])
+    for (const mention of attrs.zaloGroup.mentions) {
+      expect(Number.isInteger(mention.pos)).toBe(true)
+      expect(
+        storedText.slice(mention.pos, mention.pos + mention.len).length,
+      ).toBe(mention.len)
+    }
+    expect(
+      storedText.slice(
+        attrs.zaloGroup.mentions[0].pos,
+        attrs.zaloGroup.mentions[0].pos + 5,
+      ),
+    ).toBe("@Minh")
+  })
+
+  test("marks system and self group senders and leaves 1-1 payloads unchanged", async () => {
+    const systemReceived = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          threadType: "group",
+          threadId: "g-1",
+          senderId: "0",
+          senderName: "System",
+          isSelf: false,
+          text: "Minh vua vao nhom",
+        },
+      },
+    })
+    expect(
+      (
+        systemReceived.message.contentAttributes as {
+          zaloGroup: { sender: { kind: string } }
+        }
+      ).zaloGroup.sender.kind,
+    ).toBe("system")
+
+    const selfReceived = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: {
+          ...basePayload,
+          threadType: "group",
+          threadId: "g-1",
+          senderId: "99999",
+          senderName: "Owner",
+          isSelf: true,
+          text: "hello",
+        },
+      },
+    })
+    expect(
+      (
+        selfReceived.message.contentAttributes as {
+          zaloGroup: { sender: { kind: string; isSelf: boolean } }
+        }
+      ).zaloGroup.sender,
+    ).toMatchObject({ kind: "self", isSelf: true })
+
+    const directReceived = await receiveMessage({
+      ctx: { auth: { authType: "custom", zaloUid: "99999" } } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: basePayload,
+      },
+    })
+    expect(directReceived.message.text).toBe("Xin chao")
+    expect(directReceived.message.contentAttributes).toBeUndefined()
   })
 })
 

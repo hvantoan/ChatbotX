@@ -7,6 +7,7 @@ import {
   GroupNotFoundError,
   normalizeIncomingMessage,
   normalizeMessage,
+  RefreshCooldownError,
   signWebhookPayload,
   ZaloSessionManager,
 } from "../src/session-manager"
@@ -133,6 +134,125 @@ describe("normalizeIncomingMessage", () => {
       text: "@Bot help",
     })
   })
+
+  test("drops invalid group mentions individually before they reach the webhook", () => {
+    const result = normalizeMessage(
+      {
+        type: ThreadType.Group,
+        threadId: "group-99",
+        isSelf: false,
+        data: {
+          msgId: "m-invalid-mention",
+          cliMsgId: "c-invalid-mention",
+          uidFrom: "member-7",
+          dName: "Bob",
+          ts: "1700000002500",
+          content: "Hi @Bob @All",
+          msgType: "webchat",
+          mentions: [
+            { uid: "negative", pos: -1, len: 2, type: 0 },
+            { uid: "fractional", pos: 1.5, len: 2, type: 0 },
+            { uid: "zero-len", pos: 0, len: 0, type: 0 },
+            { uid: "out-of-bounds", pos: 8, len: 10, type: 0 },
+            { uid: "member-8", pos: 3, len: 4, type: 1 },
+            { uid: "-1", pos: 8, len: 4, type: 0 },
+          ],
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+    )
+
+    expect(result).toMatchObject({
+      isMentionedMe: false,
+      mentions: [
+        { uid: "member-8", pos: 3, len: 4, type: 1 },
+        { uid: "-1", pos: 8, len: 4, type: 0 },
+      ],
+    })
+  })
+
+  test("does not treat an invalid self mention as mentioning the account", () => {
+    const result = normalizeMessage(
+      {
+        type: ThreadType.Group,
+        threadId: "group-99",
+        isSelf: false,
+        data: {
+          msgId: "m-invalid-self",
+          cliMsgId: "c-invalid-self",
+          uidFrom: "member-7",
+          dName: "Bob",
+          ts: "1700000002600",
+          content: "Hello",
+          msgType: "webchat",
+          mentions: [{ uid: "own-uid", pos: -1, len: 4, type: 0 }],
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+    )
+
+    expect(result?.isMentionedMe).toBe(false)
+    expect(result).not.toHaveProperty("mentions")
+  })
+
+  test("preserves raw group mentions and optional sender avatar", () => {
+    const result = normalizeMessage(
+      {
+        type: ThreadType.Group,
+        threadId: "group-99",
+        isSelf: false,
+        data: {
+          msgId: "m-3",
+          cliMsgId: "c-3",
+          uidFrom: "member-7",
+          dName: "Bob",
+          ts: "1700000002000",
+          content: "Chao @Minh @All",
+          msgType: "webchat",
+          mentions: [
+            { uid: "member-8", pos: 5, len: 5, type: 1 },
+            { uid: "-1", pos: 11, len: 4, type: 0 },
+          ],
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+      { senderAvatar: "http://a/sender" },
+    )
+
+    expect(result).toMatchObject({
+      senderAvatar: "http://a/sender",
+      mentions: [
+        { uid: "member-8", pos: 5, len: 5, type: 1 },
+        { uid: "-1", pos: 11, len: 4, type: 0 },
+      ],
+    })
+  })
+
+  test("does not add mentions to a 1-1 message", () => {
+    const result = normalizeIncomingMessage(
+      {
+        type: ThreadType.User,
+        threadId: "user-42",
+        isSelf: false,
+        data: {
+          msgId: "m-4",
+          cliMsgId: "c-4",
+          uidFrom: "user-42",
+          dName: "Alice",
+          ts: "1700000003000",
+          content: "Hello!",
+          msgType: "webchat",
+        },
+      } as never,
+      "own-uid",
+      "int-1",
+    )
+
+    expect(result).not.toHaveProperty("mentions")
+  })
 })
 
 describe("RedisListenerLock", () => {
@@ -214,11 +334,27 @@ describe("createGatewayServer", () => {
           { groupId: "g-1", name: "Team", avatar: "http://a" },
           { groupId: "g-2", name: "Group g-2" },
         ]),
-        listGroupMembers: vi
-          .fn()
-          .mockResolvedValue([
-            { uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" },
-          ]),
+        listGroupMembers: vi.fn().mockResolvedValue({
+          group: {
+            groupId: "g-1",
+            name: "Team",
+            avatar: "http://a",
+            totalMember: 1,
+            returnedCount: 1,
+            isTruncated: false,
+            creatorId: "u-1",
+            adminIds: ["u-1"],
+          },
+          members: [
+            {
+              uid: "u-1",
+              displayName: "Alice",
+              zaloName: "Alice Nguyen",
+              avatar: "http://a",
+              role: "owner",
+            },
+          ],
+        }),
         verifyCredentials: vi.fn().mockResolvedValue({
           zaloUid: "uid-1",
           displayName: "Zalo User",
@@ -315,7 +451,25 @@ describe("createGatewayServer", () => {
     )
     expect(membersRes.status).toBe(200)
     expect(await membersRes.json()).toEqual({
-      members: [{ uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" }],
+      group: {
+        groupId: "g-1",
+        name: "Team",
+        avatar: "http://a",
+        totalMember: 1,
+        returnedCount: 1,
+        isTruncated: false,
+        creatorId: "u-1",
+        adminIds: ["u-1"],
+      },
+      members: [
+        {
+          uid: "u-1",
+          displayName: "Alice",
+          zaloName: "Alice Nguyen",
+          avatar: "http://a",
+          role: "owner",
+        },
+      ],
     })
   })
 
@@ -427,6 +581,48 @@ describe("createGatewayServer", () => {
     })
     expect(res.status).toBe(404)
     expect(await res.json()).toMatchObject({ code: "group_not_found" })
+  })
+
+  test("answers 429 with refresh cooldown metadata", async () => {
+    const token = "d".repeat(32)
+    const cooldownUntil = new Date("2026-12-15T10:00:00.000Z")
+    server = createGatewayServer({
+      token,
+      qrManager: { startSession: vi.fn(), getStatus: vi.fn() },
+      sessionManager: {
+        getActiveCount: vi.fn().mockReturnValue(1),
+        getStatus: vi.fn(),
+        startAccount: vi.fn(),
+        stopAccount: vi.fn(),
+        syncHistory: vi.fn(),
+        listFriends: vi.fn(),
+        listGroups: vi.fn(),
+        listGroupMembers: vi
+          .fn()
+          .mockRejectedValue(new RefreshCooldownError(30, cooldownUntil)),
+        verifyCredentials: vi.fn(),
+        sendMessage: vi.fn(),
+      },
+    })
+    await new Promise<void>((resolve) =>
+      server?.listen(0, "127.0.0.1", resolve),
+    )
+    const addr = server.address()
+    if (!addr || typeof addr === "string") {
+      throw new Error("Expected TCP address")
+    }
+    const baseUrl = `http://127.0.0.1:${addr.port}`
+
+    const res = await fetch(
+      `${baseUrl}/accounts/uid-1/groups/g-1/members?refresh=true&priority=background`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    expect(res.status).toBe(429)
+    expect(await res.json()).toMatchObject({
+      code: "refresh_cooldown",
+      retryAfterSeconds: 30,
+      refreshCooldownUntil: cooldownUntil.toISOString(),
+    })
   })
 })
 

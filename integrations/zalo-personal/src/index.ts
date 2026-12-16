@@ -10,5 +10,7 @@ export {
   type StartZaloPersonalSessionInput,
   startZaloPersonalGatewaySession,
   type ZaloGroupMember,
+  type ZaloGroupSnapshot,
+  zaloGroupSnapshotSchema,
 } from "./lib/gateway-client"
 export * from "./schema"

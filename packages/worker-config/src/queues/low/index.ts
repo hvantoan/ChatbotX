@@ -28,6 +28,7 @@ export const LowJobAction = {
   coexistAttachmentDownload: "coexistAttachmentDownload",
   updateContactAvatar: "updateContactAvatar",
   replayMissedComment: "replayMissedComment",
+  zaloPersonalMemberBackfill: "zaloPersonalMemberBackfill",
   // Routed here by `enqueueIntegrationJob`; same strings as IntegrationJobAction.
   messageStatus: "messageStatus",
   contactMarkAsRead: "contactMarkAsRead",
@@ -98,10 +99,19 @@ export type LowJobReplayMissedComment = {
   }
 }
 
+export type LowJobZaloPersonalMemberBackfill = {
+  type: typeof LowJobAction.zaloPersonalMemberBackfill
+  data: {
+    workspaceId: string
+    integrationId: string
+  }
+}
+
 export type LowJobData =
   | LowJobCoexistAttachmentDownload
   | LowJobUpdateContactAvatar
   | LowJobReplayMissedComment
+  | LowJobZaloPersonalMemberBackfill
   | LowRoutedIntegrationJob
 
 export const lowQueue = isNoRedisEnv()

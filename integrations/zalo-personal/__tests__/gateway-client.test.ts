@@ -111,14 +111,30 @@ describe("gatewayClient.getGroupMembers", () => {
     vi.unstubAllEnvs()
   })
 
-  test("GETs the group's members with the account token", async () => {
-    const fetchMock = stubFetch({
-      json: {
-        members: [
-          { uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" },
-        ],
+  const groupSnapshot = {
+    group: {
+      groupId: "g-1",
+      name: "Team",
+      avatar: "http://group/a",
+      totalMember: 2,
+      returnedCount: 1,
+      isTruncated: true,
+      creatorId: "u-1",
+      adminIds: ["u-1"],
+    },
+    members: [
+      {
+        uid: "u-1",
+        displayName: "Alice",
+        zaloName: "Alice Nguyen",
+        avatar: "http://a",
+        role: "owner",
       },
-    })
+    ],
+  }
+
+  test("GETs the group snapshot with the account token", async () => {
+    const fetchMock = stubFetch({ json: groupSnapshot })
 
     const result = await gatewayClient.getGroupMembers("uid-1", "g-1/a b")
 
@@ -131,9 +147,45 @@ describe("gatewayClient.getGroupMembers", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe(
       `Bearer ${"t".repeat(32)}`,
     )
-    expect(result).toEqual({
-      members: [{ uid: "u-1", displayName: "Alice", zaloName: "Alice Nguyen" }],
+    expect(result).toEqual(groupSnapshot)
+  })
+
+  test("passes refresh and priority query parameters", async () => {
+    const fetchMock = stubFetch({ json: groupSnapshot })
+
+    await gatewayClient.getGroupMembers("uid-1", "g-1", {
+      refresh: true,
+      priority: "background",
     })
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(
+      "http://gateway.test:3220/accounts/uid-1/groups/g-1/members?refresh=true&priority=background",
+    )
+  })
+
+  test("exposes retry metadata from a 429 response", async () => {
+    stubFetch({
+      ok: false,
+      status: 429,
+      text: JSON.stringify({
+        error: "cooldown",
+        code: "refresh_cooldown",
+        retryAfterSeconds: 42,
+        refreshCooldownUntil: "2026-12-15T10:00:00.000Z",
+      }),
+    })
+
+    const error = await gatewayClient
+      .getGroupMembers("uid-1", "g-1", { refresh: true })
+      .catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(ZaloPersonalAPIException)
+    expect((error as ZaloPersonalAPIException).httpStatusCode).toBe(429)
+    expect((error as ZaloPersonalAPIException).retryAfterSeconds).toBe(42)
+    expect((error as ZaloPersonalAPIException).refreshCooldownUntil).toBe(
+      "2026-12-15T10:00:00.000Z",
+    )
   })
 
   test("rejects a body that does not match the member shape", async () => {

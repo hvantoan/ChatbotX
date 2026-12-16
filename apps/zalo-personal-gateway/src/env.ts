@@ -15,6 +15,11 @@ export const env = createEnv({
       .or(z.literal(""))
       .transform((v) => (v === "" ? undefined : v)),
     ZALO_PERSONAL_MAX_ACCOUNTS: z.coerce.number().int().positive().default(5),
+    ZALO_PERSONAL_MEMBER_CALLS_PER_MINUTE: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(60),
   },
   runtimeEnv: process.env,
   skipValidation: process.env.SKIP_ENV_CHECK === "true",

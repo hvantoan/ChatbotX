@@ -16,6 +16,7 @@ const sessionManager = new ZaloSessionManager(lockManager, {
   maxAccounts: env.ZALO_PERSONAL_MAX_ACCOUNTS,
   defaultProxyUrl: env.ZALO_PERSONAL_PROXY_URL,
   defaultWebhookSecret: env.ZALO_PERSONAL_WEBHOOK_SECRET,
+  memberCallsPerMinute: env.ZALO_PERSONAL_MEMBER_CALLS_PER_MINUTE,
 })
 
 const server = createGatewayServer({

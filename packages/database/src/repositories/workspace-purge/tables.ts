@@ -32,6 +32,8 @@ export const HEAVY_WORKSPACE_TABLES = [
   "AIDraft",
   "Conversation",
   "Contact",
+  "ZaloPersonalGroupMember",
+  "ZaloPersonalGroup",
 ] as const
 
 export const PARTITIONED_WORKSPACE_TABLES = [

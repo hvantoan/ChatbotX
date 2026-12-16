@@ -26,13 +26,60 @@ export function buildZaloPersonalWebhookUrl(
 
 const SESSION_NOT_CONNECTED_CODE = "session_not_connected"
 
+function parseGatewayErrorMeta(
+  text: string,
+): { retryAfterSeconds?: number; refreshCooldownUntil?: string } | undefined {
+  try {
+    const parsed = JSON.parse(text) as {
+      retryAfterSeconds?: unknown
+      refreshCooldownUntil?: unknown
+    }
+    const retryAfterSeconds =
+      typeof parsed.retryAfterSeconds === "number"
+        ? parsed.retryAfterSeconds
+        : undefined
+    const refreshCooldownUntil =
+      typeof parsed.refreshCooldownUntil === "string"
+        ? parsed.refreshCooldownUntil
+        : undefined
+    if (retryAfterSeconds === undefined && refreshCooldownUntil === undefined) {
+      return
+    }
+    return {
+      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
+      ...(refreshCooldownUntil === undefined ? {} : { refreshCooldownUntil }),
+    }
+  } catch {
+    return
+  }
+}
+
 const zaloGroupMemberSchema = z.object({
   uid: z.string(),
   displayName: z.string(),
   zaloName: z.string(),
+  avatar: z.string().optional(),
+  role: z.enum(["owner", "admin", "member"]),
 })
 
 export type ZaloGroupMember = z.infer<typeof zaloGroupMemberSchema>
+
+const zaloGroupSchema = z.object({
+  groupId: z.string(),
+  name: z.string(),
+  avatar: z.string().optional(),
+  totalMember: z.number().int().nonnegative(),
+  returnedCount: z.number().int().nonnegative(),
+  isTruncated: z.boolean(),
+  creatorId: z.string().optional(),
+  adminIds: z.array(z.string()),
+})
+
+export const zaloGroupSnapshotSchema = z.object({
+  group: zaloGroupSchema,
+  members: z.array(zaloGroupMemberSchema),
+})
+export type ZaloGroupSnapshot = z.infer<typeof zaloGroupSnapshotSchema>
 
 // Messages here reach an end user (a server action or API response), so they
 // stay free of the gateway's internal URL and of dev-only hints; the details go
@@ -84,9 +131,11 @@ async function gatewayFetch<T>(
       { baseUrl, path, status: res.status, body: text },
       "Zalo Personal Gateway returned an error",
     )
+    const meta = parseGatewayErrorMeta(text)
     throw new ZaloPersonalAPIException(
       `Zalo Personal Gateway error (${res.status})`,
       res.status,
+      meta,
     )
   }
 
@@ -161,12 +210,25 @@ export const gatewayClient = {
    * name Zalo holds for each. Used to match names coming from an external
    * source (a Sheet) against the group's actual members.
    */
-  getGroupMembers: (zaloUid: string, groupId: string) =>
-    gatewayFetch(
-      `/accounts/${encodeURIComponent(zaloUid)}/groups/${encodeURIComponent(groupId)}/members`,
+  getGroupMembers: (
+    zaloUid: string,
+    groupId: string,
+    options?: { refresh?: boolean; priority?: "interactive" | "background" },
+  ) => {
+    const query = new URLSearchParams()
+    if (options?.refresh) {
+      query.set("refresh", "true")
+    }
+    if (options?.priority) {
+      query.set("priority", options.priority)
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : ""
+    return gatewayFetch(
+      `/accounts/${encodeURIComponent(zaloUid)}/groups/${encodeURIComponent(groupId)}/members${suffix}`,
       { method: "GET" },
-      z.object({ members: z.array(zaloGroupMemberSchema) }),
-    ),
+      zaloGroupSnapshotSchema,
+    )
+  },
 }
 
 export type StartZaloPersonalSessionInput = {

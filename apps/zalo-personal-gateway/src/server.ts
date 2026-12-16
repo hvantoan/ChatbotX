@@ -5,6 +5,8 @@ import { logger } from "./logger"
 import type { QrSessionManager } from "./qr-manager"
 import {
   GroupNotFoundError,
+  MemberRateLimitedError,
+  RefreshCooldownError,
   SessionNotConnectedError,
   type ZaloSessionManager,
 } from "./session-manager"
@@ -242,11 +244,19 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
       if (req.method === "GET" && groupMembersMatch) {
         const zaloUid = decodeURIComponent(groupMembersMatch[1])
         const groupId = decodeURIComponent(groupMembersMatch[2])
-        const members = await deps.sessionManager.listGroupMembers(
+        const refresh = ["true", "1"].includes(
+          (url.searchParams.get("refresh") ?? "").toLowerCase(),
+        )
+        const priority =
+          url.searchParams.get("priority") === "background"
+            ? "background"
+            : "interactive"
+        const snapshot = await deps.sessionManager.listGroupMembers(
           zaloUid,
           groupId,
+          { refresh, priority },
         )
-        sendJson(res, 200, { members })
+        sendJson(res, 200, snapshot)
         return
       }
 
@@ -277,6 +287,23 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
         sendJson(res, 404, {
           error: err.message,
           code: "group_not_found",
+        })
+        return
+      }
+      if (err instanceof RefreshCooldownError) {
+        sendJson(res, 429, {
+          error: err.message,
+          code: "refresh_cooldown",
+          retryAfterSeconds: err.retryAfterSeconds,
+          refreshCooldownUntil: err.refreshCooldownUntil.toISOString(),
+        })
+        return
+      }
+      if (err instanceof MemberRateLimitedError) {
+        sendJson(res, 429, {
+          error: err.message,
+          code: "rate_limited",
+          retryAfterSeconds: err.retryAfterSeconds,
         })
         return
       }

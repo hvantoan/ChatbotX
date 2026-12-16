@@ -15,6 +15,8 @@ const listGroups = vi.fn()
 const syncAccount = vi.fn()
 const getAccountStatus = vi.fn()
 const startAccount = vi.fn()
+const upsertSyncedGroups = vi.fn()
+const lowQueueAdd = vi.fn()
 
 vi.mock("@inboxos.io/business", () => ({
   integrationZaloPersonalService: {
@@ -23,6 +25,15 @@ vi.mock("@inboxos.io/business", () => ({
     importGroups: (input: unknown) => importGroups(input),
     getDecryptedCredentials: (input: unknown) => getDecryptedCredentials(input),
   },
+  zaloPersonalGroupService: {
+    upsertSyncedGroups: (input: unknown) => upsertSyncedGroups(input),
+  },
+}))
+
+vi.mock("@inboxos.io/worker-config", () => ({
+  LOW_BULK_PRIORITY: 10,
+  LowJobAction: { zaloPersonalMemberBackfill: "zaloPersonalMemberBackfill" },
+  lowQueue: { add: (...args: unknown[]) => lowQueueAdd(...args) },
 }))
 
 vi.mock("@/features/integration-zalo-personal/lib/gateway", () => ({
@@ -80,6 +91,8 @@ describe("syncZaloPersonalChannel session self-heal", () => {
     syncAccount.mockResolvedValue({ ok: true })
     importFriends.mockResolvedValue({ total: 1, imported: 1, updated: 0 })
     importGroups.mockResolvedValue(importedGroups)
+    upsertSyncedGroups.mockResolvedValue(undefined)
+    lowQueueAdd.mockResolvedValue({})
     listGroups.mockResolvedValue({ groups })
     getDecryptedCredentials.mockResolvedValue({
       zaloUid: row.zaloUid,
@@ -99,6 +112,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       ok: true,
       friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
+      memberBackfillQueued: true,
     })
 
     expect(getAccountStatus).not.toHaveBeenCalled()
@@ -121,6 +135,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       ok: true,
       friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
+      memberBackfillQueued: true,
     })
 
     expect(getDecryptedCredentials).toHaveBeenCalledWith({
@@ -239,6 +254,7 @@ describe("syncZaloPersonalChannel session self-heal", () => {
       ok: true,
       friends: { total: 1, imported: 1, updated: 0 },
       groups: importedGroups,
+      memberBackfillQueued: true,
     })
 
     expect(importFriends).toHaveBeenCalledTimes(1)
@@ -284,5 +300,42 @@ describe("syncZaloPersonalChannel session self-heal", () => {
 
     expect(importFriends).not.toHaveBeenCalled()
     expect(importGroups).not.toHaveBeenCalled()
+  })
+
+  test("upserts synced groups and enqueues the member backfill without waiting for it", async () => {
+    listFriends.mockResolvedValue({ friends })
+
+    await syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" })
+
+    expect(upsertSyncedGroups).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      groups: [
+        { groupId: "g-1", name: "Team", avatar: "http://a" },
+        { groupId: "g-2", name: "Group g-2" },
+      ],
+    })
+    expect(lowQueueAdd).toHaveBeenCalledWith(
+      "zaloPersonalMemberBackfill",
+      {
+        type: "zaloPersonalMemberBackfill",
+        data: { workspaceId: "ws-1", integrationId: "int-1" },
+      },
+      { priority: 10 },
+    )
+  })
+
+  test("still completes Sync when the member backfill cannot be queued", async () => {
+    listFriends.mockResolvedValue({ friends })
+    lowQueueAdd.mockRejectedValue(new Error("queue unavailable"))
+
+    await expect(
+      syncZaloPersonalChannel({ workspaceId: "ws-1", id: "int-1" }),
+    ).resolves.toEqual({
+      ok: true,
+      friends: { total: 1, imported: 1, updated: 0 },
+      groups: importedGroups,
+      memberBackfillQueued: false,
+    })
   })
 })

@@ -155,6 +155,13 @@ vi.mock("@/features/contacts/components/update-contact-tag-field", () => ({
   default: () => null,
 }))
 
+vi.mock(
+  "@/features/integration-zalo-personal/components/zalo-personal-group-members-panel",
+  () => ({
+    ZaloPersonalMembersAccordionItem: () => null,
+  }),
+)
+
 vi.mock("@/features/contact-sequences/update-contact-sequence-field", () => ({
   default: () => null,
 }))

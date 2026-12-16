@@ -159,6 +159,8 @@ const COMMAND_NAME_OVERRIDES: Readonly<Record<string, string>> = {
     "ai-agents:sales-profile:revert",
   "DELETE /v1/ai-agents/{id}/training-messages":
     "ai-agents:training-messages:clear",
+  "POST /v1/zalo-personal-channels/{id}/groups/{groupId}/members/refresh":
+    "zalo-personal-channels:members:refresh",
 }
 
 export function pathAndMethodToCommandName(

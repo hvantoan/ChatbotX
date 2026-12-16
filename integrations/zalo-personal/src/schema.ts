@@ -36,6 +36,60 @@ export type ZaloPersonalWebhookAttachment = z.infer<
   typeof zaloPersonalWebhookAttachmentSchema
 >
 
+export const zaloPersonalWebhookMentionSchema = z.object({
+  uid: z.string(),
+  pos: z.number(),
+  len: z.number(),
+  type: z.number().optional(),
+})
+export type ZaloPersonalWebhookMention = z.infer<
+  typeof zaloPersonalWebhookMentionSchema
+>
+
+const sanitizeWebhookMentions = (
+  values: unknown[],
+): ZaloPersonalWebhookMention[] => {
+  const mentions: ZaloPersonalWebhookMention[] = []
+  for (const value of values) {
+    if (!value || typeof value !== "object") {
+      continue
+    }
+    const mention = value as Record<string, unknown>
+    if (typeof mention.uid !== "string") {
+      continue
+    }
+    const pos = mention.pos
+    if (typeof pos !== "number") {
+      continue
+    }
+    if (!Number.isSafeInteger(pos)) {
+      continue
+    }
+    if (pos < 0) {
+      continue
+    }
+    const len = mention.len
+    if (typeof len !== "number") {
+      continue
+    }
+    if (!Number.isSafeInteger(len)) {
+      continue
+    }
+    if (len <= 0) {
+      continue
+    }
+    mentions.push({
+      uid: mention.uid,
+      pos,
+      len,
+      ...(typeof mention.type === "number" && Number.isFinite(mention.type)
+        ? { type: mention.type }
+        : {}),
+    })
+  }
+  return mentions
+}
+
 export const zaloPersonalWebhookPayloadSchema = z.object({
   zaloUid: z.string().min(1),
   integrationId: z.string().min(1),
@@ -53,6 +107,7 @@ export const zaloPersonalWebhookPayloadSchema = z.object({
   threadName: z.string().optional(),
   threadAvatar: z.string().optional(),
   senderAvatar: z.string().optional(),
+  mentions: z.array(z.unknown()).transform(sanitizeWebhookMentions).optional(),
 })
 export type ZaloPersonalWebhookPayload = z.infer<
   typeof zaloPersonalWebhookPayloadSchema
