@@ -2026,7 +2026,7 @@ export class ZaloSessionManager {
               status: response.status,
               attempts,
               zaloUid: payload.zaloUid,
-              messageId: payload.messageId,
+              payloadId: describeWebhookPayload(payload),
             },
             "Builder webhook rejected the delivery; not retrying",
           )
@@ -2043,7 +2043,7 @@ export class ZaloSessionManager {
             err,
             attempts,
             zaloUid: payload.zaloUid,
-            messageId: payload.messageId,
+            payloadId: describeWebhookPayload(payload),
           },
           "Builder webhook delivery failed; retrying",
         )
@@ -2061,8 +2061,7 @@ export class ZaloSessionManager {
         ...(lastStatus === undefined ? {} : { status: lastStatus }),
         attempts,
         zaloUid: payload.zaloUid,
-        threadId: payload.threadId,
-        messageId: payload.messageId,
+        payloadId: describeWebhookPayload(payload),
       },
       "Gave up delivering Zalo personal webhook to builder",
     )

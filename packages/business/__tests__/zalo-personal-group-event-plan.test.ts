@@ -196,10 +196,22 @@ describe("planZaloPersonalGroupEvent", () => {
   test("creator left without a replacement flags reconcile", () => {
     const result = plan(
       event({ type: "remove_member", updateMembers: [{ uid: "u-owner" }] }),
+      { accountUid: "u-3" },
     )
 
+    expect(result.group.membershipStatus).toBe("active")
     expect(result.group.creatorId).toBeNull()
     expect(result.group.needsReconcile).toBe(true)
+  })
+
+  test("the account itself leaving clears needsReconcile", () => {
+    const result = plan(
+      event({ type: "remove_member", updateMembers: [{ uid: "u-owner" }] }),
+    )
+
+    expect(result.group.membershipStatus).toBe("left")
+    expect(result.group.creatorId).toBeNull()
+    expect(result.group.needsReconcile).toBe(false)
   })
 
   test("ADD_ADMIN promotes and upserts a placeholder when the member is unknown", () => {

@@ -112,7 +112,6 @@ export const IntegrationJobAction = {
   // Conversation routing (thread control).
   threadControlEvent: "threadControlEvent",
   threadControlAction: "threadControlAction",
-  // Sự kiện nhóm Zalo Personal (thành viên, tên, ảnh) — cập nhật DB, không BAO GIỜ chạy automation.
   zaloPersonalGroupEvent: "zaloPersonalGroupEvent",
   aiHandoverTakeBack: "aiHandoverTakeBack",
   aiHandoverBulkToggle: "aiHandoverBulkToggle",
