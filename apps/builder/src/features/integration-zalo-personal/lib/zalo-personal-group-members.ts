@@ -178,6 +178,7 @@ async function fetchAndStoreSnapshot(input: {
           workspaceId: row.workspaceId,
           inboxId: row.inboxId,
           groupId,
+          snapshotStartedAt,
         })
         const fresh = await zaloPersonalGroupService.getGroupWithMembers({
           workspaceId: row.workspaceId,

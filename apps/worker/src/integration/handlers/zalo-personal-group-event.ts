@@ -1,8 +1,8 @@
 import {
   integrationZaloPersonalService,
   withBlockedOwnerGuard,
-  type ZaloPersonalGroupEventInput,
   zaloPersonalGroupService,
+  type ZaloPersonalGroupEventInput,
 } from "@inboxos.io/business"
 import {
   type ZaloPersonalGroupEventPayload,
@@ -108,7 +108,12 @@ export async function handleZaloPersonalGroupEvent(
       },
       "Applied Zalo Personal group event",
     )
-    if (result.status === "applied" && result.needsReconcile) {
+    /**
+     * Kể cả khi sự kiện bị bỏ (cũ hơn mốc đã lưu, hoặc roster từng phần không
+     * có dòng của người rời), dữ liệu có thể đã lệch: xếp reconcile thay vì
+     * lặng lẽ bỏ qua.
+     */
+    if (result.needsReconcile) {
       await enqueueZaloPersonalGroupReconcile({
         workspaceId: row.workspaceId,
         integrationId: row.id,

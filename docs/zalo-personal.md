@@ -155,6 +155,25 @@ stays accurate when auto-reply is disabled, and an event can never produce a bot
 reply. Group events whose group was never stored by Sync are ignored (no row is
 created from a webhook).
 
+Ordering and races:
+
+- Reading the group, its roster and the resulting plan happens **inside one
+  transaction that locks the group row**, so an overlapping join and removal see
+  each other's committed roster instead of each planning from the same stale
+  read.
+- An event older than the group's `lastEventAt` is discarded, and an event older
+  than the stored `snapshotStartedAt` (a snapshot completed after it) is also
+  discarded — a delayed join cannot put back a member a fresh snapshot already
+  excluded. Discarded roster deltas (and a departure of someone the stored
+  roster does not list) flag the group `needsReconcile` so the repair runs
+  without applying the stale change. Name/avatar still reach the group contact
+  in that case, because snapshots only write the group and member tables.
+- Departures prune `adminIds` and clear `creatorId` from the event's own uid
+  list, so a partial roster that omits the row still drops the admin/owner.
+- A 404 lookup (manual refresh or background reconcile) only marks the group
+  `not_found` while both its `lastEventAt` and `snapshotStartedAt` are not newer
+  than the moment the lookup started — a slow 404 cannot undo a rejoin.
+
 ## Reconcile
 
 Events can be missed (gateway restart, builder downtime, a group that was never

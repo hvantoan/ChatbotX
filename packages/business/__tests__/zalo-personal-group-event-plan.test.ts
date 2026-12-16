@@ -19,8 +19,10 @@ const group = (
   adminIds: ["u-admin"],
   membershipStatus: "active",
   totalMember: 3,
+  isTruncated: false,
   needsReconcile: false,
   lastEventAt: EARLIER,
+  snapshotStartedAt: null,
   ...overrides,
 })
 
@@ -326,6 +328,138 @@ describe("planZaloPersonalGroupEvent", () => {
       expect(result.status).toBe("ignored")
       expect(result.reason).toBe("membership_status")
     }
+  })
+
+  test("a join older than a completed snapshot does not resurrect the member", () => {
+    const result = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-mai", displayName: "Mai" }],
+        time: EARLIER,
+      }),
+      { group: { snapshotStartedAt: EVENT_TIME } },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.reason).toBe("superseded_by_snapshot")
+    expect(result.upsertMembers).toEqual([])
+    expect(result.group.needsReconcile).toBe(false)
+  })
+
+  test("a superseded roster delta on a truncated roster still asks for reconcile", () => {
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-mai" }],
+        time: EARLIER,
+      }),
+      { group: { snapshotStartedAt: EVENT_TIME, isTruncated: true } },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.group.needsReconcile).toBe(true)
+  })
+
+  test("a superseded rename still reaches the group contact", () => {
+    const result = plan(
+      event({ type: "update", groupName: "Tên mới", time: EARLIER }),
+      { group: { snapshotStartedAt: EVENT_TIME } },
+    )
+
+    expect(result.status).toBe("ignored")
+    expect(result.contact).toEqual({ firstName: "Tên mới" })
+  })
+
+  test("a departure seen after a newer rename is discarded but triggers a repair", () => {
+    const leave = plan(
+      event({ type: "leave", updateMembers: [{ uid: "u-3" }], time: EARLIER }),
+      { group: { lastEventAt: EVENT_TIME } },
+    )
+
+    expect(leave.status).toBe("out_of_order")
+    expect(leave.deleteMembers).toEqual([])
+    expect(leave.group.needsReconcile).toBe(true)
+  })
+
+  test("a departure older than a newer event for the same member is discarded", () => {
+    const removal = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-9" }],
+        time: EARLIER,
+      }),
+      { group: { lastEventAt: EVENT_TIME } },
+    )
+
+    expect(removal.status).toBe("out_of_order")
+    expect(removal.group.needsReconcile).toBe(true)
+  })
+
+  test("a departure prunes an admin that the stored roster does not list", () => {
+    const result = plan(
+      event({ type: "remove_member", updateMembers: [{ uid: "u-ghost" }] }),
+      { group: { adminIds: ["u-admin", "u-ghost"], isTruncated: true } },
+    )
+
+    expect(result.group.adminIds).toEqual(["u-admin"])
+    expect(result.group.needsReconcile).toBe(true)
+  })
+
+  test("a creator without a member row still loses ownership on departure", () => {
+    const result = plan(
+      event({ type: "remove_member", updateMembers: [{ uid: "u-owner" }] }),
+      {
+        accountUid: "u-3",
+        members: baseMembers().filter((member) => member.uid !== "u-owner"),
+        group: { creatorId: "u-owner" },
+      },
+    )
+
+    expect(result.group.creatorId).toBeNull()
+    expect(result.group.needsReconcile).toBe(true)
+  })
+
+  test("a join planned after a removal sees the resulting roster", () => {
+    const joined = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-mai", displayName: "Mai" }],
+      }),
+    )
+    const rosterAfterJoin: ZaloPersonalGroupEventCurrentMember[] = [
+      ...baseMembers(),
+      ...joined.upsertMembers,
+    ]
+    const removal = plan(
+      event({ type: "remove_member", updateMembers: [{ uid: "u-mai" }] }),
+      { members: rosterAfterJoin },
+    )
+
+    expect(removal.deleteMembers).toEqual(["u-mai"])
+    expect(removal.group.returnedCount).toBe(3)
+  })
+
+  test("two independent joins accumulate on the roster they read", () => {
+    const first = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-a", displayName: "A" }],
+      }),
+    )
+    const second = plan(
+      event({
+        type: "join",
+        updateMembers: [{ uid: "u-b", displayName: "B" }],
+      }),
+      {
+        members: [...baseMembers(), ...first.upsertMembers],
+        group: { totalMember: first.group.totalMember },
+      },
+    )
+
+    expect(first.upsertMembers.map((member) => member.uid)).toEqual(["u-a"])
+    expect(second.upsertMembers.map((member) => member.uid)).toEqual(["u-b"])
+    expect(second.group.returnedCount).toBe(5)
   })
 
   test("ADD_ADMIN never demotes the creator to admin", () => {

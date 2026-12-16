@@ -398,6 +398,7 @@ describe("refreshZaloPersonalGroupMembers", () => {
       workspaceId: "ws-1",
       inboxId: "inbox-1",
       groupId: "g-404",
+      snapshotStartedAt: expect.any(Date),
     })
     expect(result?.membershipStatus).toBe("not_found")
   })

@@ -75,6 +75,25 @@ describe("jobOptionsByAction", () => {
     })
   })
 
+  test("gives a Zalo Personal group event low bulk priority and bounded retries", async () => {
+    await enqueueIntegrationJob({
+      type: IntegrationJobAction.zaloPersonalGroupEvent,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: { eventType: "group_event" },
+      },
+    })
+
+    expect(mocks.lowQueueAdd).not.toHaveBeenCalled()
+    const [, , opts] = mocks.queueAdd.mock.calls[0]
+    expect(opts).toEqual({
+      priority: 10,
+      attempts: 5,
+      backoff: { type: "exponential", delay: 30_000 },
+    })
+  })
+
   test("leaves an existing integration action (no ads entry) with no extra opts", async () => {
     await enqueueIntegrationJob({
       type: IntegrationJobAction.agentMarkAsRead,

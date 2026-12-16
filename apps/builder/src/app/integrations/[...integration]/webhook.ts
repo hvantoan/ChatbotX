@@ -36,6 +36,7 @@ import {
   createRouteScopedQueue,
 } from "@/lib/provider-account-route-scope"
 import { logWebhookRequestBody } from "@/lib/webhook-log"
+import { createZaloPersonalWebhookQueue } from "@/lib/zalo-personal-webhook-queue"
 
 type CredentialType = Parameters<
   typeof platformCredentialService.resolveForOwner
@@ -594,7 +595,7 @@ const handleZaloPersonalWebhook = async (req: NextRequest) => {
     const result = await integration.handleRequest({
       config,
       req,
-      queue: integrationQueue,
+      queue: createZaloPersonalWebhookQueue(),
     })
 
     return new Response(result as BodyInit)

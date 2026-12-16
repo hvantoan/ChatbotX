@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   txInsert: vi.fn(),
   txDelete: vi.fn(),
   dbInsert: vi.fn(),
+  txSelect: vi.fn(),
+  txSelectResults: [] as unknown[][],
 }))
 
 const tables = vi.hoisted(() => {
@@ -82,15 +84,21 @@ vi.mock("@inboxos.io/database/client", () => {
       return Promise.resolve([])
     }),
   }))
-  const db = {
-    transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        insert: mocks.txInsert,
-        delete: mocks.txDelete,
-      }),
-    ),
-    insert: mocks.dbInsert,
-    update: vi.fn(() => ({
+  const makeTxSelect = (rows: unknown[]) => {
+    const builder: Record<string, unknown> = {}
+    builder.from = () => builder
+    builder.where = () => builder
+    builder.limit = () => Promise.resolve(rows)
+    builder.for = () => Promise.resolve(rows)
+    builder.then = (resolve: (value: unknown[]) => unknown) =>
+      Promise.resolve(rows).then(resolve)
+    return builder
+  }
+  mocks.txSelect = vi.fn(() =>
+    makeTxSelect(mocks.txSelectResults.shift() ?? []),
+  )
+  const makeUpdate = () =>
+    vi.fn(() => ({
       set: vi.fn((values: unknown) => {
         mocks.updateSet(values)
         return {
@@ -100,7 +108,18 @@ vi.mock("@inboxos.io/database/client", () => {
           }),
         }
       }),
-    })),
+    }))
+  const db = {
+    transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        insert: mocks.txInsert,
+        delete: mocks.txDelete,
+        select: mocks.txSelect,
+        update: makeUpdate(),
+      }),
+    ),
+    insert: mocks.dbInsert,
+    update: makeUpdate(),
     query: {
       zaloPersonalGroupModel: {
         findFirst: mocks.findFirst,
@@ -195,6 +214,7 @@ describe("zaloPersonalGroupService", () => {
     mocks.isNullCalls.length = 0
     mocks.notInArrayCalls.length = 0
     mocks.eqCalls.length = 0
+    mocks.txSelectResults.length = 0
   })
 
   test("applyGroupSnapshot upserts the group and members explicitly with write guards and keeps omitted members on truncated snapshots", async () => {
@@ -468,5 +488,92 @@ describe("zaloPersonalGroupService", () => {
       expect.objectContaining({ membershipStatus: "not_found" }),
     )
     expect(mocks.updateWhere).toHaveBeenCalled()
+    expect(mocks.lteCalls).toHaveLength(0)
+  })
+
+  test("applyGroupEvent reads and writes inside the row-locked transaction", async () => {
+    mocks.txSelectResults.push(
+      [
+        {
+          id: "grp-1",
+          workspaceId: "ws-1",
+          inboxId: "inbox-1",
+          groupId: "g-1",
+          name: "Team",
+          avatar: null,
+          totalMember: 1,
+          returnedCount: 1,
+          isTruncated: false,
+          creatorId: "u-owner",
+          adminIds: [],
+          membershipStatus: "active",
+          needsReconcile: false,
+          syncedAt: null,
+          lastEventAt: null,
+          snapshotStartedAt: null,
+        },
+      ],
+      [],
+    )
+
+    const result = await zaloPersonalGroupService.applyGroupEvent({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      accountUid: "u-owner",
+      event: {
+        type: "join",
+        groupId: "g-1",
+        updateMembers: [{ uid: "u-mai", displayName: "Mai" }],
+        time: new Date("2026-12-16T02:00:00.000Z"),
+      },
+    })
+
+    expect(result.status).toBe("applied")
+    expect(result.needsReconcile).toBe(false)
+    expect(mocks.findFirst).not.toHaveBeenCalled()
+    expect(mocks.selectWhere).not.toHaveBeenCalled()
+    expect(mocks.txSelect).toHaveBeenCalledTimes(2)
+    expect(mocks.updateWhere).toHaveBeenCalledTimes(1)
+    expect(mocks.insertCalls).toHaveLength(1)
+    expect(mocks.insertCalls[0]?.table).toBe(tables.member)
+  })
+
+  test("applyGroupEvent ignores an unknown group without writing", async () => {
+    mocks.txSelectResults.push([])
+
+    const result = await zaloPersonalGroupService.applyGroupEvent({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      accountUid: "u-owner",
+      event: {
+        type: "join",
+        groupId: "g-unknown",
+        updateMembers: [{ uid: "u-mai" }],
+        time: new Date("2026-12-16T02:00:00.000Z"),
+      },
+    })
+
+    expect(result.status).toBe("ignored")
+    expect(result.reason).toBe("group_unknown")
+    expect(mocks.updateWhere).not.toHaveBeenCalled()
+    expect(mocks.insertCalls).toHaveLength(0)
+    expect(mocks.deleteCalls).toHaveLength(0)
+  })
+
+  test("markGroupNotFound with a lookup time is guarded by both watermarks", async () => {
+    const lookupAt = new Date("2026-12-16T03:00:00.000Z")
+
+    await zaloPersonalGroupService.markGroupNotFound({
+      workspaceId: "ws-1",
+      inboxId: "inbox-1",
+      groupId: "g-1",
+      snapshotStartedAt: lookupAt,
+    })
+
+    expect(mocks.lteCalls).toHaveLength(2)
+    expect(mocks.lteCalls[0]?.[1]).toBe(lookupAt)
+    expect(mocks.lteCalls[1]?.[1]).toBe(lookupAt)
+    expect(mocks.orCalls).toHaveLength(2)
+    expect(mocks.isNullCalls).toHaveLength(2)
   })
 })

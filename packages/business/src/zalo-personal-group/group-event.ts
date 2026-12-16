@@ -43,8 +43,11 @@ export type ZaloPersonalGroupEventCurrentGroup = {
   adminIds: string[]
   membershipStatus: ZaloPersonalGroupMembershipStatus
   totalMember: number
+  isTruncated: boolean
   needsReconcile: boolean
   lastEventAt: Date | null
+  /** Mốc bắt đầu snapshot gần nhất; snapshot mới hơn sự kiện thì sự kiện đã cũ. */
+  snapshotStartedAt: Date | null
 }
 
 export type ZaloPersonalGroupEventCurrentMember = {
@@ -81,6 +84,19 @@ export type ZaloPersonalGroupEventPlan = {
   contact: { firstName?: string; avatar?: string }
 }
 
+/**
+ * Sự kiện thay đổi roster. Khi một sự kiện như vậy bị bỏ (cũ hơn mốc đã lưu),
+ * dữ liệu có thể đã lệch nên phải xếp reconcile thay vì lặng lẽ bỏ qua.
+ */
+const ROSTER_EVENT_KINDS = new Set<ZaloPersonalGroupEventKind>([
+  "join",
+  "leave",
+  "remove_member",
+  "block_member",
+  "add_admin",
+  "remove_admin",
+])
+
 const trimmed = (value: string | undefined): string | undefined => {
   if (typeof value !== "string") {
     return
@@ -101,7 +117,14 @@ export const planZaloPersonalGroupEvent = (input: {
   members: ZaloPersonalGroupEventCurrentMember[]
 }): ZaloPersonalGroupEventPlan => {
   const { event, accountUid, group } = input
-  const ignored = (reason: string): ZaloPersonalGroupEventPlan => ({
+  const rosterEvent = ROSTER_EVENT_KINDS.has(event.type)
+  const ignored = (
+    reason: string,
+    options?: {
+      needsReconcile?: boolean
+      contact?: { firstName?: string; avatar?: string }
+    },
+  ): ZaloPersonalGroupEventPlan => ({
     status: "ignored",
     reason,
     group: {
@@ -111,12 +134,12 @@ export const planZaloPersonalGroupEvent = (input: {
       adminIds: group.adminIds,
       totalMember: group.totalMember,
       returnedCount: input.members.length,
-      needsReconcile: group.needsReconcile,
+      needsReconcile: options?.needsReconcile ?? group.needsReconcile,
       membershipStatus: group.membershipStatus,
     },
     upsertMembers: [],
     deleteMembers: [],
-    contact: {},
+    contact: options?.contact ?? {},
   })
 
   /**
@@ -131,8 +154,42 @@ export const planZaloPersonalGroupEvent = (input: {
   if (group.membershipStatus !== "active" && !rejoined) {
     return ignored("membership_status")
   }
+  /**
+   * Sự kiện cũ hơn mốc đã lưu: không áp dụng (một thay đổi cũ sẽ đè dữ liệu
+   * mới), nhưng roster có thể đã lệch nên xếp reconcile.
+   */
   if (group.lastEventAt && event.time.getTime() < group.lastEventAt.getTime()) {
-    return { ...ignored("out_of_order"), status: "out_of_order" }
+    return {
+      ...ignored("out_of_order", {
+        needsReconcile: rosterEvent || group.needsReconcile,
+      }),
+      status: "out_of_order",
+    }
+  }
+  /**
+   * Snapshot hoàn tất sau thời điểm sự kiện thì dữ liệu snapshot đã mới hơn
+   * roster delta này (ví dụ join 10:01, snapshot 10:03 không còn người đó):
+   * bỏ phần roster, nhưng Contact không do snapshot ghi nên tên/ảnh vẫn áp.
+   */
+  if (
+    group.snapshotStartedAt &&
+    event.time.getTime() < group.snapshotStartedAt.getTime()
+  ) {
+    const staleContact: { firstName?: string; avatar?: string } = {}
+    if (event.type === "update" && trimmed(event.groupName)) {
+      staleContact.firstName = trimmed(event.groupName)
+    }
+    if (
+      (event.type === "update" || event.type === "update_avatar") &&
+      trimmed(event.avatar)
+    ) {
+      staleContact.avatar = trimmed(event.avatar)
+    }
+    return ignored("superseded_by_snapshot", {
+      needsReconcile:
+        group.needsReconcile || (rosterEvent && group.isTruncated),
+      contact: staleContact,
+    })
   }
 
   const membersByUid = new Map(
@@ -237,14 +294,21 @@ export const planZaloPersonalGroupEvent = (input: {
     case "leave":
     case "remove_member":
     case "block_member": {
+      const unknownDepartures = listedUids.filter(
+        (uid) => !membersByUid.has(uid),
+      )
       for (const uid of listedUids) {
         removeMember(uid)
       }
-      adminIds = adminIds.filter((uid) => !deleted.has(uid))
+      /** Roster từng phần có thể không có dòng của người rời: vẫn phải gỡ admin. */
+      adminIds = adminIds.filter((uid) => !listedUids.includes(uid))
       if (listedUids.includes(accountUid)) {
         membershipStatus = "left"
       }
-      if (creatorId && deleted.has(creatorId)) {
+      if (unknownDepartures.length > 0) {
+        needsReconcile = true
+      }
+      if (creatorId && listedUids.includes(creatorId)) {
         const nextCreatorId = trimmed(event.creatorId)
         if (nextCreatorId && nextCreatorId !== creatorId) {
           applyCreatorChange(nextCreatorId)

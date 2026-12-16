@@ -198,6 +198,7 @@ async function snapshotZaloPersonalGroup(input: {
           workspaceId: input.workspaceId,
           inboxId: input.inboxId,
           groupId: input.groupId,
+          snapshotStartedAt,
         })
         return { status: "skipped" }
       }

@@ -138,6 +138,7 @@ describe("backfillZaloPersonalGroupMembers", () => {
       workspaceId: "ws-1",
       inboxId: "inbox-1",
       groupId: "g-404",
+      snapshotStartedAt: expect.any(Date),
     })
     expect(getGroupMembers).toHaveBeenCalledTimes(2)
     expect(applyGroupSnapshot).toHaveBeenCalledTimes(1)

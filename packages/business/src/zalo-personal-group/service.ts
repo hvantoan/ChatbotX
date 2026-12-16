@@ -342,152 +342,145 @@ export const zaloPersonalGroupService = {
     needsReconcile: boolean
   }> => {
     const { workspaceId, inboxId, event } = input
-    const group = await db.query.zaloPersonalGroupModel.findFirst({
-      where: { workspaceId, inboxId, groupId: event.groupId },
-    })
-    if (!group) {
-      return {
-        status: "ignored",
-        reason: "group_unknown",
-        groupId: event.groupId,
-        needsReconcile: false,
-      }
-    }
-    const memberRows = await db
-      .select()
-      .from(zaloPersonalGroupMemberModel)
-      .where(
-        and(
-          eq(zaloPersonalGroupMemberModel.workspaceId, workspaceId),
-          eq(zaloPersonalGroupMemberModel.inboxId, inboxId),
-          eq(zaloPersonalGroupMemberModel.groupId, event.groupId),
-        ),
-      )
-    const plan = planZaloPersonalGroupEvent({
-      event,
-      accountUid: input.accountUid,
-      group: {
-        name: group.name,
-        avatar: group.avatar,
-        creatorId: group.creatorId,
-        adminIds: group.adminIds ?? [],
-        membershipStatus: group.membershipStatus,
-        totalMember: group.totalMember,
-        needsReconcile: group.needsReconcile,
-        lastEventAt: group.lastEventAt,
-      },
-      members: memberRows.map((member) => ({
-        uid: member.memberUid,
-        displayName: member.displayName,
-        zaloName: member.zaloName,
-        avatar: member.avatar,
-        role: member.role,
-      })),
-    })
-    if (plan.status !== "applied") {
-      return {
-        status: plan.status,
-        ...(plan.reason ? { reason: plan.reason } : {}),
-        groupId: event.groupId,
-        needsReconcile: plan.group.needsReconcile,
-      }
-    }
-
     const eventAt = event.time
     const now = new Date()
+    const scopedGroup = and(
+      eq(zaloPersonalGroupModel.workspaceId, workspaceId),
+      eq(zaloPersonalGroupModel.inboxId, inboxId),
+      eq(zaloPersonalGroupModel.groupId, event.groupId),
+    )
+    const scopedMembers = and(
+      eq(zaloPersonalGroupMemberModel.workspaceId, workspaceId),
+      eq(zaloPersonalGroupMemberModel.inboxId, inboxId),
+      eq(zaloPersonalGroupMemberModel.groupId, event.groupId),
+    )
+    let status: "applied" | "ignored" | "out_of_order" = "ignored"
+    let reason: string | undefined = "group_unknown"
+    let needsReconcile = false
     let changedContactId: string | undefined
 
+    /**
+     * Đọc roster và tính kế hoạch BÊN TRONG transaction, sau khi khoá dòng
+     * nhóm: hai job chạy song song (join rồi remove) phải thấy roster của
+     * nhau, nếu không remove tính trên roster cũ sẽ bỏ sót người vừa join.
+     */
     await db.transaction(async (tx) => {
-      const applied = await tx
-        .update(zaloPersonalGroupModel)
-        .set({
-          name: plan.group.name,
-          avatar: plan.group.avatar,
-          creatorId: plan.group.creatorId,
-          adminIds: plan.group.adminIds,
-          totalMember: plan.group.totalMember,
-          returnedCount: plan.group.returnedCount,
-          needsReconcile: plan.group.needsReconcile,
-          membershipStatus: plan.group.membershipStatus,
-          lastEventAt: eventAt,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(zaloPersonalGroupModel.workspaceId, workspaceId),
-            eq(zaloPersonalGroupModel.inboxId, inboxId),
-            eq(zaloPersonalGroupModel.groupId, event.groupId),
-            or(
-              isNull(zaloPersonalGroupModel.lastEventAt),
-              lte(zaloPersonalGroupModel.lastEventAt, eventAt),
-            ),
-          ),
-        )
-        .returning({ id: zaloPersonalGroupModel.id })
-      /**
-       * Một sự kiện mới hơn đã ghi trước: bỏ toàn bộ phần thành viên, nếu không
-       * insert của sự kiện cũ sẽ hồi sinh thành viên mà sự kiện mới đã xoá.
-       */
-      if (applied.length === 0) {
+      const [group] = await tx
+        .select()
+        .from(zaloPersonalGroupModel)
+        .where(scopedGroup)
+        .for("update")
+      if (!group) {
         return
       }
+      const memberRows = await tx
+        .select()
+        .from(zaloPersonalGroupMemberModel)
+        .where(scopedMembers)
+      const plan = planZaloPersonalGroupEvent({
+        event,
+        accountUid: input.accountUid,
+        group: {
+          name: group.name,
+          avatar: group.avatar,
+          creatorId: group.creatorId,
+          adminIds: group.adminIds ?? [],
+          membershipStatus: group.membershipStatus,
+          totalMember: group.totalMember,
+          isTruncated: group.isTruncated,
+          needsReconcile: group.needsReconcile,
+          lastEventAt: group.lastEventAt,
+          snapshotStartedAt: group.snapshotStartedAt,
+        },
+        members: memberRows.map((member) => ({
+          uid: member.memberUid,
+          displayName: member.displayName,
+          zaloName: member.zaloName,
+          avatar: member.avatar,
+          role: member.role,
+        })),
+      })
+      status = plan.status
+      reason = plan.reason
+      needsReconcile = plan.group.needsReconcile
 
-      if (plan.deleteMembers.length > 0) {
+      if (plan.status === "applied") {
         await tx
-          .delete(zaloPersonalGroupMemberModel)
-          .where(
-            and(
-              eq(zaloPersonalGroupMemberModel.workspaceId, workspaceId),
-              eq(zaloPersonalGroupMemberModel.inboxId, inboxId),
-              eq(zaloPersonalGroupMemberModel.groupId, event.groupId),
-              inArray(
-                zaloPersonalGroupMemberModel.memberUid,
-                plan.deleteMembers,
-              ),
-              or(
-                isNull(zaloPersonalGroupMemberModel.lastEventAt),
-                lte(zaloPersonalGroupMemberModel.lastEventAt, eventAt),
-              ),
-            ),
-          )
-      }
-
-      if (plan.upsertMembers.length > 0) {
-        await tx
-          .insert(zaloPersonalGroupMemberModel)
-          .values(
-            plan.upsertMembers.map((member) => ({
-              id: createId(),
-              workspaceId,
-              inboxId,
-              groupId: event.groupId,
-              memberUid: member.uid,
-              displayName: member.displayName,
-              zaloName: member.zaloName,
-              avatar: member.avatar,
-              role: member.role,
-              syncedAt: null,
-              lastEventAt: eventAt,
-            })),
-          )
-          .onConflictDoUpdate({
-            target: [
-              zaloPersonalGroupMemberModel.inboxId,
-              zaloPersonalGroupMemberModel.groupId,
-              zaloPersonalGroupMemberModel.memberUid,
-            ],
-            set: {
-              displayName: sql`excluded."displayName"`,
-              zaloName: sql`excluded."zaloName"`,
-              avatar: sql`excluded."avatar"`,
-              role: sql`excluded."role"`,
-              lastEventAt: sql`excluded."lastEventAt"`,
-              updatedAt: now,
-            },
-            setWhere: sql`${zaloPersonalGroupMemberModel.lastEventAt} IS NULL OR ${zaloPersonalGroupMemberModel.lastEventAt} <= ${eventAt}`,
+          .update(zaloPersonalGroupModel)
+          .set({
+            name: plan.group.name,
+            avatar: plan.group.avatar,
+            creatorId: plan.group.creatorId,
+            adminIds: plan.group.adminIds,
+            totalMember: plan.group.totalMember,
+            returnedCount: plan.group.returnedCount,
+            needsReconcile: plan.group.needsReconcile,
+            membershipStatus: plan.group.membershipStatus,
+            lastEventAt: eventAt,
+            updatedAt: now,
           })
+          .where(scopedGroup)
+
+        if (plan.deleteMembers.length > 0) {
+          await tx
+            .delete(zaloPersonalGroupMemberModel)
+            .where(
+              and(
+                scopedMembers,
+                inArray(
+                  zaloPersonalGroupMemberModel.memberUid,
+                  plan.deleteMembers,
+                ),
+                or(
+                  isNull(zaloPersonalGroupMemberModel.lastEventAt),
+                  lte(zaloPersonalGroupMemberModel.lastEventAt, eventAt),
+                ),
+              ),
+            )
+        }
+
+        if (plan.upsertMembers.length > 0) {
+          await tx
+            .insert(zaloPersonalGroupMemberModel)
+            .values(
+              plan.upsertMembers.map((member) => ({
+                id: createId(),
+                workspaceId,
+                inboxId,
+                groupId: event.groupId,
+                memberUid: member.uid,
+                displayName: member.displayName,
+                zaloName: member.zaloName,
+                avatar: member.avatar,
+                role: member.role,
+                syncedAt: null,
+                lastEventAt: eventAt,
+              })),
+            )
+            .onConflictDoUpdate({
+              target: [
+                zaloPersonalGroupMemberModel.inboxId,
+                zaloPersonalGroupMemberModel.groupId,
+                zaloPersonalGroupMemberModel.memberUid,
+              ],
+              set: {
+                displayName: sql`excluded."displayName"`,
+                zaloName: sql`excluded."zaloName"`,
+                avatar: sql`excluded."avatar"`,
+                role: sql`excluded."role"`,
+                lastEventAt: sql`excluded."lastEventAt"`,
+                updatedAt: now,
+              },
+              setWhere: sql`${zaloPersonalGroupMemberModel.lastEventAt} IS NULL OR ${zaloPersonalGroupMemberModel.lastEventAt} <= ${eventAt}`,
+            })
+        }
       }
 
+      /**
+       * Contact không do snapshot ghi (snapshot chỉ ghi bảng nhóm/thành viên),
+       * nên tên/ảnh của nhóm vẫn áp được kể cả khi sự kiện cũ hơn snapshot —
+       * nếu không, một lần đổi tên đến trễ sẽ không bao giờ tới contact.
+       */
       if (
         plan.contact.firstName !== undefined ||
         plan.contact.avatar !== undefined
@@ -531,17 +524,25 @@ export const zaloPersonalGroupService = {
     }
 
     return {
-      status: "applied",
+      status,
+      ...(reason ? { reason } : {}),
       groupId: event.groupId,
-      needsReconcile: plan.group.needsReconcile,
+      needsReconcile,
     }
   },
 
+  /**
+   * Đánh dấu nhóm không còn (Zalo trả 404). Có `snapshotStartedAt` thì chỉ ghi
+   * khi cả sự kiện lẫn snapshot đã lưu đều không mới hơn lần tra cứu này: một
+   * kết quả 404 đến trễ không được xoá nhóm vừa được join lại.
+   */
   markGroupNotFound: async (input: {
     workspaceId: string
     inboxId: string
     groupId: string
+    snapshotStartedAt?: Date
   }): Promise<void> => {
+    const lookupAt = input.snapshotStartedAt
     await db
       .update(zaloPersonalGroupModel)
       .set({
@@ -553,6 +554,18 @@ export const zaloPersonalGroupService = {
           eq(zaloPersonalGroupModel.workspaceId, input.workspaceId),
           eq(zaloPersonalGroupModel.inboxId, input.inboxId),
           eq(zaloPersonalGroupModel.groupId, input.groupId),
+          lookupAt
+            ? and(
+                or(
+                  isNull(zaloPersonalGroupModel.lastEventAt),
+                  lte(zaloPersonalGroupModel.lastEventAt, lookupAt),
+                ),
+                or(
+                  isNull(zaloPersonalGroupModel.snapshotStartedAt),
+                  lte(zaloPersonalGroupModel.snapshotStartedAt, lookupAt),
+                ),
+              )
+            : undefined,
         ),
       )
   },
