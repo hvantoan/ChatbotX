@@ -84,15 +84,19 @@ vi.mock("@inboxos.io/database/client", () => {
       return Promise.resolve([])
     }),
   }))
-  const makeTxSelect = (rows: unknown[]) => {
-    const builder: Record<string, unknown> = {}
-    builder.from = () => builder
-    builder.where = () => builder
-    builder.limit = () => Promise.resolve(rows)
-    builder.for = () => Promise.resolve(rows)
-    builder.then = (resolve: (value: unknown[]) => unknown) =>
-      Promise.resolve(rows).then(resolve)
-    return builder
+  type TxSelectChain = Promise<unknown[]> & {
+    from: () => TxSelectChain
+    where: () => TxSelectChain
+    limit: () => TxSelectChain
+    for: () => TxSelectChain
+  }
+  const makeTxSelect = (rows: unknown[]): TxSelectChain => {
+    const result = Promise.resolve(rows) as TxSelectChain
+    result.from = () => result
+    result.where = () => result
+    result.limit = () => result
+    result.for = () => result
+    return result
   }
   mocks.txSelect = vi.fn(() =>
     makeTxSelect(mocks.txSelectResults.shift() ?? []),

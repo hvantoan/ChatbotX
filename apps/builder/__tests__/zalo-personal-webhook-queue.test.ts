@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 import { createZaloPersonalWebhookQueue } from "../src/lib/zalo-personal-webhook-queue"
 
 const { enqueue, rawAdd } = vi.hoisted(() => ({
-  enqueue: vi.fn(async () => "job-id"),
-  rawAdd: vi.fn(async () => "job-id"),
+  enqueue: vi.fn(async (..._args: unknown[]) => "job-id"),
+  rawAdd: vi.fn(async (..._args: unknown[]) => "job-id"),
 }))
 
 vi.mock("@inboxos.io/worker-config", () => ({

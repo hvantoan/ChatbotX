@@ -1,8 +1,8 @@
 import {
   integrationZaloPersonalService,
   withBlockedOwnerGuard,
-  zaloPersonalGroupService,
   type ZaloPersonalGroupEventInput,
+  zaloPersonalGroupService,
 } from "@inboxos.io/business"
 import {
   type ZaloPersonalGroupEventPayload,
