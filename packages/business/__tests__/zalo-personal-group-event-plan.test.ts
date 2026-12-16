@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest"
 import {
+  planZaloPersonalGroupEvent,
   type ZaloPersonalGroupEventCurrentGroup,
   type ZaloPersonalGroupEventCurrentMember,
   type ZaloPersonalGroupEventInput,
-  planZaloPersonalGroupEvent,
 } from "../src/zalo-personal-group/group-event"
 
 const EVENT_TIME = new Date("2026-12-16T02:00:00.000Z")

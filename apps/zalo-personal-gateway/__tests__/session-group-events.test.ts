@@ -55,6 +55,8 @@ import {
   ZaloSessionManager,
 } from "../src/session-manager"
 
+const SHA256_HEX = /^[0-9a-f]{64}$/
+
 const buildManager = () => {
   const lock = new RedisListenerLock(
     {
@@ -259,7 +261,7 @@ describe("ZaloSessionManager group events", () => {
     const signature = (
       fetchMock().mock.calls[0]?.[1] as { headers: Record<string, string> }
     ).headers["X-Zalo-Personal-Signature"]
-    expect(signature).toMatch(/^[0-9a-f]{64}$/)
+    expect(signature).toMatch(SHA256_HEX)
   })
 
   test("keeps the message payload unchanged (no eventType)", async () => {

@@ -87,7 +87,6 @@ import {
 import { receiveTiktokHighIntentComment } from "./handlers/tiktok-high-intent-comment"
 import { runWaitResume } from "./handlers/wait-resume"
 import { handleWhatsappCallEvent } from "./handlers/whatsapp-call"
-import { handleZaloPersonalGroupEvent } from "./handlers/zalo-personal-group-event"
 import { handleWhatsappCallNativeRecordingFetch } from "./handlers/whatsapp-call-native-recording"
 import { handleWhatsappCallNativeTranscriptFetch } from "./handlers/whatsapp-call-native-transcript"
 import { handleWhatsappCallRecordingReady } from "./handlers/whatsapp-call-recording"
@@ -101,6 +100,7 @@ import {
   runWooCommerceSync,
   runWooCommerceWebhook,
 } from "./handlers/woocommerce"
+import { handleZaloPersonalGroupEvent } from "./handlers/zalo-personal-group-event"
 import { runIntegrationJobWithWebhookContext } from "./job-context"
 
 // Coexist historical sync chunks are bounded to ~4 min via self-continuation

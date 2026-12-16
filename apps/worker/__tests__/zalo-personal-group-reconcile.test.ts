@@ -97,7 +97,10 @@ describe("selectZaloPersonalGroupsForReconcile", () => {
   })
 
   test("groupIds scopes the run to one group", () => {
-    const rows = [groupRow({ groupId: "g-1" }), groupRow({ groupId: "g-2" })]
+    const rows = [
+      groupRow({ groupId: "g-1", needsReconcile: true }),
+      groupRow({ groupId: "g-2", needsReconcile: true }),
+    ]
 
     expect(
       ids(
