@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-17
+
+### Added
+
+- **zalo-personal**: ingest group events and reconcile member rosters (#77) ([`001959d`](https://github.com/hvantoan/ChatbotX/commit/001959d))
+
 ## [2.9.0] - 2026-12-16
 
 ### Added
