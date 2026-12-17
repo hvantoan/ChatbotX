@@ -18,7 +18,10 @@ import { contactMarkAsRead } from "../integration/handlers/conversation"
 import { processIncomingMessage } from "../integration/handlers/incoming-message"
 import { handleMessageStatus } from "../integration/handlers/message-status"
 import { receiveComment } from "../integration/handlers/received-message"
-import { backfillZaloPersonalGroupMembers } from "../integration/handlers/zalo-personal-member-backfill"
+import {
+  backfillZaloPersonalGroupMembers,
+  reconcileZaloPersonalGroups,
+} from "../integration/handlers/zalo-personal-member-backfill"
 import { runIntegrationJobWithWebhookContext } from "../integration/job-context"
 import { processLeaderboardJob } from "../leaderboard/process-job"
 import { createQueueWorker } from "../lib/create-queue-worker"
@@ -72,6 +75,10 @@ async function processLowJob(
           }
           case LowJobAction.zaloPersonalMemberBackfill: {
             await backfillZaloPersonalGroupMembers(jobData.data)
+            return
+          }
+          case LowJobAction.zaloPersonalGroupReconcile: {
+            await reconcileZaloPersonalGroups(jobData.data)
             return
           }
           case LowJobAction.messageStatus: {

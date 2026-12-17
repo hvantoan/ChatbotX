@@ -91,6 +91,11 @@ const sanitizeWebhookMentions = (
 }
 
 export const zaloPersonalWebhookPayloadSchema = z.object({
+  /**
+   * Kênh dùng chung một webhook cho tin nhắn và sự kiện nhóm. Trường này vắng
+   * mặt ở payload tin nhắn cũ, nên `"message"` được chấp nhận như mặc định.
+   */
+  eventType: z.literal("message").optional(),
   zaloUid: z.string().min(1),
   integrationId: z.string().min(1),
   threadId: z.string().min(1),
@@ -111,4 +116,56 @@ export const zaloPersonalWebhookPayloadSchema = z.object({
 })
 export type ZaloPersonalWebhookPayload = z.infer<
   typeof zaloPersonalWebhookPayloadSchema
+>
+
+/**
+ * Sự kiện nhóm Zalo được gateway chuyển tiếp. `reconnect` là tín hiệu tổng hợp
+ * do gateway phát khi một phiên kết nối lại (có thể đã bỏ lỡ sự kiện), không
+ * phải sự kiện của zca-js.
+ */
+export const zaloPersonalGroupEventTypeSchema = z.enum([
+  "join",
+  "leave",
+  "remove_member",
+  "block_member",
+  "add_admin",
+  "remove_admin",
+  "update",
+  "update_avatar",
+  "join_request",
+  "reconnect",
+  "other",
+])
+export type ZaloPersonalGroupEventType = z.infer<
+  typeof zaloPersonalGroupEventTypeSchema
+>
+
+export const zaloPersonalGroupEventMemberSchema = z.object({
+  uid: z.string().min(1),
+  displayName: z.string().optional(),
+  avatar: z.string().optional(),
+})
+export type ZaloPersonalGroupEventMember = z.infer<
+  typeof zaloPersonalGroupEventMemberSchema
+>
+
+export const zaloPersonalGroupEventPayloadSchema = z.object({
+  eventType: z.literal("group_event"),
+  zaloUid: z.string().min(1),
+  integrationId: z.string().min(1),
+  type: zaloPersonalGroupEventTypeSchema,
+  groupId: z.string().min(1).optional(),
+  groupName: z.string().optional(),
+  avatar: z.string().optional(),
+  creatorId: z.string().optional(),
+  updateMembers: z.array(zaloPersonalGroupEventMemberSchema).default([]),
+  actorUid: z.string().optional(),
+  isSelfActor: z.boolean().optional(),
+  /** Milisecond theo Zalo; thiếu thì gateway ghi thời điểm nhận. */
+  time: z.number(),
+  sourceId: z.string().optional(),
+  version: z.string().optional(),
+})
+export type ZaloPersonalGroupEventPayload = z.infer<
+  typeof zaloPersonalGroupEventPayloadSchema
 >

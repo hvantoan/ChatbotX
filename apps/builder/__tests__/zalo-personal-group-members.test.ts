@@ -115,6 +115,7 @@ const dbData = (overrides?: {
       syncedAt,
       lastEventAt: null,
       snapshotStartedAt: null,
+      metadataEventAt: null,
     },
     members: snapshot.members.map((member) => ({
       uid: member.uid,
@@ -398,6 +399,7 @@ describe("refreshZaloPersonalGroupMembers", () => {
       workspaceId: "ws-1",
       inboxId: "inbox-1",
       groupId: "g-404",
+      snapshotStartedAt: expect.any(Date),
     })
     expect(result?.membershipStatus).toBe("not_found")
   })

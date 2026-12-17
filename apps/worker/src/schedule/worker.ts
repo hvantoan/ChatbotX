@@ -55,6 +55,7 @@ import { purgeWorkspaces } from "./handlers/purge-workspaces"
 import { reconcileBroadcasts } from "./handlers/reconcile-broadcasts"
 import { reconcileMetaCatalogSyncs } from "./handlers/reconcile-meta-catalog-syncs"
 import { reconcileTenants } from "./handlers/reconcile-tenants"
+import { reconcileZaloPersonalGroupsSweep } from "./handlers/reconcile-zalo-personal-groups"
 import { redispatchInboundWebhookRequests } from "./handlers/redispatch-inbound-webhook-requests"
 import { redispatchTemplateJobs } from "./handlers/redispatch-template-jobs"
 import { refreshChannelTokens } from "./handlers/refresh-channel-tokens"
@@ -215,6 +216,10 @@ async function startScheduleWorker() {
 
             case ScheduleJobData.restoreZaloPersonalSessions:
               await restoreZaloPersonalSessions()
+              return
+
+            case ScheduleJobData.reconcileZaloPersonalGroups:
+              await reconcileZaloPersonalGroupsSweep()
               return
 
             case ScheduleJobData.purgeCoexistStaging:

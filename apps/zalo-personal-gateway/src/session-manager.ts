@@ -67,6 +67,62 @@ export type ZaloMessageMention = {
   type?: number
 }
 
+/**
+ * Hình dạng tối thiểu của một `group_event` zca-js. Kiểu tường minh để test
+ * bắn được sự kiện giả mà không phải dựng cả `GroupEvent` của zca-js.
+ */
+export type GroupEventLike = {
+  type: string
+  threadId: string
+  isSelf: boolean
+  act?: string
+  data: unknown
+}
+
+export type ZaloGroupEventType =
+  | "join"
+  | "leave"
+  | "remove_member"
+  | "block_member"
+  | "add_admin"
+  | "remove_admin"
+  | "update"
+  | "update_avatar"
+  | "join_request"
+  | "reconnect"
+  | "other"
+
+export type NormalizedGroupEventMember = {
+  uid: string
+  displayName?: string
+  avatar?: string
+}
+
+/**
+ * Sự kiện nhóm gửi sang builder trên cùng webhook đã ký với tin nhắn.
+ * `reconnect` là tín hiệu tổng hợp khi phiên kết nối lại (có thể đã bỏ lỡ sự
+ * kiện trong lúc mất kết nối), không phải sự kiện của zca-js.
+ */
+export type NormalizedGroupEventPayload = {
+  eventType: "group_event"
+  zaloUid: string
+  integrationId: string
+  type: ZaloGroupEventType
+  groupId?: string
+  groupName?: string
+  avatar?: string
+  creatorId?: string
+  updateMembers: NormalizedGroupEventMember[]
+  /** Milisecond theo Zalo; thiếu thì dùng thời điểm nhận tại gateway. */
+  time: number
+  sourceId?: string
+  version?: string
+}
+
+export type WebhookPayload =
+  | NormalizedWebhookPayload
+  | NormalizedGroupEventPayload
+
 export type ZaloFriend = {
   userId: string
   displayName: string
@@ -425,6 +481,117 @@ export function normalizeIncomingMessage(
   return normalizeMessage(msg, zaloUid, integrationId, { allowSelf: true })
 }
 
+const GROUP_EVENT_KINDS: Record<string, ZaloGroupEventType> = {
+  join: "join",
+  leave: "leave",
+  remove_member: "remove_member",
+  block_member: "block_member",
+  add_admin: "add_admin",
+  remove_admin: "remove_admin",
+  update: "update",
+  update_avatar: "update_avatar",
+  join_request: "join_request",
+}
+
+const asTrimmedString = (value: unknown): string | undefined => {
+  if (typeof value !== "string") {
+    return
+  }
+  const next = value.trim()
+  return next.length > 0 ? next : undefined
+}
+
+const firstTrimmedString = (...values: unknown[]): string | undefined => {
+  for (const value of values) {
+    const next = asTrimmedString(value)
+    if (next) {
+      return next
+    }
+  }
+}
+
+/** Định danh ngắn của một payload khi ghi log (tin nhắn hoặc sự kiện nhóm). */
+const describeWebhookPayload = (payload: WebhookPayload): string =>
+  "messageId" in payload
+    ? payload.messageId
+    : `group:${payload.type}:${payload.groupId ?? "-"}`
+
+/**
+ * Chuẩn hoá một `group_event` của zca-js thành payload nhỏ, an toàn để gửi
+ * sang builder. Hình dạng lạ (thiếu `type`/`groupId`, mảng thành viên hỏng) bị
+ * cắt bỏ từng phần hoặc trả `null` — không bao giờ ném lỗi vào listener.
+ */
+export function normalizeGroupEvent(
+  event: GroupEventLike,
+  zaloUid: string,
+  integrationId: string,
+): NormalizedGroupEventPayload | null {
+  if (!event || typeof event !== "object") {
+    return null
+  }
+  const rawType = (event as { type?: unknown }).type
+  if (typeof rawType !== "string" || rawType.length === 0) {
+    return null
+  }
+  const data = (
+    event.data && typeof event.data === "object" ? event.data : {}
+  ) as Record<string, unknown>
+  const groupId =
+    asTrimmedString(data.groupId) ?? asTrimmedString(event.threadId)
+  if (!groupId) {
+    return null
+  }
+  const rawTime = Number(data.time)
+  /**
+   * `time` của Zalo có thể lệch tương lai (đồng hồ thiết bị). Kẹp về hiện tại:
+   * một mốc tương lai sẽ khoá mọi sự kiện thật thành "cũ" và chặn cả snapshot
+   * sửa lại, nên nhóm không bao giờ được cập nhật nữa.
+   */
+  const time =
+    Number.isFinite(rawTime) && rawTime > 0
+      ? Math.min(rawTime, Date.now())
+      : Date.now()
+  const updateMembers: NormalizedGroupEventMember[] = []
+  if (Array.isArray(data.updateMembers)) {
+    for (const entry of data.updateMembers) {
+      if (!entry || typeof entry !== "object") {
+        continue
+      }
+      const member = entry as Record<string, unknown>
+      const uid = asTrimmedString(member.id)
+      if (!uid) {
+        continue
+      }
+      const displayName = asTrimmedString(member.dName)
+      const avatar = firstTrimmedString(member.avatar, member.avatar_25)
+      updateMembers.push({
+        uid,
+        ...(displayName ? { displayName } : {}),
+        ...(avatar ? { avatar } : {}),
+      })
+    }
+  }
+  const groupName = asTrimmedString(data.groupName)
+  const avatar = firstTrimmedString(data.fullAvt, data.avt)
+  const creatorId = asTrimmedString(data.creatorId)
+  const sourceId = asTrimmedString(data.sourceId)
+  const version = asTrimmedString(data.version)
+  return {
+    eventType: "group_event",
+    zaloUid,
+    integrationId,
+    type: GROUP_EVENT_KINDS[rawType] ?? "other",
+    groupId,
+    ...(groupName ? { groupName } : {}),
+    ...(avatar ? { avatar } : {}),
+    ...(creatorId ? { creatorId } : {}),
+    updateMembers,
+    time,
+    ...(sourceId ? { sourceId } : {}),
+    ...(version ? { version } : {}),
+  }
+}
+
 type ManagedSession = {
   input: StartAccountInput
   api: API | null
@@ -436,9 +603,11 @@ type ManagedSession = {
   lastError?: string
   stopped: boolean
   initialSyncDone: boolean
+  /** Đã từng nhận sự kiện `connected` — lần kế tiếp là kết nối lại. */
+  hasConnectedBefore: boolean
   syncInProgress: boolean
   /** Tin builder chưa nhận, cũ nhất trước, xả dần sau lần gửi thành công kế tiếp. */
-  pendingWebhooks: NormalizedWebhookPayload[]
+  pendingWebhooks: WebhookPayload[]
   drainingPending: boolean
   /** Tên và hình nhóm đã tra cho tin nhắn nhóm trực tiếp, khoá theo groupId. */
   groupMetadataCache: Map<
@@ -571,6 +740,7 @@ export class ZaloSessionManager {
       reconnectAttempts: 0,
       stopped: false,
       initialSyncDone: false,
+      hasConnectedBefore: false,
       syncInProgress: false,
       pendingWebhooks: [],
       drainingPending: false,
@@ -661,6 +831,10 @@ export class ZaloSessionManager {
         this.forwardLiveMessage(session, msg).catch(() => undefined)
       })
 
+      api.listener.on("group_event", (event: GroupEventLike) => {
+        this.forwardGroupEvent(session, event).catch(() => undefined)
+      })
+
       api.listener.on(
         "old_messages",
         (messages: Message[], threadType: ThreadType) => {
@@ -685,6 +859,16 @@ export class ZaloSessionManager {
       // `requestOldMessages` sends on it without a readiness check, so the
       // initial sync must wait for the socket's own `connected` event.
       api.listener.on("connected", () => {
+        /**
+         * Kết nối lại = có thể đã bỏ lỡ sự kiện nhóm trong lúc mất kết nối.
+         * Gửi tín hiệu tổng hợp để builder xếp reconcile; lần kết nối đầu tiên
+         * không cần vì Sync đã dựng roster.
+         */
+        const isReconnect = session.hasConnectedBefore
+        session.hasConnectedBefore = true
+        if (isReconnect) {
+          this.forwardSessionReconnected(session).catch(() => undefined)
+        }
         if (session.stopped || session.initialSyncDone) {
           return
         }
@@ -1575,6 +1759,60 @@ export class ZaloSessionManager {
   }
 
   /**
+   * Chuyển một sự kiện nhóm sang builder. Không gọi Zalo: tên/avatar thiếu thì
+   * worker dựng placeholder và xếp reconcile có ngân sách sau.
+   */
+  private async forwardGroupEvent(
+    session: ManagedSession,
+    event: GroupEventLike,
+  ): Promise<void> {
+    if (session.stopped) {
+      return
+    }
+    const { zaloUid, integrationId } = session.input
+    const payload = normalizeGroupEvent(event, zaloUid, integrationId)
+    if (!payload) {
+      logger.warn(
+        { zaloUid, type: (event as { type?: unknown }).type },
+        "Ignored a malformed Zalo personal group event",
+      )
+      return
+    }
+    logger.info(
+      {
+        zaloUid,
+        groupId: payload.groupId,
+        eventType: payload.type,
+        members: payload.updateMembers.length,
+      },
+      "Received Zalo personal group event",
+    )
+    await this.deliverWebhook(session, payload)
+  }
+
+  /**
+   * Tín hiệu tổng hợp khi phiên kết nối lại: builder xếp reconcile ưu tiên thấp
+   * cho các nhóm có thể đã bỏ lỡ sự kiện. Đi qua đúng đường webhook đã ký nên
+   * cũng được xếp hàng chờ và gửi lại như tin nhắn.
+   */
+  private async forwardSessionReconnected(
+    session: ManagedSession,
+  ): Promise<void> {
+    if (session.stopped) {
+      return
+    }
+    const { zaloUid, integrationId } = session.input
+    await this.deliverWebhook(session, {
+      eventType: "group_event",
+      zaloUid,
+      integrationId,
+      type: "reconnect",
+      updateMembers: [],
+      time: Date.now(),
+    })
+  }
+
+  /**
    * Tên và hình Zalo giữ cho một nhóm, cache theo tài khoản trong 10 phút. Tra
    * lỗi thì không cache để tin kế tiếp thử lại, và trả null để nơi gọi dùng
    * payload nguyên bản.
@@ -1614,7 +1852,7 @@ export class ZaloSessionManager {
   /** Gửi một payload; builder từ chối hẳn (4xx khác 429) thì bỏ, vì gửi lại y nguyên cũng bị từ chối. */
   private async deliverWebhook(
     session: ManagedSession,
-    payload: NormalizedWebhookPayload,
+    payload: WebhookPayload,
   ): Promise<boolean> {
     const { webhookUrl, webhookSecret } = session.input
     /**
@@ -1640,7 +1878,7 @@ export class ZaloSessionManager {
 
   private enqueuePendingWebhook(
     session: ManagedSession,
-    payload: NormalizedWebhookPayload,
+    payload: WebhookPayload,
   ): void {
     session.pendingWebhooks.push(payload)
     const overflow = session.pendingWebhooks.length - PENDING_WEBHOOK_LIMIT
@@ -1693,7 +1931,7 @@ export class ZaloSessionManager {
           logger.warn(
             {
               zaloUid: session.input.zaloUid,
-              messageId: next.messageId,
+              messageId: describeWebhookPayload(next),
               status: delivery.status,
             },
             "Dropping a queued Zalo personal webhook the builder rejected",
@@ -1741,7 +1979,7 @@ export class ZaloSessionManager {
   private async forwardWebhook(
     webhookUrl: string,
     secret: string | undefined,
-    payload: NormalizedWebhookPayload,
+    payload: WebhookPayload,
     maxAttemptsOverride?: number,
   ): Promise<WebhookDelivery> {
     const body = JSON.stringify(payload)
@@ -1754,7 +1992,10 @@ export class ZaloSessionManager {
 
     if (!isHttpWebhookUrl(webhookUrl)) {
       logger.error(
-        { zaloUid: payload.zaloUid, messageId: payload.messageId },
+        {
+          zaloUid: payload.zaloUid,
+          payloadId: describeWebhookPayload(payload),
+        },
         "Refusing to deliver to a webhook URL that is not http(s)",
       )
       return { delivered: false, attempts: 0, retryable: false }
@@ -1785,7 +2026,7 @@ export class ZaloSessionManager {
               status: response.status,
               attempts,
               zaloUid: payload.zaloUid,
-              messageId: payload.messageId,
+              payloadId: describeWebhookPayload(payload),
             },
             "Builder webhook rejected the delivery; not retrying",
           )
@@ -1802,7 +2043,7 @@ export class ZaloSessionManager {
             err,
             attempts,
             zaloUid: payload.zaloUid,
-            messageId: payload.messageId,
+            payloadId: describeWebhookPayload(payload),
           },
           "Builder webhook delivery failed; retrying",
         )
@@ -1820,8 +2061,7 @@ export class ZaloSessionManager {
         ...(lastStatus === undefined ? {} : { status: lastStatus }),
         attempts,
         zaloUid: payload.zaloUid,
-        threadId: payload.threadId,
-        messageId: payload.messageId,
+        payloadId: describeWebhookPayload(payload),
       },
       "Gave up delivering Zalo personal webhook to builder",
     )

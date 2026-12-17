@@ -70,6 +70,7 @@ export const zaloPersonalGroupModel = pgTable(
     syncedAt: timestamp(timestampConfig),
     lastEventAt: timestamp(timestampConfig),
     snapshotStartedAt: timestamp(timestampConfig),
+    metadataEventAt: timestamp(timestampConfig),
   },
   (table) => [
     index("ZaloPersonalGroup_workspaceId_idx").using(

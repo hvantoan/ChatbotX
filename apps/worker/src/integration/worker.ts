@@ -100,6 +100,7 @@ import {
   runWooCommerceSync,
   runWooCommerceWebhook,
 } from "./handlers/woocommerce"
+import { handleZaloPersonalGroupEvent } from "./handlers/zalo-personal-group-event"
 import { runIntegrationJobWithWebhookContext } from "./job-context"
 
 // Coexist historical sync chunks are bounded to ~4 min via self-continuation
@@ -269,6 +270,10 @@ function startIntegrationWorker() {
             case IntegrationJobAction.incomingMessage:
             case IntegrationJobAction.incomingMessageEcho: {
               await processIncomingMessage(job.data.data)
+              return
+            }
+            case IntegrationJobAction.zaloPersonalGroupEvent: {
+              await handleZaloPersonalGroupEvent(job.data.data)
               return
             }
             case IntegrationJobAction.incomingComment: {

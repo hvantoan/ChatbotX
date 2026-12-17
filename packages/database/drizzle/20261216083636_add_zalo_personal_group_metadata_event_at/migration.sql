@@ -1,0 +1,1 @@
+ALTER TABLE "ZaloPersonalGroup" ADD COLUMN "metadataEventAt" timestamp(6) with time zone;

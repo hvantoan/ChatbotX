@@ -468,6 +468,20 @@ export const registerSchedules = async () => {
   )
 
   await scheduleQueue.upsertJobScheduler(
+    ScheduleJobData.reconcileZaloPersonalGroups,
+    {
+      pattern: "15 */6 * * *",
+    },
+    {
+      name: ScheduleJobData.reconcileZaloPersonalGroups,
+      data: {
+        type: ScheduleJobData.reconcileZaloPersonalGroups,
+        data: {},
+      },
+    },
+  )
+
+  await scheduleQueue.upsertJobScheduler(
     ScheduleJobData.purgeCoexistStaging,
     {
       pattern: "0 * * * *",

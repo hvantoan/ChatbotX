@@ -29,6 +29,7 @@ export const LowJobAction = {
   updateContactAvatar: "updateContactAvatar",
   replayMissedComment: "replayMissedComment",
   zaloPersonalMemberBackfill: "zaloPersonalMemberBackfill",
+  zaloPersonalGroupReconcile: "zaloPersonalGroupReconcile",
   // Routed here by `enqueueIntegrationJob`; same strings as IntegrationJobAction.
   messageStatus: "messageStatus",
   contactMarkAsRead: "contactMarkAsRead",
@@ -107,11 +108,27 @@ export type LowJobZaloPersonalMemberBackfill = {
   }
 }
 
+/**
+ * Đồng bộ lại roster sau khi có thể bỏ lỡ sự kiện: gateway kết nối lại, một
+ * nhóm bị đánh dấu `needsReconcile`, hoặc lượt quét định kỳ. `groupIds` giới
+ * hạn phạm vi cho trường hợp một nhóm cụ thể.
+ */
+export type LowJobZaloPersonalGroupReconcile = {
+  type: typeof LowJobAction.zaloPersonalGroupReconcile
+  data: {
+    workspaceId: string
+    integrationId: string
+    reason: "reconnect" | "needs_reconcile" | "sweep"
+    groupIds?: string[]
+  }
+}
+
 export type LowJobData =
   | LowJobCoexistAttachmentDownload
   | LowJobUpdateContactAvatar
   | LowJobReplayMissedComment
   | LowJobZaloPersonalMemberBackfill
+  | LowJobZaloPersonalGroupReconcile
   | LowRoutedIntegrationJob
 
 export const lowQueue = isNoRedisEnv()
