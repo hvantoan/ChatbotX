@@ -318,7 +318,7 @@ export const planZaloPersonalGroupEvent = (input: {
     if (uids.includes(accountUid)) {
       membershipStatus = "left"
     }
-    if (creatorId && uids.includes(creatorId)) {
+    if (!cleanupOnly && creatorId && uids.includes(creatorId)) {
       const nextCreatorId = trimmed(event.creatorId)
       if (nextCreatorId && nextCreatorId !== creatorId) {
         applyCreatorChange(nextCreatorId)

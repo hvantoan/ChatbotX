@@ -177,7 +177,9 @@ Ordering and races:
   the departure is newer than the row's last confirmation and never newer than
   `lastEventAt`. That removal is local roster cleanup of stale rows the
   refreshed provider total already excludes, so it does not decrement
-  `totalMember`; real departures still do.
+  `totalMember` and never applies an ownership change (`creatorId` and roles
+  stay with the newer snapshot); real departures still adjust the total and
+  ownership.
 - A rename/avatar event carrying an owner change applies that change only when
   the event is newer than `lastEventAt` and not superseded by the snapshot (it
   then advances `lastEventAt` to its own time). A stale owner change is dropped

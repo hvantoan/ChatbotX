@@ -652,6 +652,38 @@ describe("planZaloPersonalGroupEvent", () => {
     expect(result.group.totalMember).toBe(849)
   })
 
+  test("a superseded departure cannot change the snapshot owner or inflate the total", () => {
+    const members = baseMembers().map((row) =>
+      row.uid === "u-owner"
+        ? { ...row, syncedAt: new Date("2026-12-15T00:00:00.000Z") }
+        : { ...row, syncedAt: EVENT_TIME },
+    )
+    const result = plan(
+      event({
+        type: "remove_member",
+        updateMembers: [{ uid: "u-owner" }],
+        creatorId: "u-9",
+        time: EARLIER,
+      }),
+      {
+        accountUid: "u-me",
+        group: {
+          creatorId: "u-owner",
+          snapshotStartedAt: EVENT_TIME,
+          isTruncated: true,
+          totalMember: 849,
+        },
+        members,
+      },
+    )
+
+    expect(result.status).toBe("applied")
+    expect(result.deleteMembers).toEqual(["u-owner"])
+    expect(result.group.creatorId).toBe("u-owner")
+    expect(result.group.totalMember).toBe(849)
+    expect(result.upsertMembers).toEqual([])
+  })
+
   test("real events after a partial snapshot still adjust the provider total", () => {
     const joined = plan(
       event({
