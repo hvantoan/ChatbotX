@@ -47,3 +47,6 @@ reports
 # `drizzle-kit generate` diffs src/schema against the newest snapshot to build
 # the next migration (see packages/database/scripts/check-schema-drift.mjs).
 packages/database/drizzle/*/snapshot.json
+
+# Tag refs for the builder version stamp (apps/builder/docker/resolve-version.sh).
+!.git

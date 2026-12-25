@@ -199,7 +199,16 @@ builder Dockerfile turns them into environment variables of the same name.
 | --- | --- | --- |
 | a `vX.Y.Z` tag | the tag without `v` | `2.5.1` |
 | a push to `main` or `stg` | `package.json` version + `+<short sha>` | `2.5.0+b1aeb2a` |
-| no build args (local `pnpm dev`, plain `docker build`) | `dev` | `dev` |
+| no build args (Coolify, plain `docker build`) on a tag | the tag without `v` | `1.2.0` |
+| no build args, not on a tag | root `package.json` version + `+<short sha>` | `2.11.0+b1aeb2a` |
+| no build args and no git metadata (local `pnpm dev`) | root `package.json` version, or `dev` outside an image | `2.11.0` / `dev` |
+
+Coolify and plain `docker build` do not pass build args: the `version` build
+stage runs `apps/builder/docker/resolve-version.sh` on the repository's `.git`
+(`git describe --tags --abbrev=0`), so a build of tag `v1.2.0` reports `1.2.0`
+and a non-tag commit reports `package.json` version + short sha. If tags are
+not present in the clone, it falls back to the `package.json` version; the
+commit comes from Coolify's `SOURCE_COMMIT` when present.
 
 A `main` build is made from the commit **before** the release bump (the bump
 commit carries `[skip ci]`), so its `package.json` still holds the previous

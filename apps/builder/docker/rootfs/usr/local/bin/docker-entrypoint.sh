@@ -4,6 +4,18 @@ set -eu
 # Standalone output has no pnpm workspace; use /migrate-runner and /seed-runner (see Dockerfile).
 # --enable-source-maps resolves production stack traces back to original TypeScript source.
 
+# Build identity fallback for builds that do not pass APP_VERSION/APP_COMMIT
+# (Coolify, plain `docker build`): the Dockerfile writes the git tag (or
+# package.json version) to /app/build-version, and Coolify exports SOURCE_COMMIT.
+if [ -z "${APP_VERSION:-}" ] && [ -f /app/build-version ]; then
+  APP_VERSION="$(cat /app/build-version)"
+  export APP_VERSION
+fi
+if [ -z "${APP_COMMIT:-}" ] && [ -n "${SOURCE_COMMIT:-}" ]; then
+  APP_COMMIT="$(printf '%s' "$SOURCE_COMMIT" | cut -c1-7)"
+  export APP_COMMIT
+fi
+
 run_migrate() {
   echo "Running database migrations..."
   NODE_OPTIONS="--no-node-snapshot --enable-source-maps" node /app/migrate-runner/scripts/run-migrations.mjs
