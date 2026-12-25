@@ -161,6 +161,10 @@ release, and nothing reaches production from it.
 5. The builder runs with `RUN_DB_MIGRATE=true`, so pending migrations apply on
    every start. `inboxos-mcp:beta` is published by CI but is not part of this
    stack.
+6. `builder` sets `HOSTNAME=0.0.0.0` so Next.js binds every interface.
+   Watchtower copies a container's environment when it recreates it, so Docker's
+   default `HOSTNAME` (the old container ID) would otherwise leave Next.js
+   listening on an address that no longer matches the replaced container.
 
 Rollback: revert the offending PR on `beta` and let the next merge publish a
 new `:beta` image, or pin the affected service to an earlier `:beta` digest in
