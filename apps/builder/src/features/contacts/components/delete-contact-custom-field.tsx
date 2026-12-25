@@ -21,6 +21,7 @@ import { type ReactElement, useState } from "react"
 import { toast } from "sonner"
 import { useCustomFieldSelectOptions } from "@/features/custom-fields/provider/custom-field-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { deleteContactCustomFieldAction } from "../actions/delete-contact-custom-field.action"
 import { deleteContactCustomFieldsRequest } from "../schema/contact-custom-field"
 
@@ -41,26 +42,10 @@ export default function ClearContactCustomFieldDialog({
 
   const workspaceId = useWorkspaceId()
 
-  const { form, handleSubmitWithAction } = useHookFormAction(
+  const { form, action, resetFormAndAction } = useHookFormAction(
     deleteContactCustomFieldAction.bind(null, workspaceId),
     zodResolver(deleteContactCustomFieldsRequest),
     {
-      actionProps: {
-        onSuccess: () => {
-          toast.success(
-            t("messages.updatedSuccess", {
-              feature: t("fields.customField.label"),
-            }),
-          )
-          setOpen(false)
-          onSuccess?.()
-        },
-        onError: ({ error }) => {
-          if (error.serverError) {
-            toast.error(error.serverError)
-          }
-        },
-      },
       formProps: {
         mode: "onChange",
         defaultValues: {
@@ -71,6 +56,34 @@ export default function ClearContactCustomFieldDialog({
       errorMapProps: {},
     },
   )
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.ids,
+      200,
+      (contactIds) => action.executeAsync({ ...values, ids: contactIds }),
+      t("messages.unknownError"),
+    )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        resetFormAndAction()
+        setOpen(false)
+        onSuccess?.()
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.customField.label"),
+      }),
+    )
+    resetFormAndAction()
+    setOpen(false)
+    onSuccess?.()
+  })
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -83,10 +96,7 @@ export default function ClearContactCustomFieldDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form
-            className="flex flex-col space-y-4"
-            onSubmit={handleSubmitWithAction}
-          >
+          <form className="flex flex-col space-y-4" onSubmit={handleSubmit}>
             <ComboboxField
               emptyText={t("actions.noRecordFound")}
               label={t("fields.customField.label")}

@@ -21,6 +21,7 @@ import { type ReactElement, useCallback, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { useContactAssigneeOptions } from "@/features/users/provider/user-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { assignConversationAction } from "../actions/assign-conversation.action"
 import { assignConversationSchema } from "../schema/action"
 
@@ -71,36 +72,46 @@ export default function AssignConversationDialog({
     return { id, name: selectedOption?.label ?? null }
   }
 
-  const { form, handleSubmitWithAction, resetFormAndAction } =
-    useHookFormAction(
-      assignConversationAction.bind(null, workspaceId),
-      zodResolver(assignConversationSchema),
-      {
-        actionProps: {
-          onSuccess: () => {
-            toast.success(
-              t("messages.updatedSuccess", {
-                feature: t("fields.conversation.label"),
-              }),
-            )
-            onSuccess?.(getSelectedAssignee())
-            resetFormAndAction()
-            setOpen(false)
-          },
-          onError: ({ error }) => {
-            if (error.serverError) {
-              toast.error(error.serverError)
-            }
-          },
-        },
-        formProps: {
-          mode: "onChange",
-          defaultValues,
-        },
+  const { form, action, resetFormAndAction } = useHookFormAction(
+    assignConversationAction.bind(null, workspaceId),
+    zodResolver(assignConversationSchema),
+    {
+      formProps: {
+        mode: "onChange",
+        defaultValues,
       },
-    )
+    },
+  )
 
   const { isValid, isSubmitting } = form.formState
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.contactIds,
+      200,
+      (contactIds) => action.executeAsync({ ...values, contactIds }),
+      t("messages.unknownError"),
+    )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        onSuccess?.(getSelectedAssignee())
+        resetFormAndAction()
+        setOpen(false)
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.conversation.label"),
+      }),
+    )
+    onSuccess?.(getSelectedAssignee())
+    resetFormAndAction()
+    setOpen(false)
+  })
 
   const handleOpenChange = useCallback(
     (newOpen: boolean) => {
@@ -121,10 +132,7 @@ export default function AssignConversationDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form
-            className="flex flex-col gap-6"
-            onSubmit={handleSubmitWithAction}
-          >
+          <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
             <ComboboxField
               emptyText={t("actions.noRecordFound")}
               label={t("fields.assignedId.label")}
@@ -144,9 +152,9 @@ export default function AssignConversationDialog({
                         isSubmitting ||
                         !form.getValues("assignedId")
                       }
-                      onClick={() => {
+                      onClick={async () => {
                         form.setValue("assignedId", null)
-                        handleSubmitWithAction()
+                        await handleSubmit()
                       }}
                       size="sm"
                       type="button"

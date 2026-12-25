@@ -5933,6 +5933,7 @@
   },
   "contacts": {
     "title": "Liên hệ",
+    "selectedCount": "Đã chọn {count}",
     "exportTakingLong": "Xuất dữ liệu đang mất nhiều thời gian hơn dự kiến",
     "exportTakingLongDescription": "Quá trình xuất vẫn đang xử lý. Bạn có thể đóng hộp thoại này và kiểm tra lại sau vài phút từ lịch sử xuất.",
     "exportPreparing": "Đang chuẩn bị file xuất...",

@@ -17,7 +17,9 @@ import type { ColumnDef, Row } from "@tanstack/react-table"
 import { format, formatDistanceToNow } from "date-fns"
 import { useSearchParams } from "next/navigation"
 import { useFormatter, useTranslations } from "next-intl"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
+import { getSelectedCount } from "@/features/common/hooks/use-stats-selection"
 import {
   type ContactFilterCriteria,
   ContactListFilterButton,
@@ -29,7 +31,7 @@ import { getUserName } from "../users/schema/resource"
 import { ContactNameCell } from "./components/contact-name-cell"
 import { CONTACTS_DEFAULT_PER_PAGE } from "./constants"
 import { ContactListAction } from "./contacts-list-action"
-import { useContacts } from "./hooks/use-contacts"
+import { useContacts, useContactsSelection } from "./hooks/use-contacts"
 import { getContactsListInput } from "./lib/contact-list-input"
 import type { ExportContactsFilter } from "./schema/action"
 import type { ContactTableRow } from "./schema/query"
@@ -46,9 +48,13 @@ import { getLatestContactLastReadAt } from "./utils"
 function ContactCard({
   row,
   workspaceId,
+  selected,
+  onSelectedChange,
 }: {
   row: Row<ContactTableRow>
   workspaceId: string
+  selected: boolean
+  onSelectedChange: (selected: boolean) => void
 }) {
   const t = useTranslations()
   const contact = row.original
@@ -57,9 +63,9 @@ function ContactCard({
     <div className="flex items-start gap-3 rounded-md border p-3">
       <Checkbox
         aria-label={t("actions.selectRow")}
-        checked={row.getIsSelected()}
+        checked={selected}
         className="mt-1 shrink-0"
-        onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
+        onCheckedChange={(value) => onSelectedChange(Boolean(value))}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <ContactNameCell contact={contact} workspaceId={workspaceId} />
@@ -112,6 +118,8 @@ export function ContactsTable({
   const [showContactFilterPanel, setShowContactFilterPanel] = useState(
     isContactFilterActive,
   )
+  const [selectAllMatching, setSelectAllMatching] = useState(false)
+  const [excludedIds, setExcludedIds] = useState<ReadonlySet<string>>(new Set())
   const excludedFilterFields = useMemo(
     () =>
       canViewEmailAndPhone ? [] : [...EMAIL_PHONE_RESTRICTED_FILTER_FIELDS],
@@ -138,11 +146,24 @@ export function ContactsTable({
       : urlListInput
   const keyword = listContactsInput.keyword
   const contactsQuery = useContacts(listContactsInput)
+  const selectionQuery = useContactsSelection(
+    {
+      workspaceId,
+      keyword: listContactsInput.keyword,
+      contactFilter: listContactsInput.contactFilter,
+    },
+    selectAllMatching,
+  )
+  const allMatchingIdSet = useMemo(
+    () => new Set((selectionQuery.data?.data ?? []).map((row) => row.id)),
+    [selectionQuery.data],
+  )
   const contactsResponse = contactsQuery.data
   const tableData = contactsResponse?.data ?? []
   const tablePageCount = contactsResponse?.pageCount ?? 0
   const tableTotalCount = contactsResponse?.totalCount ?? 0
   const tableTotalCountCapped = contactsResponse?.totalCountCapped ?? false
+  const canSelectAllMatching = !tableTotalCountCapped
 
   useEffect(() => {
     if (isContactFilterActive) {
@@ -159,25 +180,80 @@ export function ContactsTable({
     ? t("contacts.countCapped", { count: totalCountDisplay })
     : t("contacts.countExact", { count: totalCountDisplay })
 
+  const isRowSelected = useCallback(
+    (row: Row<ContactTableRow>) =>
+      selectAllMatching
+        ? allMatchingIdSet.has(row.id) && !excludedIds.has(row.id)
+        : row.getIsSelected(),
+    [allMatchingIdSet, excludedIds, selectAllMatching],
+  )
+  const handleRowSelectionChange = useCallback(
+    (row: Row<ContactTableRow>, selected: boolean) => {
+      if (!selectAllMatching) {
+        row.toggleSelected(selected)
+        return
+      }
+      if (!allMatchingIdSet.has(row.id)) {
+        return
+      }
+      setExcludedIds((current) => {
+        const next = new Set(current)
+        if (selected) {
+          next.delete(row.id)
+        } else {
+          next.add(row.id)
+        }
+        return next
+      })
+    },
+    [allMatchingIdSet, selectAllMatching],
+  )
+
   const columns = useMemo<ColumnDef<ContactTableRow>[]>(
     () => [
       {
         id: "select",
-        header: ({ table: innerTable }) => (
-          <Checkbox
-            aria-label={t("actions.selectAll")}
-            checked={innerTable.getIsAllPageRowsSelected()}
-            indeterminate={innerTable.getIsSomePageRowsSelected()}
-            onCheckedChange={(value) =>
-              innerTable.toggleAllPageRowsSelected(Boolean(value))
-            }
-          />
-        ),
+        header: ({ table: innerTable }) => {
+          const pageSelected = innerTable.getIsAllPageRowsSelected()
+          const somePageSelected = innerTable.getIsSomePageRowsSelected()
+          return (
+            <Checkbox
+              aria-label={t("actions.selectAll")}
+              checked={
+                selectAllMatching ? excludedIds.size === 0 : pageSelected
+              }
+              indeterminate={
+                selectAllMatching ? excludedIds.size > 0 : somePageSelected
+              }
+              onCheckedChange={(value) => {
+                if (selectAllMatching) {
+                  if (value) {
+                    setExcludedIds(new Set())
+                  } else {
+                    setSelectAllMatching(false)
+                    setExcludedIds(new Set())
+                    innerTable.resetRowSelection()
+                  }
+                  return
+                }
+                if (value && canSelectAllMatching) {
+                  setSelectAllMatching(true)
+                  setExcludedIds(new Set())
+                  innerTable.resetRowSelection()
+                  return
+                }
+                innerTable.toggleAllPageRowsSelected(Boolean(value))
+              }}
+            />
+          )
+        },
         cell: ({ row }) => (
           <Checkbox
             aria-label={t("actions.selectRow")}
-            checked={row.getIsSelected()}
-            onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
+            checked={isRowSelected(row)}
+            onCheckedChange={(value) =>
+              handleRowSelectionChange(row, Boolean(value))
+            }
           />
         ),
         size: 32,
@@ -328,7 +404,15 @@ export function ContactsTable({
         enableHiding: false,
       },
     ],
-    [workspaceId, t],
+    [
+      canSelectAllMatching,
+      excludedIds.size,
+      handleRowSelectionChange,
+      isRowSelected,
+      selectAllMatching,
+      t,
+      workspaceId,
+    ],
   )
 
   const { table } = useDataTable({
@@ -347,6 +431,75 @@ export function ContactsTable({
     shallow: true,
     clearOnDefault: true,
   })
+
+  const selectionScopeKey = useMemo(
+    () =>
+      JSON.stringify({
+        keyword: listContactsInput.keyword,
+        contactFilter: listContactsInput.contactFilter,
+      }),
+    [listContactsInput.contactFilter, listContactsInput.keyword],
+  )
+
+  const resetSelectionScope = useRef(selectionScopeKey)
+  useEffect(() => {
+    if (resetSelectionScope.current === selectionScopeKey) {
+      return
+    }
+    resetSelectionScope.current = selectionScopeKey
+    setSelectAllMatching(false)
+    setExcludedIds(new Set())
+    table.resetRowSelection()
+  }, [selectionScopeKey, table])
+
+  const selectionFailed = selectAllMatching && selectionQuery.isError
+  useEffect(() => {
+    if (!selectAllMatching) {
+      return
+    }
+    if (!canSelectAllMatching || selectionQuery.isError) {
+      setSelectAllMatching(false)
+      setExcludedIds(new Set())
+    }
+  }, [canSelectAllMatching, selectAllMatching, selectionQuery.isError])
+  useEffect(() => {
+    if (selectionFailed) {
+      toast.error(t("messages.unknownError"))
+    }
+  }, [selectionFailed, t])
+
+  const manualSelectedRows = table.getFilteredSelectedRowModel().rows
+  const allMatchingRows = selectAllMatching
+    ? (selectionQuery.data?.data ?? [])
+    : []
+  const allMatchingSelectedRows = allMatchingRows.filter(
+    (row) => !excludedIds.has(row.id),
+  )
+  const selectedContactIds = selectAllMatching
+    ? allMatchingSelectedRows.map((row) => row.id)
+    : manualSelectedRows.map((row) => row.id)
+  const selectedConversationIds = selectAllMatching
+    ? allMatchingSelectedRows
+        .map((row) => row.conversationId)
+        .filter((id): id is string => Boolean(id))
+    : manualSelectedRows
+        .map((row) => row.original.conversation?.id)
+        .filter((id): id is string => Boolean(id))
+  let selectedCount = manualSelectedRows.length
+  if (selectAllMatching) {
+    selectedCount = selectionQuery.data
+      ? allMatchingSelectedRows.length
+      : getSelectedCount({ mode: "all", excludedIds }, tableTotalCount)
+  }
+  const selectionPending =
+    selectAllMatching &&
+    (selectionQuery.isPending ||
+      selectionQuery.isFetching ||
+      selectionQuery.isError)
+  const resetSelection = useCallback(() => {
+    setSelectAllMatching(false)
+    setExcludedIds(new Set())
+  }, [])
 
   const handleContactFilterChange = useCallback(
     (next: ContactFilterCriteria) => {
@@ -378,7 +531,16 @@ export function ContactsTable({
     <DataTable
       aria-busy={contactsQuery.isFetching}
       className="[&_tbody_td]:py-3 [&_tbody_td]:text-[15px] [&_tbody_tr]:h-16"
-      mobileCard={(row) => <ContactCard row={row} workspaceId={workspaceId} />}
+      mobileCard={(row) => (
+        <ContactCard
+          onSelectedChange={(selected) =>
+            handleRowSelectionChange(row, selected)
+          }
+          row={row}
+          selected={isRowSelected(row)}
+          workspaceId={workspaceId}
+        />
+      )}
       table={table}
     >
       {showContactFilterPanel && (
@@ -397,6 +559,13 @@ export function ContactsTable({
         <span className="whitespace-nowrap text-muted-foreground text-sm">
           {totalCountLabel}
         </span>
+        {selectedCount > 0 ? (
+          <span className="whitespace-nowrap text-muted-foreground text-sm">
+            {t("contacts.selectedCount", {
+              count: formatter.number(selectedCount),
+            })}
+          </span>
+        ) : null}
         <ContactListFilterButton
           active={isContactFilterActive}
           filter={contactFilter}
@@ -405,7 +574,12 @@ export function ContactsTable({
         />
         <ContactListAction
           disabled={contactsQuery.isPlaceholderData}
+          exportAll={selectAllMatching && excludedIds.size === 0}
           filter={exportFilter}
+          onSelectionReset={resetSelection}
+          selectedContactIds={selectedContactIds}
+          selectedConversationIds={selectedConversationIds}
+          selectionPending={selectionPending}
           table={table}
           workspaceId={workspaceId}
         />

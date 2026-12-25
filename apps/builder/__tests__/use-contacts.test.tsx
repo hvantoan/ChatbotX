@@ -17,6 +17,7 @@ const { mockListContacts } = vi.hoisted(() => ({
 vi.mock("@/lib/orpc/query", () => ({
   orpc: {
     contactsAPIs: {
+      key: () => ["contacts"],
       listContactsByPOSTAuthenticatedAPI: {
         key: () => ["contacts", "list"],
         queryOptions: ({
@@ -28,6 +29,19 @@ vi.mock("@/lib/orpc/query", () => ({
           ...options,
           queryKey: ["contacts", "list", input],
           queryFn: () => mockListContacts(input),
+        }),
+      },
+      listContactsSelectionAuthenticatedAPI: {
+        key: () => ["contacts", "selection"],
+        queryOptions: ({
+          input,
+          ...options
+        }: {
+          input: unknown
+        } & Record<string, unknown>) => ({
+          ...options,
+          queryKey: ["contacts", "selection", input],
+          queryFn: () => Promise.resolve({ data: [] }),
         }),
       },
     },
@@ -259,6 +273,7 @@ describe("useContacts", () => {
   test("invalidates every cached contacts-list variant after a mutation", async () => {
     const pageOneInput = makeInput(1)
     const pageTwoInput = makeInput(2)
+    const selectionKey = ["contacts", "selection", { workspaceId: "ws-1" }]
     queryClient.setQueryData(
       ["contacts", "list", pageOneInput],
       makeResponse("contact-a"),
@@ -267,6 +282,7 @@ describe("useContacts", () => {
       ["contacts", "list", pageTwoInput],
       makeResponse("contact-b"),
     )
+    queryClient.setQueryData(selectionKey, { data: [] })
     let invalidateContacts: (() => Promise<void>) | undefined
 
     act(() => {
@@ -293,5 +309,6 @@ describe("useContacts", () => {
       queryClient.getQueryState(["contacts", "list", pageTwoInput])
         ?.isInvalidated,
     ).toBe(true)
+    expect(queryClient.getQueryState(selectionKey)?.isInvalidated).toBe(true)
   })
 })

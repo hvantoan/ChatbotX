@@ -64,6 +64,7 @@ import {
   count as countContacts,
   listByCustomFieldValue,
   list as listContacts,
+  listSelection,
 } from "./list"
 
 /**
@@ -138,6 +139,7 @@ class ContactService extends BaseService {
   createWithInbox = createContactWithInbox
   updateFieldsAndCustomFields = updateFieldsAndCustomFields
   list = listContacts
+  listSelection = listSelection
   count = countContacts
   listByCustomFieldValue = listByCustomFieldValue
   /**

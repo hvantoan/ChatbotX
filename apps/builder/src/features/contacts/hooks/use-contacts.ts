@@ -5,7 +5,10 @@ import {
 } from "@tanstack/react-query"
 import { useCallback } from "react"
 import { orpc } from "@/lib/orpc/query"
-import type { ListContactsRequest } from "../schema/query"
+import type {
+  ListContactsRequest,
+  ListContactsSelectionRequest,
+} from "../schema/query"
 
 /** Contacts-table page; keeps the previous page on screen while the next
  * page/filter/sort loads. */
@@ -17,13 +20,25 @@ export const useContacts = (input: ListContactsRequest) =>
     }),
   )
 
+export const useContactsSelection = (
+  input: ListContactsSelectionRequest,
+  enabled: boolean,
+) =>
+  useQuery(
+    orpc.contactsAPIs.listContactsSelectionAuthenticatedAPI.queryOptions({
+      input,
+      enabled,
+      staleTime: 0,
+    }),
+  )
+
 export const useInvalidateContacts = () => {
   const queryClient = useQueryClient()
 
   return useCallback(
     () =>
       queryClient.invalidateQueries({
-        queryKey: orpc.contactsAPIs.listContactsByPOSTAuthenticatedAPI.key(),
+        queryKey: orpc.contactsAPIs.key(),
       }),
     [queryClient],
   )

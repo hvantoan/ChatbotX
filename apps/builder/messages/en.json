@@ -6912,6 +6912,7 @@
   },
   "contacts": {
     "title": "Contacts",
+    "selectedCount": "{count} selected",
     "exportPreparing": "Preparing your export…",
     "exportPreparingDescription": "We're generating your CSV file. This may take a moment.",
     "exportReadyTitle": "Your export is ready",

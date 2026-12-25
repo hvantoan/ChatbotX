@@ -19,8 +19,12 @@ import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { type ReactElement, useState } from "react"
 import { toast } from "sonner"
-import { useTagOptions } from "@/features/tags/provider/tag-hook"
+import {
+  useInvalidateTags,
+  useTagOptions,
+} from "@/features/tags/provider/tag-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { removeContactTagAction } from "../actions/remove-contact-tag.action"
 import { removeContactTagsRequest } from "../schema/contact-tag"
 
@@ -41,39 +45,52 @@ export default function RemoveContactTagDialog({
   const workspaceId = useWorkspaceId()
 
   const tagOptions = useTagOptions()
+  const invalidateTags = useInvalidateTags()
 
-  const { form, handleSubmitWithAction, resetFormAndAction } =
-    useHookFormAction(
-      removeContactTagAction.bind(null, workspaceId),
-      zodResolver(removeContactTagsRequest),
-      {
-        actionProps: {
-          onSuccess: () => {
-            toast.success(
-              t("messages.updatedSuccess", {
-                feature: t("fields.contact.label"),
-              }),
-            )
-            resetFormAndAction()
-            setOpen(false)
-            onSuccess?.()
-          },
-          onError: ({ error }) => {
-            if (error.serverError) {
-              toast.error(error.serverError)
-            }
-          },
+  const { form, action, resetFormAndAction } = useHookFormAction(
+    removeContactTagAction.bind(null, workspaceId),
+    zodResolver(removeContactTagsRequest),
+    {
+      formProps: {
+        mode: "onChange",
+        defaultValues: {
+          ids,
+          tags: [],
         },
-        formProps: {
-          mode: "onChange",
-          defaultValues: {
-            ids,
-            tags: [],
-          },
-        },
-        errorMapProps: {},
       },
+      errorMapProps: {},
+    },
+  )
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.ids,
+      200,
+      (contactIds) => action.executeAsync({ ...values, ids: contactIds }),
+      t("messages.unknownError"),
     )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        invalidateTags()
+        resetFormAndAction()
+        setOpen(false)
+        onSuccess?.()
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.contact.label"),
+      }),
+    )
+    invalidateTags()
+    resetFormAndAction()
+    setOpen(false)
+    onSuccess?.()
+  })
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -88,10 +105,7 @@ export default function RemoveContactTagDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={handleSubmitWithAction}
-          >
+          <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
             <TagsInputField
               addAnotherPlaceholder={t("actions.addAnother")}
               label={t("fields.tag.label")}

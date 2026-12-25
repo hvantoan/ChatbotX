@@ -183,6 +183,27 @@ export const listContactsResponse = z.object({
 })
 export type ListContactsResponse = z.infer<typeof listContactsResponse>
 
+export const listContactsSelectionRequest = listContactsRequest.pick({
+  workspaceId: true,
+  keyword: true,
+  contactFilter: true,
+})
+export type ListContactsSelectionRequest = z.infer<
+  typeof listContactsSelectionRequest
+>
+
+export const listContactsSelectionResponse = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      conversationId: z.string().nullable(),
+    }),
+  ),
+})
+export type ListContactsSelectionResponse = z.infer<
+  typeof listContactsSelectionResponse
+>
+
 /**
  * Column-level row for the private contacts table — the selected columns
  * must match `contactRepository.listTableRows` 1:1. This compile-time guard

@@ -21,6 +21,7 @@ import { type ReactElement, useState } from "react"
 import { toast } from "sonner"
 import { useSequenceOptions } from "@/features/sequences/provider/sequence-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { removeContactSequenceAction } from "../actions/remove-contact-sequence.action"
 import { removeContactSequenceRequest } from "../schema/contact-sequence"
 
@@ -45,42 +46,48 @@ export default function RemoveContactSequenceDialog({
     value: sequence.id,
   }))
 
-  const { form, handleSubmitWithAction, resetFormAndAction } =
-    useHookFormAction(
-      removeContactSequenceAction.bind(null, workspaceId),
-      zodResolver(removeContactSequenceRequest),
-      {
-        actionProps: {
-          onSuccess: () => {
-            toast.success(
-              t("messages.updatedSuccess", {
-                feature: t("fields.sequences.label"),
-              }),
-            )
-            setOpen(false)
-            resetFormAndAction()
-            onSuccess?.()
-          },
-          onError: ({ error }) => {
-            if (error.serverError) {
-              toast.error(
-                t("messages.error", {
-                  feature: t("fields.sequences.label"),
-                }),
-              )
-            }
-          },
+  const { form, action, resetFormAndAction } = useHookFormAction(
+    removeContactSequenceAction.bind(null, workspaceId),
+    zodResolver(removeContactSequenceRequest),
+    {
+      formProps: {
+        mode: "onChange",
+        defaultValues: {
+          ids,
+          sequences: [],
         },
-        formProps: {
-          mode: "onChange",
-          defaultValues: {
-            ids,
-            sequences: [],
-          },
-        },
-        errorMapProps: {},
       },
+      errorMapProps: {},
+    },
+  )
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.ids,
+      1000,
+      (contactIds) => action.executeAsync({ ...values, ids: contactIds }),
+      t("messages.unknownError"),
     )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        setOpen(false)
+        resetFormAndAction()
+        onSuccess?.()
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.sequences.label"),
+      }),
+    )
+    setOpen(false)
+    resetFormAndAction()
+    onSuccess?.()
+  })
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -93,10 +100,7 @@ export default function RemoveContactSequenceDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form
-            className="flex flex-1 flex-col"
-            onSubmit={handleSubmitWithAction}
-          >
+          <form className="flex flex-1 flex-col" onSubmit={handleSubmit}>
             <div className="flex-1 overflow-y-auto">
               <SelectTagsInputField
                 name="sequences"

@@ -18,6 +18,7 @@ import { useAction } from "next-safe-action/hooks"
 import { type ReactElement, useState } from "react"
 import { toast } from "sonner"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { deleteContactAction } from "../actions/delete-contact.action"
 
 type DeleteContactDialogProps = {
@@ -37,29 +38,50 @@ export default function DeleteContactDialog({
   const [open, setOpen] = useState(false)
   const workspaceId = useWorkspaceId()
 
-  const { execute, isPending, isExecuting } = useAction(
+  const { executeAsync, isPending } = useAction(
     deleteContactAction.bind(null, workspaceId),
-    {
-      onSuccess: () => {
-        toast.success(
-          t("messages.deletedSuccess", {
-            feature: t("fields.contact.label"),
-          }),
-        )
-        setOpen(false)
-        if (onSuccess) {
-          onSuccess()
-        } else {
-          router.refresh()
-        }
-      },
-      onError: ({ error }) => {
-        if (error.serverError) {
-          toast.error(error.serverError)
-        }
-      },
-    },
   )
+  const [busy, setBusy] = useState(false)
+  const pending = isPending || busy
+
+  const handleDelete = async () => {
+    setBusy(true)
+    try {
+      const outcome = await runChunks(
+        ids,
+        100,
+        (contactIds) => executeAsync({ ids: contactIds }),
+        t("messages.unknownError"),
+      )
+
+      if (!outcome.ok) {
+        if (outcome.processed > 0) {
+          setOpen(false)
+          if (onSuccess) {
+            onSuccess()
+          } else {
+            router.refresh()
+          }
+        }
+        toast.error(outcome.message)
+        return
+      }
+
+      toast.success(
+        t("messages.deletedSuccess", {
+          feature: t("fields.contact.label"),
+        }),
+      )
+      setOpen(false)
+      if (onSuccess) {
+        onSuccess()
+      } else {
+        router.refresh()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -88,13 +110,13 @@ export default function DeleteContactDialog({
           />
 
           <Button
-            disabled={isPending}
-            onClick={() => execute({ ids })}
+            disabled={pending}
+            onClick={handleDelete}
             size="sm"
             type="button"
             variant="destructive"
           >
-            {isExecuting && <Loader2Icon className="animate-spin" />}
+            {pending && <Loader2Icon className="animate-spin" />}
             {t("actions.confirm")}
           </Button>
         </DialogFooter>

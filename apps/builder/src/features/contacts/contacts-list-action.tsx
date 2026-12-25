@@ -31,6 +31,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { useTranslations } from "next-intl"
+import { Fragment } from "react"
 import { useInboxList } from "@/features/inboxes/provider/inbox-hook"
 import ArchiveConversationDialog from "../conversations/components/archive-conversation"
 import AssignConversationDialog from "../conversations/components/assign-conversation-dialog"
@@ -53,6 +54,11 @@ type ContactListActionProps = {
   table: Table<ContactTableRow>
   filter?: ExportContactsFilter
   disabled?: boolean
+  selectedContactIds?: string[]
+  selectedConversationIds?: string[]
+  exportAll?: boolean
+  selectionPending?: boolean
+  onSelectionReset?: () => void
 }
 
 export function ContactListAction({
@@ -60,15 +66,31 @@ export function ContactListAction({
   table,
   filter,
   disabled = false,
+  selectedContactIds,
+  selectedConversationIds,
+  exportAll,
+  selectionPending = false,
+  onSelectionReset,
 }: ContactListActionProps) {
   const t = useTranslations()
   const invalidateContacts = useInvalidateContacts()
 
   const rows = table.getFilteredSelectedRowModel().rows
-  const exportAll = table.getIsAllPageRowsSelected()
-  const actionsDisabled = disabled || rows.length === 0
+  const contactIds = selectedContactIds ?? rows.map((r) => r.id)
+  const conversationIds =
+    selectedConversationIds ??
+    (rows
+      .map((r) => r.original.conversation?.id || null)
+      .filter(Boolean) as string[])
+  const exportAllSelected = exportAll ?? table.getIsAllPageRowsSelected()
+  const actionsDisabled =
+    disabled || selectionPending || contactIds.length === 0
+  const conversationActionsDisabled =
+    disabled || selectionPending || conversationIds.length === 0
+  const selectionKey = `${contactIds.join(",")}|${conversationIds.join(",")}|${exportAllSelected}`
   const handleMutationSuccess = () => {
     table.resetRowSelection()
+    onSelectionReset?.()
     invalidateContacts()
   }
 
@@ -88,97 +110,99 @@ export function ContactListAction({
         }
       />
       <DropdownMenuContent className="w-56">
-        <AssignConversationDialog
-          contactIds={rows.map((r) => r.id)}
-          onSuccess={handleMutationSuccess}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <MessageCirclePlusIcon />
-              {t("actions.assign")}
-            </DropdownMenuItem>
-          }
-        />
+        <Fragment key={selectionKey}>
+          <AssignConversationDialog
+            contactIds={contactIds}
+            onSuccess={handleMutationSuccess}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <MessageCirclePlusIcon />
+                {t("actions.assign")}
+              </DropdownMenuItem>
+            }
+          />
 
-        <AddContactTagDialog
-          ids={rows.map((r) => r.id)}
-          onSuccess={handleMutationSuccess}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <TagIcon />
-              {t("actions.addTag")}
-            </DropdownMenuItem>
-          }
-        />
+          <AddContactTagDialog
+            ids={contactIds}
+            onSuccess={handleMutationSuccess}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <TagIcon />
+                {t("actions.addTag")}
+              </DropdownMenuItem>
+            }
+          />
 
-        <AddContactSequenceDialog
-          ids={rows.map((r) => r.id)}
-          onSuccess={handleMutationSuccess}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <Layers2Icon />
-              {t("actions.addSequence")}
-            </DropdownMenuItem>
-          }
-        />
+          <AddContactSequenceDialog
+            ids={contactIds}
+            onSuccess={handleMutationSuccess}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <Layers2Icon />
+                {t("actions.addSequence")}
+              </DropdownMenuItem>
+            }
+          />
 
-        <AddContactCustomFieldDialog
-          ids={rows.map((r) => r.id)}
-          onSuccess={handleMutationSuccess}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <SaveIcon />
-              {t("actions.setCustomField")}
-            </DropdownMenuItem>
-          }
-        />
+          <AddContactCustomFieldDialog
+            ids={contactIds}
+            onSuccess={handleMutationSuccess}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <SaveIcon />
+                {t("actions.setCustomField")}
+              </DropdownMenuItem>
+            }
+          />
 
-        <DeleteContactDialog
-          ids={rows.map((r) => r.id)}
-          onSuccess={handleMutationSuccess}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <UserRoundXIcon className="text-destructive" />
-              {t("actions.delete")}
-            </DropdownMenuItem>
-          }
-        />
+          <DeleteContactDialog
+            ids={contactIds}
+            onSuccess={handleMutationSuccess}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <UserRoundXIcon className="text-destructive" />
+                {t("actions.delete")}
+              </DropdownMenuItem>
+            }
+          />
 
-        <ExportContactDialog
-          contactIds={rows.map((r) => r.original.id)}
-          exportAll={exportAll}
-          filter={filter}
-          trigger={
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={actionsDisabled}
-              onClick={(e) => e.preventDefault()}
-            >
-              <CloudDownloadIcon />
-              {t("actions.export")}
-            </DropdownMenuItem>
-          }
-          workspaceId={workspaceId}
-        />
+          <ExportContactDialog
+            contactIds={contactIds}
+            exportAll={exportAllSelected}
+            filter={filter}
+            trigger={
+              <DropdownMenuItem
+                closeOnClick={false}
+                disabled={actionsDisabled}
+                onClick={(e) => e.preventDefault()}
+              >
+                <CloudDownloadIcon />
+                {t("actions.export")}
+              </DropdownMenuItem>
+            }
+            workspaceId={workspaceId}
+          />
+        </Fragment>
 
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className="px-3 py-2">
@@ -219,107 +243,97 @@ export function ContactListAction({
 
           <DropdownMenuPortal>
             <DropdownMenuSubContent className="w-56">
-              <RemoveContactTagDialog
-                ids={rows.map((r) => r.id)}
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <OctagonXIcon />
-                    {t("actions.removeTag")}
-                  </DropdownMenuItem>
-                }
-              />
+              <Fragment key={selectionKey}>
+                <RemoveContactTagDialog
+                  ids={contactIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={actionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <OctagonXIcon />
+                      {t("actions.removeTag")}
+                    </DropdownMenuItem>
+                  }
+                />
 
-              <RemoveContactSequenceDialog
-                ids={rows.map((r) => r.id)}
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <Layers2Icon />
-                    {t("actions.removeSequence")}
-                  </DropdownMenuItem>
-                }
-              />
+                <RemoveContactSequenceDialog
+                  ids={contactIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={actionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <Layers2Icon />
+                      {t("actions.removeSequence")}
+                    </DropdownMenuItem>
+                  }
+                />
 
-              <ClearContactCustomFieldDialog
-                ids={rows.map((r) => r.id)}
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <SaveOffIcon />
-                    {t("actions.clearCustomField")}
-                  </DropdownMenuItem>
-                }
-              />
+                <ClearContactCustomFieldDialog
+                  ids={contactIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={actionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <SaveOffIcon />
+                      {t("actions.clearCustomField")}
+                    </DropdownMenuItem>
+                  }
+                />
 
-              <DisableBotDialog
-                ids={
-                  rows
-                    .map((r) => r.original.conversation?.id || null)
-                    .filter(Boolean) as string[]
-                }
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <UserIcon />
-                    {t("actions.disableBot")}
-                  </DropdownMenuItem>
-                }
-              />
+                <DisableBotDialog
+                  ids={conversationIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={conversationActionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <UserIcon />
+                      {t("actions.disableBot")}
+                    </DropdownMenuItem>
+                  }
+                />
 
-              <EnableBotDialog
-                ids={
-                  rows
-                    .map((r) => r.original.conversation?.id || null)
-                    .filter(Boolean) as string[]
-                }
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <BotIcon />
-                    {t("actions.enableBot")}
-                  </DropdownMenuItem>
-                }
-              />
+                <EnableBotDialog
+                  ids={conversationIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={conversationActionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <BotIcon />
+                      {t("actions.enableBot")}
+                    </DropdownMenuItem>
+                  }
+                />
 
-              <ArchiveConversationDialog
-                ids={
-                  rows
-                    .map((r) => r.original.conversation?.id || null)
-                    .filter(Boolean) as string[]
-                }
-                onSuccess={handleMutationSuccess}
-                trigger={
-                  <DropdownMenuItem
-                    closeOnClick={false}
-                    disabled={actionsDisabled}
-                    onClick={(e) => e.preventDefault()}
-                  >
-                    <ArchiveIcon />
-                    {t("actions.archiveConversation")}
-                  </DropdownMenuItem>
-                }
-              />
+                <ArchiveConversationDialog
+                  ids={conversationIds}
+                  onSuccess={handleMutationSuccess}
+                  trigger={
+                    <DropdownMenuItem
+                      closeOnClick={false}
+                      disabled={conversationActionsDisabled}
+                      onClick={(e) => e.preventDefault()}
+                    >
+                      <ArchiveIcon />
+                      {t("actions.archiveConversation")}
+                    </DropdownMenuItem>
+                  }
+                />
+              </Fragment>
             </DropdownMenuSubContent>
           </DropdownMenuPortal>
         </DropdownMenuSub>

@@ -17,6 +17,7 @@ import { useAction } from "next-safe-action/hooks"
 import { type ReactElement, useState } from "react"
 import { toast } from "sonner"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { archiveConversationAction } from "../actions/archive-conversation.action"
 
 type ArchiveConversationDialogProps = {
@@ -34,25 +35,42 @@ export default function ArchiveConversationDialog({
   const [open, setOpen] = useState(false)
   const workspaceId = useWorkspaceId()
 
-  const { execute, isPending } = useAction(
+  const { executeAsync, isPending } = useAction(
     archiveConversationAction.bind(null, workspaceId),
-    {
-      onSuccess: () => {
-        toast.success(
-          t("messages.updatedSuccess", {
-            feature: t("fields.conversation.label"),
-          }),
-        )
-        setOpen(false)
-        onSuccess?.()
-      },
-      onError: ({ error }) => {
-        if (error.serverError) {
-          toast.error(error.serverError)
-        }
-      },
-    },
   )
+  const [busy, setBusy] = useState(false)
+  const pending = isPending || busy
+
+  const handleConfirm = async () => {
+    setBusy(true)
+    try {
+      const outcome = await runChunks(
+        ids,
+        200,
+        (chunk) => executeAsync({ ids: chunk }),
+        t("messages.unknownError"),
+      )
+
+      if (!outcome.ok) {
+        if (outcome.processed > 0) {
+          setOpen(false)
+          onSuccess?.()
+        }
+        toast.error(outcome.message)
+        return
+      }
+
+      toast.success(
+        t("messages.updatedSuccess", {
+          feature: t("fields.conversation.label"),
+        }),
+      )
+      setOpen(false)
+      onSuccess?.()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -77,8 +95,8 @@ export default function ArchiveConversationDialog({
             render={<Button variant="ghost">{t("actions.cancel")}</Button>}
           />
 
-          <Button disabled={isPending} onClick={() => execute({ ids })}>
-            {isPending && <Loader2Icon className="animate-spin" />}
+          <Button disabled={pending} onClick={handleConfirm}>
+            {pending && <Loader2Icon className="animate-spin" />}
             {t("actions.confirm")}
           </Button>
         </DialogFooter>
