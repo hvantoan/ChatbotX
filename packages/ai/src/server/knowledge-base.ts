@@ -51,7 +51,10 @@ async function createQueryEmbedding(query: string, workspaceId: string) {
   const { embedding } = await embed({
     model: resolvedEmbeddingModel.model,
     value: query,
-    providerOptions: { google: { outputDimensionality: 1536 } },
+    providerOptions: {
+      google: { outputDimensionality: 1536 },
+      openaiCompatible: { dimensions: 1536 },
+    },
   })
   return {
     embedding,

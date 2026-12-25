@@ -48,7 +48,7 @@ OPENAI_COMPATIBLE_EMBEDDING_SIMILARITY_THRESHOLD=0.45
 
 Constraints:
 
-- **1536 dimensions.** `AIEmbedding.embedding` (`packages/database/src/schema/ai-embedding.ts`) and `AIConversationEmbedding.embedding` (`packages/database/src/schema/ai-conversation-embedding.ts`) are fixed `vector(1536)`. The gateway model must return 1536 values (`text-embedding-3-small`, `text-embedding-ada-002`); any other width fails on insert and leaves the file unindexed.
+- **1536 dimensions.** `AIEmbedding.embedding` (`packages/database/src/schema/ai-embedding.ts`) and `AIConversationEmbedding.embedding` (`packages/database/src/schema/ai-conversation-embedding.ts`) are fixed `vector(1536)`, and every embedding request explicitly sends `dimensions: 1536` for OpenAI-compatible providers. The gateway/model must honor the `dimensions` parameter (or already return 1536 values); any other width fails on insert and leaves the file unindexed. Models that default to a larger width but support Matryoshka reduction (e.g. Qwen3-Embedding-8B, 4096 by default) work when the gateway forwards `dimensions`.
 - **The endpoint must relay `POST /v1/embeddings`.** Some gateways serve chat completions but not embeddings (OpenRouter and the `opencode-go` preset do not relay embeddings), so the connection resolves and then every embed call fails. Use a gateway with an embeddings-capable provider credential (e.g. 9router configured with the right upstream provider).
 
 ## SSRF Guard & Self-Hosted Opt-Out
