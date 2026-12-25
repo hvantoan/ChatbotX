@@ -156,9 +156,14 @@ release, and nothing reaches production from it.
 4. Entry point: nginx in the stack on port 3000 proxies `/` to `builder:3000`
    and `/ws` to `realtime:1999`. RustFS is published on port 9200 for browser
    uploads; `NEXT_PUBLIC_STORAGE_URL` is `http://192.168.1.96:9200/chatbotx`.
+5. The builder runs with `RUN_DB_MIGRATE=true`, so pending migrations apply on
+   every start. `inboxos-mcp:beta` is published by CI but is not part of this
+   stack.
 
-Rollback: pick an earlier `:beta` digest in Watchtower's logs or redeploy from
-Coolify; because `:beta` is a moving tag, production is never pointed at it.
+Rollback: revert the offending PR on `beta` and let the next merge publish a
+new `:beta` image, or pin the affected service to an earlier `:beta` digest in
+the service compose and redeploy; because `:beta` is a moving tag, production
+is never pointed at it.
 
 ## Production: pinned version tags
 
