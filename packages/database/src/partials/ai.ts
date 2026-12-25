@@ -483,3 +483,38 @@ export const aiAgentTrainingProposalSchema = z.object({
 export type AIAgentTrainingProposal = z.infer<
   typeof aiAgentTrainingProposalSchema
 >
+
+export const workspaceAiModelProviders = z.enum([
+  "openai",
+  "gemini",
+  "claude",
+  "deepseek",
+  "openrouter",
+  "muse",
+  "openaiCompatible",
+])
+export type WorkspaceAiModelProvider = z.infer<typeof workspaceAiModelProviders>
+
+export const workspaceAiModelSources = z.enum(["imported", "custom"])
+export type WorkspaceAiModelSource = z.infer<typeof workspaceAiModelSources>
+
+export const workspaceAiModelRoles = z.enum([
+  "classify",
+  "llm",
+  "both",
+  "embedding",
+])
+export type WorkspaceAiModelRole = z.infer<typeof workspaceAiModelRoles>
+
+export const workspaceAiModelCapabilitiesSchema = z.object({
+  contextWindow: z.union([z.number(), z.string()]).optional(),
+  maxOutputTokens: z.union([z.number(), z.string()]).optional(),
+  supportsVision: z.boolean().optional(),
+  supportsTools: z.boolean().optional(),
+  supportsJsonMode: z.boolean().optional(),
+  supportsStreaming: z.boolean().optional(),
+  role: workspaceAiModelRoles.optional(),
+})
+export type WorkspaceAiModelCapabilities = z.infer<
+  typeof workspaceAiModelCapabilitiesSchema
+>
