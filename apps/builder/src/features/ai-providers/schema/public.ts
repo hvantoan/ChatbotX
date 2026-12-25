@@ -1,6 +1,9 @@
 import {
   aiAgentProviderModels,
   aiAgentProviders,
+  workspaceAiModelCapabilitiesSchema,
+  workspaceAiModelProviders,
+  workspaceAiModelSources,
 } from "@inboxos.io/database/partials"
 import z from "zod"
 
@@ -57,6 +60,11 @@ export const aiModelResource = z.object({
     .string()
     .optional()
     .describe("Human-friendly name, when the provider publishes one."),
+  capabilities: workspaceAiModelCapabilitiesSchema
+    .optional()
+    .describe(
+      "Auto-detected capabilities returned by the provider when available.",
+    ),
 })
 
 export const listAiModelsResponse = z.object({
@@ -152,4 +160,90 @@ export const aiProviderConnectionTestResponse = z.object({
     .string()
     .optional()
     .describe("The OpenAI-compatible connection this result belongs to."),
+})
+
+export const workspaceAiModelResource = z.object({
+  id: z.string(),
+  workspaceId: z.string(),
+  provider: workspaceAiModelProviders,
+  integrationId: z.string().nullable(),
+  modelId: z.string(),
+  label: z.string(),
+  source: workspaceAiModelSources,
+  enabled: z.boolean(),
+  capabilities: workspaceAiModelCapabilitiesSchema,
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+})
+
+export const listWorkspaceAiModelsRequest = z.object({
+  provider: workspaceAiModelProviders.optional(),
+  integrationId: z.string().trim().min(1).optional(),
+  enabledOnly: z.coerce.boolean().optional(),
+})
+
+export const listWorkspaceAiModelsResponse = z.object({
+  models: z.array(workspaceAiModelResource),
+})
+
+export const importWorkspaceAiModelsRequest = z.object({
+  provider: workspaceAiModelProviders,
+  integrationId: z.string().trim().min(1).optional(),
+  models: z
+    .array(
+      z.object({
+        modelId: z.string().trim().min(1).max(200),
+        label: z.string().trim().max(200).optional(),
+        capabilities: workspaceAiModelCapabilitiesSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+})
+
+export const importWorkspaceAiModelsResponse = z.object({
+  models: z.array(workspaceAiModelResource),
+})
+
+export const upsertWorkspaceAiModelRequest = z.object({
+  provider: workspaceAiModelProviders,
+  integrationId: z.string().trim().min(1).optional(),
+  modelId: z.string().trim().min(1).max(200),
+  label: z.string().trim().min(1).max(200),
+  capabilities: workspaceAiModelCapabilitiesSchema.optional(),
+  enabled: z.boolean().optional(),
+})
+
+export const toggleWorkspaceAiModelRequest = z.object({
+  id: z.string().trim().min(1),
+  enabled: z.boolean(),
+})
+
+export const deleteWorkspaceAiModelRequest = z.object({
+  id: z.string().trim().min(1),
+})
+
+export const deleteWorkspaceAiModelResponse = z.object({
+  deleted: z.literal(true),
+  id: z.string(),
+})
+
+export const testWorkspaceAiModelRequest = z.object({
+  id: z.string().trim().min(1),
+})
+
+export const testWorkspaceAiModelResponse = z.object({
+  status: z.enum([
+    "ok",
+    "invalidKey",
+    "modelNotFound",
+    "unreachable",
+    "unsupported",
+  ]),
+  id: z.string(),
+  modelId: z.string(),
+  provider: workspaceAiModelProviders,
+  latencyMs: z.number().int().nonnegative(),
+  dimensions: z.number().int().positive().optional(),
+  message: z.string().optional(),
 })

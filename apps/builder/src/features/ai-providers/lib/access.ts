@@ -11,7 +11,10 @@ import {
   InboxOSException,
   validationException,
 } from "@inboxos.io/business/errors"
-import type { AIAgentProvider } from "@inboxos.io/database/partials"
+import type {
+  AIAgentProvider,
+  WorkspaceAiModelCapabilities,
+} from "@inboxos.io/database/partials"
 import { notFound } from "next/navigation"
 import {
   type CurrentUserAndTargetWorkspace,
@@ -62,7 +65,14 @@ export async function listModelsForCaller(input: {
   workspaceId: string
   provider?: string
   integrationId?: string
-}): Promise<{ models: { id: string; label?: string }[]; manualAllowed: true }> {
+}): Promise<{
+  models: {
+    id: string
+    label?: string
+    capabilities?: WorkspaceAiModelCapabilities
+  }[]
+  manualAllowed: true
+}> {
   if (Boolean(input.provider) === Boolean(input.integrationId)) {
     throw validationException(
       "provider",

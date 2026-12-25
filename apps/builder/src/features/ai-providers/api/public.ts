@@ -1,6 +1,7 @@
 import {
   aiDefaultsService,
   aiProviderHealthService,
+  workspaceAiModelService,
 } from "@inboxos.io/business"
 import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
@@ -17,11 +18,22 @@ import {
 } from "../lib/access"
 import {
   aiProviderConnectionTestResponse,
+  deleteWorkspaceAiModelRequest,
+  deleteWorkspaceAiModelResponse,
+  importWorkspaceAiModelsRequest,
+  importWorkspaceAiModelsResponse,
   listAiModelsRequest,
   listAiModelsResponse,
+  listWorkspaceAiModelsRequest,
+  listWorkspaceAiModelsResponse,
   testAiProviderConnectionRequest,
+  testWorkspaceAiModelRequest,
+  testWorkspaceAiModelResponse,
+  toggleWorkspaceAiModelRequest,
   updateWorkspaceAiDefaultsRequest,
+  upsertWorkspaceAiModelRequest,
   workspaceAiDefaultsResource,
+  workspaceAiModelResource,
   workspaceAiProviderHealthResponse,
 } from "../schema/public"
 
@@ -139,6 +151,156 @@ export const aiProvidersPublicRouter = {
         workspaceId: context.workspace.id,
         provider: input.provider,
         integrationId: input.integrationId,
+      })
+    }),
+
+  listWorkspaceAiModelsAPI: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/ai-providers/catalog-models",
+      summary: "List persisted workspace AI models",
+      description:
+        "Returns AI models imported or manually added to this workspace catalog, optionally filtered by provider, OpenAI-compatible integrationId, or enabled state.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default" }),
+    })
+    .input(listWorkspaceAiModelsRequest)
+    .output(listWorkspaceAiModelsResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      const models = await workspaceAiModelService.list({
+        workspaceId: context.workspace.id,
+        provider: input.provider,
+        integrationId: input.integrationId,
+        enabledOnly: input.enabledOnly,
+      })
+      return { models }
+    }),
+
+  importWorkspaceAiModelsAPI: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/ai-providers/catalog-models/import",
+      summary: "Import AI models into workspace catalog",
+      description:
+        "Batch-imports discovered models from a connected provider into the workspace catalog without overwriting custom capabilities on manually edited models.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default", hitlPolicy: "confirm_diff" }),
+    })
+    .input(importWorkspaceAiModelsRequest)
+    .output(importWorkspaceAiModelsResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      const models = await workspaceAiModelService.importModels({
+        workspaceId: context.workspace.id,
+        provider: input.provider,
+        integrationId: input.integrationId,
+        models: input.models,
+      })
+      return { models }
+    }),
+
+  upsertWorkspaceAiModelAPI: workspaceTokenAuthAPI
+    .route({
+      method: "PUT",
+      path: "/v1/ai-providers/catalog-models",
+      summary: "Add or update a custom workspace AI model",
+      description:
+        "Creates or updates a custom model entry in the workspace catalog with explicit capabilities such as context window, max output tokens, role, vision, tools, and JSON mode.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default", hitlPolicy: "confirm_diff" }),
+    })
+    .input(upsertWorkspaceAiModelRequest)
+    .output(workspaceAiModelResource)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await workspaceAiModelService.upsertCustomModel({
+        workspaceId: context.workspace.id,
+        provider: input.provider,
+        integrationId: input.integrationId,
+        modelId: input.modelId,
+        label: input.label,
+        capabilities: input.capabilities,
+        enabled: input.enabled,
+      })
+    }),
+
+  toggleWorkspaceAiModelAPI: workspaceTokenAuthAPI
+    .route({
+      method: "PATCH",
+      path: "/v1/ai-providers/catalog-models/{id}/toggle",
+      summary: "Enable or disable a workspace AI model",
+      description:
+        "Turns a persisted model on or off for selection in workspace default dropdowns without deleting its metadata.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default", hitlPolicy: "confirm_diff" }),
+    })
+    .input(toggleWorkspaceAiModelRequest)
+    .output(workspaceAiModelResource)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await workspaceAiModelService.toggleModel({
+        workspaceId: context.workspace.id,
+        id: input.id,
+        enabled: input.enabled,
+      })
+    }),
+
+  deleteWorkspaceAiModelAPI: workspaceTokenAuthAPI
+    .route({
+      method: "DELETE",
+      path: "/v1/ai-providers/catalog-models/{id}",
+      summary: "Delete a workspace AI model",
+      description:
+        "Deletes a model entry from the workspace catalog. Existing fallback lists are not rewritten automatically.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default", hitlPolicy: "confirm_diff" }),
+    })
+    .input(deleteWorkspaceAiModelRequest)
+    .output(deleteWorkspaceAiModelResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await workspaceAiModelService.deleteModel({
+        workspaceId: context.workspace.id,
+        id: input.id,
+      })
+    }),
+
+  testWorkspaceAiModelAPI: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/ai-providers/catalog-models/{id}/test",
+      summary: "Test a specific workspace AI model",
+      description:
+        "Sends a minimal completion or embedding probe to the exact model stored in the workspace catalog and reports status, latency, and embedding dimensions when applicable.",
+      tags: ["AI Providers"],
+      spec: mcpSpec({ visibility: "default" }),
+    })
+    .input(testWorkspaceAiModelRequest)
+    .output(testWorkspaceAiModelResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => {
+      if (context.member) {
+        requireAiProvidersManageAccess(context.member.permissions)
+      }
+      return await workspaceAiModelService.testModel({
+        workspaceId: context.workspace.id,
+        id: input.id,
       })
     }),
 }
