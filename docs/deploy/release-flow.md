@@ -1,4 +1,4 @@
-# Release flow: version bump, `stg`, production
+# Release flow: version bump, `beta`, `stg`, production
 
 A merge to `main` **is** a release. Nothing is tagged by hand, no one edits a
 version in a pull request, and `stg` is a real branch that always points at the
@@ -38,8 +38,8 @@ flowchart TD
   PROD -- "rollback" --> PINOLD["set the previous vX.Y.Z<br/>pull, up -d"]
 ```
 
-`release.yml` keeps its three entry points unchanged (`v*` tag → versioned
-image + `latest`, `main` → `:main`, `stg` → `:stg`). The release commit carries
+`release.yml` has four entry points (`v*` tag → versioned image + `latest`,
+`main` → `:main`, `stg` → `:stg`, `beta` → `:beta`). The release commit carries
 `[skip ci]`, so `:main` lags the tag by exactly that commit; `:main` is a
 convenience tag, never a deployment target.
 
@@ -134,6 +134,31 @@ STACK_IMAGE_TAG=stg ./scripts/stack-up.sh --stg
 preferred over `--build` because the four images need ~16 GB to compile. A
 staging deploy names no version: it follows `:stg`, which the release just
 moved.
+
+## `beta`: dev/test environment
+
+`beta` is a long-lived integration branch for the dev/test stack on server 96
+(`192.168.1.96`, managed from the local Coolify at `http://localhost:8000`).
+It is independent of `main`: merge PRs into `beta` to test code before a
+release, and nothing reaches production from it.
+
+1. A merge into `beta` runs `ci.yml` (quality gate) then `release.yml` builds
+   and pushes all six images as `:beta`.
+2. Coolify project `InboxOS Beta`, service `inboxos-beta` on server `runner96`
+   runs the stack from `infas/docker-compose.prod.yml` with the five app images
+   pinned to `ghcr.io/hvantoan/inboxos-*:beta`, a fresh database/volumes, and
+   its own `.env` (including `NEXT_PUBLIC_BUILDER_URL` and `BETTER_AUTH_URL` =
+   `http://inboxos-beta.192.168.1.96.sslip.io:3000`).
+3. That service includes a `watchtower` container with
+   `WATCHTOWER_LABEL_ENABLE=true` and `WATCHTOWER_SCOPE=inboxos-beta`. The five
+   app containers carry the matching watchtower labels, so Watchtower polls
+   GHCR every 60 seconds and restarts them when `:beta` changes.
+4. Entry point: nginx in the stack on port 3000 proxies `/` to `builder:3000`
+   and `/ws` to `realtime:1999`. RustFS is published on port 9200 for browser
+   uploads; `NEXT_PUBLIC_STORAGE_URL` is `http://192.168.1.96:9200/chatbotx`.
+
+Rollback: pick an earlier `:beta` digest in Watchtower's logs or redeploy from
+Coolify; because `:beta` is a moving tag, production is never pointed at it.
 
 ## Production: pinned version tags
 

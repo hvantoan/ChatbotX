@@ -1,10 +1,11 @@
 name: Build and Push Docker Images
 
 on:
-  # Three ways in, one tag per ref:
+  # Four ways in, one tag per ref:
   #   - `v*` tag       → versioned image + `latest` (a release).
   #   - push to main   → `:main`.
   #   - push to `stg`  → `:stg` (what a staging server pulls).
+  #   - push to `beta` → `:beta` (dev/test server, auto-updated by Watchtower).
   #   - manual dispatch → the tag path, for any other ref.
   # A branch push publishes one moving tag (its branch name); no sha tag, so a
   # deploy is `pull` + `up -d` and never a tag lookup.
@@ -19,7 +20,7 @@ on:
   #   docker build -f apps/<app>/docker/Dockerfile -t inboxos-<app>:local .
   push:
     tags: ["v*"]
-    branches: ["main", "stg"]
+    branches: ["main", "stg", "beta"]
   workflow_dispatch:
     inputs:
       environment:
@@ -63,13 +64,14 @@ jobs:
   # single-runner gate here.
   check:
     name: Quality gate
-    # A push to main or stg publishes an image, so it needs the same gate a
-    # release does.
+    # A push to main, stg or beta publishes an image, so it needs the same gate
+    # a release does.
     if: >-
       github.event_name == 'workflow_dispatch'
       || startsWith(github.ref, 'refs/tags/v')
       || github.ref == 'refs/heads/main'
       || github.ref == 'refs/heads/stg'
+      || github.ref == 'refs/heads/beta'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
@@ -244,7 +246,7 @@ jobs:
 
       # Build identity for the builder image (APP_VERSION / APP_COMMIT build
       # args → ENV, shown in the sidebar and returned by /api/health). A `v*`
-      # tag is the release itself, so the tag is the version. A `main`/`stg`
+      # tag is the release itself, so the tag is the version. A `main`/`stg`/`beta`
       # push is built from the commit BEFORE the release bump (the bump commit
       # carries [skip ci]), so package.json still holds the previous release:
       # `2.5.0+b1aeb2a` reads "built after 2.5.0, from b1aeb2a".
@@ -260,15 +262,17 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "commit=${short_sha}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push main image
-        if: github.ref_name == 'main'
+      - name: Build and push branch image
+        if: >-
+          github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stg' ||
+          github.ref == 'refs/heads/beta'
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
           tags: |
-            ${{ needs.prepare-metadata.outputs.ns }}/${{ matrix.image }}:main
+            ${{ needs.prepare-metadata.outputs.ns }}/${{ matrix.image }}:${{ github.ref_name }}
           labels: ${{ needs.prepare-metadata.outputs.labels }}
           # Per-leg scope: the five matrix legs otherwise share one unscoped GHA
           # cache namespace and evict each other against the 10GB LRU budget.
@@ -291,26 +295,6 @@ jobs:
           # The Dockerfile's --mount=type=secret lines are optional-safe, so
           # restoring these three lines together is all it takes once a
           # turborepo-remote-cache is provisioned and TURBO_API is set.
-
-      # Same six images, same build, published as `:stg` when the ref is the
-      # `stg` branch. Cache/secret settings are intentionally identical to the
-      # main step above — keep the two in sync when editing either.
-      - name: Build and push staging image
-        if: github.ref_name == 'stg'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          push: true
-          tags: |
-            ${{ needs.prepare-metadata.outputs.ns }}/${{ matrix.image }}:stg
-          labels: ${{ needs.prepare-metadata.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.label }}
-          cache-to: type=gha,scope=${{ matrix.label }},mode=min
-          platforms: ${{ env.BUILD_PLATFORMS }}
-          build-args: |
-            APP_VERSION=${{ steps.app_version.outputs.version }}
-            APP_COMMIT=${{ steps.app_version.outputs.commit }}
 
       - name: Build and push version image
         if: startsWith(github.ref, 'refs/tags/v')
@@ -375,6 +359,14 @@ jobs:
               "MCP Server image (staging): ${REGISTRY}/inboxos-mcp:stg" \
               "JavaScript Executor image (staging): ${JSE}:stg" \
               "Zalo Personal Gateway image (staging): ${ZPG}:stg"
+          elif [[ "${{ github.ref_name }}" == "beta" ]]; then
+            printf '%s\n' \
+              "Builder image (beta): ${REGISTRY}/inboxos-builder:beta" \
+              "Worker image (beta): ${REGISTRY}/inboxos-worker:beta" \
+              "Realtime image (beta): ${REGISTRY}/inboxos-realtime:beta" \
+              "MCP Server image (beta): ${REGISTRY}/inboxos-mcp:beta" \
+              "JavaScript Executor image (beta): ${JSE}:beta" \
+              "Zalo Personal Gateway image (beta): ${ZPG}:beta"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             printf '%s\n' \
               "Builder image (version): ${REGISTRY}/inboxos-builder:${VERSION}" \
