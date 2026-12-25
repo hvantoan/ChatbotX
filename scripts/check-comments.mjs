@@ -9,7 +9,7 @@ import { parseSync } from "oxc-parser"
  * Cổng chặn bình luận: mã nguồn chỉ được có JSDoc tiếng Việt, cùng các chỉ thị
  * công cụ (biome-ignore, @ts-expect-error, ...) và header bản quyền.
  *
- * `pnpm lint` chạy `--diff origin/main`, lefthook chạy `--staged`, nên chỉ những
+ * `pnpm lint` chạy `--diff origin/beta`, lefthook chạy `--staged`, nên chỉ những
  * dòng vừa thêm hoặc vừa sửa mới bị xét — kho mã cũ còn hàng chục nghìn bình
  * luận chưa dọn, và việc dọn chúng nằm ngoài phạm vi của cổng này.
  *
@@ -21,7 +21,7 @@ import { parseSync } from "oxc-parser"
 const root = process.cwd()
 
 const SCAN_ROOTS = ["apps", "packages", "integrations", "scripts"]
-const DEFAULT_BASE = "origin/main"
+const DEFAULT_BASE = "origin/beta"
 
 const SOURCE_EXTENSIONS = new Set([
   ".ts",
@@ -128,7 +128,7 @@ const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
 
 /**
  * Đọc tham số dòng lệnh. Ba chế độ loại trừ nhau; `--diff` không kèm ref sẽ
- * dùng `origin/main`, còn các đường dẫn phía sau `--staged` do lefthook truyền
+ * dùng `origin/beta`, còn các đường dẫn phía sau `--staged` do lefthook truyền
  * vào để giới hạn phạm vi.
  */
 const parseArguments = (argv) => {

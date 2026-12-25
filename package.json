@@ -14,7 +14,7 @@
     "sync:agent-instructions": "node scripts/sync-agent-instructions.mjs --write",
     "check:agent-instructions": "node scripts/sync-agent-instructions.mjs --check && node scripts/check-skills.mjs",
     "check:invariants": "node scripts/check-invariants.mjs",
-    "check:comments": "node scripts/check-comments.mjs --diff origin/main",
+    "check:comments": "node scripts/check-comments.mjs --diff origin/beta",
     "test": "turbo run test --concurrency=2",
     "test:scripts": "vitest run --config scripts/vitest.config.mjs",
     "test:watch": "vitest",

@@ -1,9 +1,12 @@
 # Release flow: version bump, `beta`, `stg`, production
 
-A merge to `main` **is** a release. Nothing is tagged by hand, no one edits a
-version in a pull request, and `stg` is a real branch that always points at the
-newest release commit. Production never follows a branch: it pins an explicit
-`vX.Y.Z` image tag and a rollback is "name the previous tag".
+`beta` is the repository's default integration branch: feature and fix PRs
+target `beta`. Once a version is verified stable on `beta`, promote it with a
+PR from `beta` to `main`; a merge to `main` **is** a release. Nothing is tagged
+by hand, no one edits a version in a pull request, and `stg` is a real branch
+that always points at the newest release commit. Production never follows a
+branch: it pins an explicit `vX.Y.Z` image tag and a rollback is "name the
+previous tag".
 
 Workflow: [`.github/workflows/auto-release.yml`](../../.github/workflows/auto-release.yml).
 Resolver: [`scripts/release/lib.mjs`](../../scripts/release/lib.mjs) (pure
@@ -13,7 +16,11 @@ logic, unit-tested in `scripts/release/__tests__/`).
 
 ```mermaid
 flowchart TD
-  PR["PR to main<br/>ci.yml: lint, types, 8 test shards"] --> MERGE["merge to main"]
+  PRB["PR to beta (default branch)<br/>ci.yml: lint, types, 8 test shards"] --> MERGEB["merge to beta"]
+  MERGEB --> BETAIMG["release.yml<br/>:beta images + beta stack"]
+  BETAIMG --> STABLE{"verified stable on beta?"}
+  STABLE -- yes --> PR["promotion PR beta -> main"]
+  PR --> MERGE["merge to main"]
   MERGE --> GATE["auto-release.yml<br/>check job = ci.yml"]
   MERGE --> GUARD{"head commit says<br/>'chore(release):' or '[skip ci]'?"}
   GUARD -- yes --> STOPLOOP["stop (loop guard)"]
@@ -137,10 +144,11 @@ moved.
 
 ## `beta`: dev/test environment
 
-`beta` is a long-lived integration branch for the dev/test stack on server 96
-(`192.168.1.96`, managed from the local Coolify at `http://localhost:8000`).
-It is independent of `main`: merge PRs into `beta` to test code before a
-release, and nothing reaches production from it.
+`beta` is the repository's default branch and a long-lived integration branch
+for the dev/test stack on server 96 (`192.168.1.96`, managed from the local
+Coolify at `http://localhost:8000`). Feature and fix PRs target `beta`; it is
+independent of `main`: merge PRs into `beta` to test code before a release, and
+nothing reaches production from it.
 
 1. A merge into `beta` runs `ci.yml` (quality gate) then `release.yml` builds
    and pushes all six images as `:beta`.
@@ -170,6 +178,22 @@ Rollback: revert the offending PR on `beta` and let the next merge publish a
 new `:beta` image, or pin the affected service to an earlier `:beta` digest in
 the service compose and redeploy; because `:beta` is a moving tag, production
 is never pointed at it.
+
+### Promote a stable beta to main
+
+`main` is release-only. After verifying the beta stack, open a PR from `beta`
+to `main` and merge it to cut the next release. Do not open feature PRs against
+`main` or promote unverified work.
+
+```bash
+gh pr create --base main --head beta \
+  --title 'chore(beta): promote stable beta to main' \
+  --body 'Promote verified stable beta to main.'
+```
+
+The promotion PR title must be conventional, must **not** start with
+`chore(release):`, and must not contain `[skip ci]` — those gate the
+auto-release loop guard.
 
 ## Production: pinned version tags
 

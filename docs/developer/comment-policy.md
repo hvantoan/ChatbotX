@@ -97,7 +97,7 @@ TypeScript 7 (native), which exposes no JS scanner API.
 
 | Mode | What it reads | Used by |
 | --- | --- | --- |
-| `--diff <base>` | `git merge-base <base> HEAD`, then `git diff -U0` | `pnpm lint` (`origin/main`), CI (`origin/<PR base>`) |
+| `--diff <base>` | `git merge-base <base> HEAD`, then `git diff -U0` | `pnpm lint` (`origin/beta`), CI (`origin/<PR base>`) |
 | `--staged [files…]` | `git diff --cached -U0` | lefthook `pre-commit` |
 | `--all [--strict]` | every tracked file in scope | backlog reporting |
 
@@ -105,7 +105,7 @@ A comment is judged when **any of its lines** is an added/modified line, so a
 multi-line block whose middle line changed is still checked.
 
 A base ref that does not exist locally prints a warning and exits 0: a shallow
-clone or a clone without `origin/main` must not fail the build over a missing
+clone or a clone without `origin/beta` must not fail the build over a missing
 ref. `GITHUB_ACTIONS` additionally turns each violation into an
 `::error file=…,line=…::…` annotation.
 
@@ -148,10 +148,10 @@ diff mode leaving an untouched old comment alone.
 | `.github/workflows/ci.yml` → `release-tools` | `pnpm test:scripts` |
 
 `pnpm lint` and the dedicated CI step overlap on a pull request: the local
-command always diffs against `origin/main`, while the CI step uses the PR's real
+command always diffs against `origin/beta`, while the CI step uses the PR's real
 base. On `workflow_call` (release.yml) and `workflow_dispatch` there is no PR
-base, so the dedicated step is skipped and the `origin/main` diff is empty for a
-tag cut from `main`.
+base, so the dedicated step is skipped and `pnpm lint`'s `origin/beta` diff runs
+instead.
 
 ## Rolling out a cleanup later
 
