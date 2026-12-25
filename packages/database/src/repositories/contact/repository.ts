@@ -139,6 +139,20 @@ export const contactRepository = {
       },
     })
   },
+  listSelectionRows(
+    input: {
+      where: Record<string, unknown>
+      limit: number
+      orderBy: Record<string, unknown>
+    },
+    tx: DatabaseClient = db,
+  ) {
+    return tx.query.contactModel.findMany({
+      ...input,
+      columns: { id: true },
+      with: { conversation: { columns: { id: true } } },
+    })
+  },
   findDetailById(
     input: { workspaceId: string; id: string },
     tx: DatabaseClient = db,

@@ -24,6 +24,7 @@ import {
   useTagOptions,
 } from "@/features/tags/provider/tag-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { addContactTagAction } from "../actions/add-contact-tag.action"
 import { addContactTagRequest } from "../schema/contact-tag"
 
@@ -45,39 +46,50 @@ export default function AddContactTagDialog({
   const tagOptions = useTagOptions()
   const invalidateTags = useInvalidateTags()
 
-  const { form, handleSubmitWithAction, resetFormAndAction } =
-    useHookFormAction(
-      addContactTagAction.bind(null, workspaceId),
-      zodResolver(addContactTagRequest),
-      {
-        actionProps: {
-          onSuccess: () => {
-            toast.success(
-              t("messages.updatedSuccess", {
-                feature: t("fields.contact.label"),
-              }),
-            )
-            invalidateTags()
-            setOpen(false)
-            resetFormAndAction()
-            onSuccess?.()
-          },
-          onError: ({ error }) => {
-            if (error.serverError) {
-              toast.error(error.serverError)
-            }
-          },
+  const { form, action, resetFormAndAction } = useHookFormAction(
+    addContactTagAction.bind(null, workspaceId),
+    zodResolver(addContactTagRequest),
+    {
+      formProps: {
+        mode: "onChange",
+        defaultValues: {
+          ids,
+          tags: [],
         },
-        formProps: {
-          mode: "onChange",
-          defaultValues: {
-            ids,
-            tags: [],
-          },
-        },
-        errorMapProps: {},
       },
+      errorMapProps: {},
+    },
+  )
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.ids,
+      200,
+      (contactIds) => action.executeAsync({ ...values, ids: contactIds }),
+      t("messages.unknownError"),
     )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        invalidateTags()
+        setOpen(false)
+        resetFormAndAction()
+        onSuccess?.()
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.contact.label"),
+      }),
+    )
+    invalidateTags()
+    setOpen(false)
+    resetFormAndAction()
+    onSuccess?.()
+  })
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
@@ -94,7 +106,7 @@ export default function AddContactTagDialog({
         <Form {...form}>
           <form
             className="flex flex-1 flex-col space-y-4"
-            onSubmit={handleSubmitWithAction}
+            onSubmit={handleSubmit}
           >
             <TagsInputField
               addAnotherPlaceholder={t("actions.addAnother")}

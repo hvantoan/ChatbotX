@@ -84,9 +84,25 @@ vi.mock("@inboxos.io/ui/components/ui/dropdown-menu", () => ({
 // their business-logic/query dependencies are pulled in. `vi.hoisted` because
 // every `vi.mock(...)` factory below is hoisted above this module's own
 // top-level statements.
-const { passthroughTrigger } = vi.hoisted(() => ({
-  passthroughTrigger: ({ trigger }: { trigger: ReactElement }) => trigger,
-}))
+const { passthroughTrigger, makePassthrough, capturedProps } = vi.hoisted(
+  () => {
+    const capturedProps: Record<string, Record<string, unknown>> = {}
+    const passthroughTrigger = ({ trigger }: { trigger: ReactElement }) =>
+      trigger
+    const makePassthrough =
+      (name: string) =>
+      ({
+        trigger,
+        ...props
+      }: {
+        trigger: ReactElement
+      } & Record<string, unknown>) => {
+        capturedProps[name] = props
+        return trigger
+      }
+    return { passthroughTrigger, makePassthrough, capturedProps }
+  },
+)
 
 vi.mock("@/features/conversations/components/archive-conversation", () => ({
   default: passthroughTrigger,
@@ -98,7 +114,7 @@ vi.mock(
   }),
 )
 vi.mock("@/features/conversations/components/disable-bot-dialog", () => ({
-  default: passthroughTrigger,
+  default: makePassthrough("disableBot"),
 }))
 vi.mock("@/features/conversations/components/enable-bot-dialog", () => ({
   default: passthroughTrigger,
@@ -107,7 +123,7 @@ vi.mock("@/features/contacts/components/add-contact-sequence-dialog", () => ({
   default: passthroughTrigger,
 }))
 vi.mock("@/features/contacts/components/add-contact-tag-dialog", () => ({
-  default: passthroughTrigger,
+  default: makePassthrough("addTag"),
 }))
 vi.mock("@/features/contacts/components/add-custom-field-dialog", () => ({
   default: passthroughTrigger,
@@ -128,13 +144,19 @@ vi.mock("@/features/contacts/components/remove-contact-tag-dialog", () => ({
   default: passthroughTrigger,
 }))
 vi.mock("@/features/contacts/export-contact-dialog", () => ({
-  ExportContactDialog: passthroughTrigger,
+  ExportContactDialog: makePassthrough("export"),
 }))
 
 let container: HTMLDivElement | null = null
 let root: Root | null = null
 
-function render() {
+function render(
+  props: {
+    selectedContactIds?: string[]
+    selectedConversationIds?: string[]
+    exportAll?: boolean
+  } = {},
+) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   container = document.createElement("div")
   document.body.append(container)
@@ -150,7 +172,7 @@ function render() {
   act(() => {
     root?.render(
       <QueryClientProvider client={queryClient}>
-        <ContactListAction table={table} workspaceId="ws-1" />
+        <ContactListAction table={table} workspaceId="ws-1" {...props} />
       </QueryClientProvider>,
     )
   })
@@ -168,6 +190,9 @@ afterEach(() => {
   container = null
   root = null
   inboxes = []
+  for (const key of Object.keys(capturedProps)) {
+    delete capturedProps[key]
+  }
 })
 
 describe("ContactListAction — Import submenu", () => {
@@ -212,5 +237,26 @@ describe("ContactListAction — Import submenu", () => {
     const el = render()
 
     expect(el.textContent).not.toContain("contactScan.menu.automaticScan")
+  })
+})
+
+describe("ContactListAction — bulk selection", () => {
+  test("passes every all-matching selection to contact and conversation actions", () => {
+    render({
+      selectedContactIds: ["contact-1", "contact-2"],
+      selectedConversationIds: ["conversation-1"],
+      exportAll: true,
+    })
+
+    expect(capturedProps.addTag).toMatchObject({
+      ids: ["contact-1", "contact-2"],
+    })
+    expect(capturedProps.disableBot).toMatchObject({
+      ids: ["conversation-1"],
+    })
+    expect(capturedProps.export).toMatchObject({
+      contactIds: ["contact-1", "contact-2"],
+      exportAll: true,
+    })
   })
 })

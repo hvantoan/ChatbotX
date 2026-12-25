@@ -19,7 +19,9 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 const { db } = await import("@inboxos.io/database/client")
 const { contactRepository } = await import("@inboxos.io/database/repositories")
 const { inboxService } = await import("../src/inbox/service")
-const { count, list, UNSCOPED } = await import("../src/contact/list")
+const { count, list, listSelection, UNSCOPED } = await import(
+  "../src/contact/list"
+)
 
 const where = { workspaceId: "ws-1" }
 const orderBy = { createdAt: "desc" }
@@ -413,5 +415,43 @@ describe("contactService inbox scope keys", () => {
 
     expect(result.totalCountCapped).toBe(false)
     expect(contactRepository.countCapped).not.toHaveBeenCalled()
+  })
+})
+
+describe("contactService.listSelection", () => {
+  test("uses the list filters and member scope, capped in id order", async () => {
+    const rows = [{ id: "contact-1", conversation: { id: "conversation-1" } }]
+    const spy = vi
+      .spyOn(contactRepository, "listSelectionRows")
+      .mockResolvedValue(rows as never)
+    const contactFilter = {
+      operator: "and" as const,
+      conditions: [{ field: "tag", operator: "eq" as const, value: ["tag-1"] }],
+    }
+
+    const result = await listSelection({
+      workspaceId: "ws-1",
+      keyword: "Ada",
+      contactFilter,
+      scope: {
+        canViewEmailAndPhone: false,
+        restrictToAssignedUserId: "user-1",
+      },
+    })
+
+    expect(result).toEqual(rows)
+    expect(contactRepository.buildListWhere).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyword: "Ada",
+        contactFilter,
+        includeEmailAndPhone: false,
+        restrictToAssignedUserId: "user-1",
+      }),
+    )
+    expect(spy).toHaveBeenCalledWith({
+      where,
+      limit: 10_000,
+      orderBy: { id: "asc" },
+    })
   })
 })

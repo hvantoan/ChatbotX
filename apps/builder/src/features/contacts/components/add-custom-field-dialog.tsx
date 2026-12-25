@@ -36,6 +36,7 @@ import {
   useCustomFields,
 } from "@/features/custom-fields/provider/custom-field-hook"
 import { useWorkspaceId } from "@/hooks/routing"
+import { runChunks } from "@/lib/chunk-ids"
 import { getBrowserTimezone } from "../../contact-filter/lib/timezone"
 import { addContactCustomFieldAction } from "../actions/add-contact-custom-field.action"
 import { addContactCustomFieldRequest } from "../schema/contact-custom-field"
@@ -56,27 +57,10 @@ export default function AddContactCustomFieldDialog({
   const [clientTimezone] = useState(getBrowserTimezone)
   const workspaceId = useWorkspaceId()
 
-  const { form, handleSubmitWithAction } = useHookFormAction(
+  const { form, action, resetFormAndAction } = useHookFormAction(
     addContactCustomFieldAction.bind(null, workspaceId),
     zodResolver(addContactCustomFieldRequest),
     {
-      actionProps: {
-        onSuccess: () => {
-          toast.success(
-            t("messages.updatedSuccess", {
-              feature: t("fields.contact.label"),
-            }),
-          )
-          form.reset()
-          setOpen(false)
-          onSuccess?.()
-        },
-        onError: ({ error }) => {
-          if (error.serverError) {
-            toast.error(error.serverError)
-          }
-        },
-      },
       formProps: {
         mode: "onChange",
         defaultValues: {
@@ -90,6 +74,34 @@ export default function AddContactCustomFieldDialog({
       errorMapProps: {},
     },
   )
+
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const outcome = await runChunks(
+      values.ids,
+      200,
+      (contactIds) => action.executeAsync({ ...values, ids: contactIds }),
+      t("messages.unknownError"),
+    )
+
+    if (!outcome.ok) {
+      if (outcome.processed > 0) {
+        resetFormAndAction()
+        setOpen(false)
+        onSuccess?.()
+      }
+      toast.error(outcome.message)
+      return
+    }
+
+    toast.success(
+      t("messages.updatedSuccess", {
+        feature: t("fields.contact.label"),
+      }),
+    )
+    resetFormAndAction()
+    setOpen(false)
+    onSuccess?.()
+  })
 
   const handleOpenChange = (isOpen: boolean) => {
     setOpen(isOpen)
@@ -109,10 +121,7 @@ export default function AddContactCustomFieldDialog({
         </DialogHeader>
 
         <Form {...form}>
-          <form
-            className="flex flex-col gap-6"
-            onSubmit={handleSubmitWithAction}
-          >
+          <form className="flex flex-col gap-6" onSubmit={handleSubmit}>
             <SetCustomField />
 
             <DialogFooter>

@@ -16,7 +16,11 @@ import {
   countContactInboxes,
   listAudienceInboxesPreview,
 } from "../queries/list-contact-inboxes.queries"
-import { countContacts, listContacts } from "../queries/list-contacts.queries"
+import {
+  countContacts,
+  listContacts,
+  listContactsSelection,
+} from "../queries/list-contacts.queries"
 import { getExportFileRequest, getExportFileResponse } from "../schema/action"
 import {
   listContactAdReferralsRequest,
@@ -34,6 +38,8 @@ import {
   listContactInboxesAudiencePreviewRequest,
   listContactInboxesAudiencePreviewResponse,
   listContactsRequest,
+  listContactsSelectionRequest,
+  listContactsSelectionResponse,
   listContactsTableResponse,
 } from "../schema/query"
 
@@ -103,6 +109,24 @@ export const contactsAuthenticatedAPI = {
         userId: context.user.id,
       })
       return await listContacts(input, scope)
+    }),
+
+  listContactsSelectionAuthenticatedAPI: authorizedAPI
+    .route({
+      method: "POST",
+      path: "/workspaces/{workspaceId}/contacts/selection",
+      summary: "List contact ids matching the table filters",
+      tags: ["Contacts"],
+    })
+    .input(listContactsSelectionRequest.and(withWorkspaceIdSchema))
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(listContactsSelectionResponse)
+    .handler(async ({ input, context }) => {
+      const scope = requireContactPermissionScopeForMember({
+        permissions: context.workspaceMember.permissions,
+        userId: context.user.id,
+      })
+      return await listContactsSelection(input, scope)
     }),
 
   countContactsAuthenticatedAPI: authorizedAPI

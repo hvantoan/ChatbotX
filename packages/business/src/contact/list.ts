@@ -337,6 +337,23 @@ export async function count(
   })
 }
 
+export async function listSelection(input: {
+  workspaceId: string
+  keyword?: string
+  contactFilter?: ContactFilterCriteriaInput
+  scope: ContactListScopeInput
+}) {
+  const scope = resolveScope(input.scope)
+  const where = contactRepository.buildListWhere(
+    toListWhereInput(input, scope, undefined),
+  )
+  return await contactRepository.listSelectionRows({
+    where,
+    limit: CONTACT_LIST_COUNT_CAP,
+    orderBy: { id: "asc" },
+  })
+}
+
 // Back-compat for the deprecated `contacts.findByCustomField` alias — use
 // `contacts.list` with a `contactFilter` instead. `email`/`phone` are the
 // two magic `customFieldId` values the pre-consolidation endpoint accepted,

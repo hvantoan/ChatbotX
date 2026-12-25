@@ -15,17 +15,22 @@ vi.mock("@inboxos.io/database/repositories", () => {
   return proxy
 })
 
-const { listContacts, countContacts, requireScope, procedures } = vi.hoisted(
-  () => ({
-    listContacts: vi.fn(),
-    countContacts: vi.fn(),
-    requireScope: vi.fn(),
-    procedures: [] as Array<{
-      route: { method: string; path: string }
-      handler?: (args: { input: unknown; context: unknown }) => Promise<unknown>
-    }>,
-  }),
-)
+const {
+  listContacts,
+  listContactsSelection,
+  countContacts,
+  requireScope,
+  procedures,
+} = vi.hoisted(() => ({
+  listContacts: vi.fn(),
+  listContactsSelection: vi.fn(),
+  countContacts: vi.fn(),
+  requireScope: vi.fn(),
+  procedures: [] as Array<{
+    route: { method: string; path: string }
+    handler?: (args: { input: unknown; context: unknown }) => Promise<unknown>
+  }>,
+}))
 
 vi.mock("@/features/workspaces/schema/resource", () => ({
   withWorkspaceIdSchema: {},
@@ -48,6 +53,7 @@ vi.mock("@/features/contacts/queries/list-contact-inboxes.queries", () => ({
 vi.mock("@/features/contacts/queries/list-contacts.queries", () => ({
   countContacts,
   listContacts,
+  listContactsSelection,
 }))
 vi.mock("@/features/contacts/schema/action", () => ({
   getExportFileRequest: {},
@@ -61,6 +67,8 @@ vi.mock("@/features/contacts/schema/query", () => ({
   listContactInboxesAudiencePreviewRequest: {},
   listContactInboxesAudiencePreviewResponse: {},
   listContactsRequest: { and: () => ({}) },
+  listContactsSelectionRequest: { and: () => ({}) },
+  listContactsSelectionResponse: {},
   listContactsTableResponse: {},
 }))
 
@@ -106,6 +114,17 @@ if (!countProcedure?.handler) {
 }
 
 const countHandler = countProcedure.handler
+
+const selectionProcedure = procedures.find(
+  (procedure) =>
+    procedure.route.path === "/workspaces/{workspaceId}/contacts/selection",
+)
+
+if (!selectionProcedure?.handler) {
+  throw new Error("Contacts selection procedure was not registered")
+}
+
+const selectionHandler = selectionProcedure.handler
 
 describe("contacts table private API", () => {
   beforeEach(() => {
@@ -176,5 +195,49 @@ describe("contacts table private API", () => {
       { workspaceId: "workspace-1" },
       scope,
     )
+  })
+
+  test("selection handler derives member scope and returns matching contact and conversation ids", async () => {
+    const scope = {
+      canViewEmailAndPhone: false,
+      restrictToAssignedUserId: "user-1",
+    }
+    requireScope.mockReturnValue(scope)
+    listContactsSelection.mockResolvedValue({
+      data: [
+        { id: "contact-1", conversationId: "conversation-1" },
+        { id: "contact-2", conversationId: null },
+      ],
+    })
+
+    const input = {
+      workspaceId: "workspace-1",
+      keyword: "Ada",
+      contactFilter: {
+        operator: "and",
+        conditions: [{ field: "tag", operator: "eq", value: ["tag-1"] }],
+      },
+    }
+
+    await expect(
+      selectionHandler({
+        input,
+        context: {
+          user: { id: "user-1" },
+          workspaceMember: { permissions: { onlyAssignedContacts: true } },
+        },
+      }),
+    ).resolves.toEqual({
+      data: [
+        { id: "contact-1", conversationId: "conversation-1" },
+        { id: "contact-2", conversationId: null },
+      ],
+    })
+
+    expect(requireScope).toHaveBeenCalledWith({
+      permissions: { onlyAssignedContacts: true },
+      userId: "user-1",
+    })
+    expect(listContactsSelection).toHaveBeenCalledWith(input, scope)
   })
 })
