@@ -7,6 +7,18 @@ RUN corepack enable
 
 WORKDIR /app
 
+# Build identity for builds without APP_VERSION (Coolify, plain docker build):
+# an exact git tag wins (`v1.2.0` -> `1.2.0`), else package.json + short sha.
+FROM base AS version
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+  && rm -rf /var/lib/apt/lists/*
+COPY .git ./.git
+COPY package.json ./package.json
+COPY apps/builder/docker/resolve-version.sh /usr/local/bin/resolve-version.sh
+RUN chmod +x /usr/local/bin/resolve-version.sh \
+  && resolve-version.sh > /app/build-version
+
 # Install dependencies only when needed
 FROM base AS pre
 RUN npm install -g turbo@^2
@@ -102,6 +114,10 @@ ARG APP_VERSION=""
 ARG APP_COMMIT=""
 ENV APP_VERSION=${APP_VERSION} \
   APP_COMMIT=${APP_COMMIT}
+
+# Read by docker-entrypoint.sh when APP_VERSION is empty (Coolify, plain
+# `docker build`): the git tag at HEAD, else root package.json version.
+COPY --from=version /app/build-version /app/build-version
 
 COPY --from=deps --chown=nextjs:nodejs /app/apps/builder/.next/standalone ./
 COPY --from=deps --chown=nextjs:nodejs /app/apps/builder/.next/static ./apps/builder/.next/static

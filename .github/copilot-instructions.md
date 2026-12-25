@@ -68,6 +68,7 @@ These instructions apply repository-wide. Read the relevant detailed rule in `.a
 25. **Keep Node-only code out of builder router imports** — split it into a server-only package subpath; Edge instrumentation traces the full router graph. See `apps/builder/__tests__/edge-instrumentation-graph.test.ts`.
 
 26. **No code comments except a Vietnamese JSDoc** — tool directives and a license header are the only other survivors; `pnpm check:comments` gates added lines. See `.agents/rules/comments.md`.
+27. **Build version comes from the release tag, never hardcoded** — the sidebar and `/api/health` read `APP_VERSION`/`APP_COMMIT`. `release.yml` stamps them from the `v*` tag; builds without build args (Coolify, plain `docker build`) resolve the exact git tag at HEAD (`v1.2.0` → `1.2.0`, else `package.json` + short sha) in the Dockerfile `version` stage and `SOURCE_COMMIT`. Never set the version in code or compose; see `docs/deploy/release-flow.md`.
 <!-- END GENERATED: SHARED-INVARIANTS -->
 
 ## Rule index
