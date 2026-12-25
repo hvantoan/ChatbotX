@@ -154,8 +154,10 @@ release, and nothing reaches production from it.
    app containers carry the matching watchtower labels, so Watchtower polls
    GHCR every 60 seconds and restarts them when `:beta` changes.
 4. Entry point: nginx in the stack on port 3000 proxies `/` to `builder:3000`
-   and `/ws` to `realtime:1999`. RustFS is published on port 9200 for browser
-   uploads; `NEXT_PUBLIC_STORAGE_URL` is `http://192.168.1.96:9200/chatbotx`.
+   and `/ws` to `realtime:1999`. It resolves those names through Docker's
+   embedded DNS with a 10-second cache, so Watchtower replacing a container
+   cannot leave nginx on a stale IP. RustFS is published on port 9200 for
+   browser uploads; `NEXT_PUBLIC_STORAGE_URL` is `http://192.168.1.96:9200/chatbotx`.
 5. The builder runs with `RUN_DB_MIGRATE=true`, so pending migrations apply on
    every start. `inboxos-mcp:beta` is published by CI but is not part of this
    stack.
