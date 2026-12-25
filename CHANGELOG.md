@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.11.2] - 2026-12-25
+
+### Fixed
+
+- **ai**: request 1536 dimensions for OpenAI-compatible embeddings (#84) ([`30a9441`](https://github.com/hvantoan/ChatbotX/commit/30a9441))
+
 ## [2.11.1] - 2026-12-25
 
 ### Fixed
