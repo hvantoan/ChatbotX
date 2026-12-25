@@ -44,6 +44,7 @@ export async function processConversationSourceEmbedding(
       value: embeddingItem.content,
       providerOptions: {
         google: { outputDimensionality: 1536 },
+        openaiCompatible: { dimensions: 1536 },
       },
     })
 

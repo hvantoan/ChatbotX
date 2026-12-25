@@ -40,6 +40,7 @@ export async function processPendingEmbedding(
       value: aiEmbedding.content,
       providerOptions: {
         google: { outputDimensionality: 1536 },
+        openaiCompatible: { dimensions: 1536 },
       },
     })
 

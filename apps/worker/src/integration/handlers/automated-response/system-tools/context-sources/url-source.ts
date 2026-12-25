@@ -215,6 +215,7 @@ async function retrieveUrlChunks(
     value: input.query,
     providerOptions: {
       google: { outputDimensionality: 1536 },
+      openaiCompatible: { dimensions: 1536 },
     },
   })
 

@@ -92,6 +92,29 @@ describe("processPendingEmbedding", () => {
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
+  test("requests 1536 dimensions for an OpenAI-compatible embedding", async () => {
+    mocks.resolveEmbeddingModel.mockResolvedValue({
+      model: {},
+      modelId: "Qwen3-Embedding-8B",
+      provider: "openaiCompatible",
+    })
+    mocks.embed.mockResolvedValue({ embedding: [0.1] })
+    mocks.update.mockReturnValue({
+      set: () => ({ where: () => Promise.resolve() }),
+    })
+
+    await processPendingEmbedding({ aiEmbeddingId: "embedding-1" })
+
+    expect(mocks.embed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerOptions: expect.objectContaining({
+          google: { outputDimensionality: 1536 },
+          openaiCompatible: { dimensions: 1536 },
+        }),
+      }),
+    )
+  })
+
   test("fails without retrying and records an Error Log when the key is rejected", async () => {
     const keyError = new APICallError({
       message: "Incorrect API key provided",
