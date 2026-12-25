@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-25
+
+### Added
+
+- **contacts**: select all matching contacts for bulk actions (#79) ([`52b9b1f`](https://github.com/hvantoan/ChatbotX/commit/52b9b1f))
+
 ## [2.10.0] - 2026-12-17
 
 ### Added
