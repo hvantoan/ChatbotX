@@ -66,6 +66,14 @@ Bot-generated branches (`dependabot/*`, `renovate/*`) are exempt from this conve
 - Production does **not** follow `stg` or `main`: it pins an explicit `vX.Y.Z`
   image tag. See `docs/deploy/release-flow.md`.
 
+### `beta` is the dev/test integration branch
+
+- `beta` is a long-lived branch that only advances through merged PRs (never
+  force-pushed). A merge into `beta` runs the quality gate and publishes the
+  moving `:beta` images; it never bumps a version, tags, or updates `stg`.
+- The beta stack on server 96 pulls `:beta` and Watchtower redeploys it when the
+  image digest changes. See `docs/deploy/release-flow.md`.
+
 ### Versions and the changelog are machine-owned
 
 - **Never** hand-edit the `version` field in the root `package.json` or in
