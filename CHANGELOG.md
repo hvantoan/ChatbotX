@@ -12,6 +12,12 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-25
+
+### Fixed
+
+- **builder**: resolve image version from git tag when build args are absent (#80) ([`a28af86`](https://github.com/hvantoan/ChatbotX/commit/a28af86))
+
 ## [2.11.0] - 2026-12-25
 
 ### Added
