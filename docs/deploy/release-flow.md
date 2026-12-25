@@ -145,7 +145,7 @@ release, and nothing reaches production from it.
 1. A merge into `beta` runs `ci.yml` (quality gate) then `release.yml` builds
    and pushes all six images as `:beta`.
 2. Coolify project `InboxOS Beta`, service `inboxos-beta` on server `runner96`
-   runs the stack from `infas/docker-compose.prod.yml` with the five app images
+   runs a copy of `infas/docker-compose.prod.yml` with the five app images
    pinned to `ghcr.io/hvantoan/inboxos-*:beta`, a fresh database/volumes, and
    its own `.env` (including `NEXT_PUBLIC_BUILDER_URL` and `BETTER_AUTH_URL` =
    `http://inboxos-beta.192.168.1.96.sslip.io:3000`).

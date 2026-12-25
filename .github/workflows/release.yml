@@ -320,7 +320,7 @@ jobs:
           build-args: |
             APP_VERSION=${{ steps.app_version.outputs.version }}
             APP_COMMIT=${{ steps.app_version.outputs.commit }}
-          # Turbo remote cache secrets omitted — see "Build and push main image".
+          # Turbo remote cache secrets omitted — see "Build and push branch image".
 
   output-image-urls:
     runs-on: ubuntu-latest
