@@ -66,7 +66,7 @@ await handoff.execute(conversation)
 ## Scope and modes
 
 ```bash
-node scripts/check-comments.mjs --diff origin/main        # added/modified lines vs the merge base
+node scripts/check-comments.mjs --diff origin/beta        # added/modified lines vs the merge base
 node scripts/check-comments.mjs --staged '{staged_files}' # added/modified lines in the git index
 node scripts/check-comments.mjs --all [--strict]          # whole repo; counts per package
 ```
@@ -85,7 +85,7 @@ lines), `*.d.ts`, `packages/database/drizzle/**`, and the directories
 
 | Where | What it runs |
 | --- | --- |
-| `pnpm lint` | `pnpm check:comments` → `--diff origin/main` |
+| `pnpm lint` | `pnpm check:comments` → `--diff origin/beta` |
 | `.github/workflows/ci.yml` (`Lint`) | `--diff origin/<PR base>` on `pull_request` |
 | `lefthook.yml` (`pre-commit`) | `--staged {staged_files}` |
 | `pnpm test:scripts` | `scripts/__tests__/check-comments.test.mjs` |

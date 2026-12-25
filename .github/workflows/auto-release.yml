@@ -1,6 +1,7 @@
 name: Auto Release
 
-# Every merge to `main` cuts a complete release: the next version is resolved
+# Stable promotions arrive via a PR from `beta` (the default branch) to `main`;
+# every merge to `main` cuts a complete release: the next version is resolved
 # from the commits since the last `v*` tag, written into the root and every
 # `apps/*/package.json`, recorded in `CHANGELOG.md`, committed back to `main`,
 # tagged, and announced as a GitHub Release. `stg` is fast-forwarded to the

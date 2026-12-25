@@ -45,9 +45,10 @@ Bot-generated branches (`dependabot/*`, `renovate/*`) are exempt from this conve
 
 ## Working Branch
 
-- **Never commit directly to `main` or `master`.** These branches only advance through merged PRs.
-- If the current branch is `main` (or `master`) when you are about to commit, **create a new feature branch first** (`git checkout -b <type>/<description>`, following the naming convention above), then commit onto that branch.
-- **Never** push to `main`/`master` directly and **never** force-push shared branches.
+- **Never commit directly to `beta` or `main` (or `master`).** These branches only advance through merged PRs.
+- Feature and fix branches start from updated `beta`.
+- If the current branch is `beta` (or `main`/`master`) when you are about to commit, **create a new branch first** (`git checkout -b <type>/<description>` from `beta`, following the naming convention above), then commit onto that branch.
+- **Never** push directly to `beta`/`main`/`master` and **never** force-push shared branches.
 
 ## Staging Rules
 
@@ -65,13 +66,23 @@ Bot-generated branches (`dependabot/*`, `renovate/*`) are exempt from this conve
 - Production does **not** follow `stg` or `main`: it pins an explicit `vX.Y.Z`
   image tag. See `docs/deploy/release-flow.md`.
 
-### `beta` is the dev/test integration branch
+### `beta` is the default branch and dev/test integration branch
 
-- `beta` is a long-lived branch that only advances through merged PRs (never
+- `beta` is the repository's default branch: feature and fix PRs target it. It
+  is a long-lived branch that only advances through merged PRs (never
   force-pushed). A merge into `beta` runs the quality gate and publishes the
   moving `:beta` images; it never bumps a version, tags, or updates `stg`.
 - The beta stack on server 96 pulls `:beta` and Watchtower redeploys it when the
   image digest changes. See `docs/deploy/release-flow.md`.
+
+### `main` is release-only
+
+- Stable promotion happens through a PR from `beta` to `main` after `beta` is
+  verified, and merging that PR cuts the release. Never open feature PRs against
+  `main`.
+- The promotion PR title must be conventional but must not start with
+  `chore(release):` and must not contain `[skip ci]` — those are the
+  auto-release loop guard.
 
 ### Versions and the changelog are machine-owned
 
@@ -97,9 +108,12 @@ Bot-generated branches (`dependabot/*`, `renovate/*`) are exempt from this conve
 
 ## After Merging
 
-Merging to `main` releases: `auto-release.yml` bumps the version in every
-manifest, prepends the generated section to `CHANGELOG.md` (Keep a Changelog
-format), tags `vX.Y.Z`, opens the GitHub Release and fast-forwards `stg`. Do
-not edit `CHANGELOG.md` or a manifest version by hand — see
-`docs/deploy/release-flow.md`.
+- Merging to `beta` publishes and tests the moving `:beta` images without
+  cutting a release.
+- Merging a stable promotion PR to `main` releases: `auto-release.yml` bumps
+  the version in every manifest, prepends the generated section to
+  `CHANGELOG.md` (Keep a Changelog format), tags `vX.Y.Z`, opens the GitHub
+  Release, publishes the images/npm packages and fast-forwards `stg`.
+- Do not edit `CHANGELOG.md` or a manifest version by hand — see
+  `docs/deploy/release-flow.md`.
 <!-- END GENERATED: GIT-RULE -->

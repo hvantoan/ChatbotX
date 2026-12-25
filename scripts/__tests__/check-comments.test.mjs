@@ -247,10 +247,10 @@ describe("packageOf", () => {
 })
 
 describe("parseArguments", () => {
-  it("defaults the diff base to origin/main", () => {
+  it("defaults the diff base to origin/beta", () => {
     expect(parseArguments(["--diff"])).toMatchObject({
       mode: "diff",
-      base: "origin/main",
+      base: "origin/beta",
       strict: false,
     })
   })
