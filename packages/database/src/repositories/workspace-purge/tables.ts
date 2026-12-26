@@ -18,6 +18,8 @@ export const HEAVY_WORKSPACE_TABLES = [
   "LeaderboardParticipant",
   "AIConversationEmbedding",
   "AIEmbedding",
+  "AIMemoryEntry",
+  "AIStyleProfile",
   "AIAgentSalesProfileVersion",
   "AIAgentTrainingMessage",
   // Traces are large (up to the row budget per turn), so the final workspace

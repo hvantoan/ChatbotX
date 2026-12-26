@@ -8,6 +8,7 @@
     "./models": "./src/models/index.ts",
     "./sam": "./src/server/sam.ts",
     "./sales-profile-proposer": "./src/server/services/sales-profile-proposer.ts",
+    "./style-learning": "./src/server/services/style-learning.ts",
     "./server": "./src/server.ts",
     "./utils": "./src/utils/index.ts"
   },

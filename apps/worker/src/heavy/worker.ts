@@ -14,6 +14,7 @@ import {
 } from "@inboxos.io/worker-config"
 import { type Job, UnrecoverableError } from "bullmq"
 import { normalizeError } from "universal-error-normalizer"
+import { handleAiStyleScanHistory } from "../ai-style/scan-history"
 import { env } from "../env"
 import {
   completeHeavyStep,
@@ -444,6 +445,9 @@ function startHeavyWorker() {
                 )
                 return
               }
+              case HeavyJobAction.aiStyleScanHistory:
+                await handleAiStyleScanHistory(jobData.data)
+                return
               default: {
                 const _exhaustive: never = jobData
                 logger.warn(

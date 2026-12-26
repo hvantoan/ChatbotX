@@ -1,6 +1,8 @@
 "use client"
 
+import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
+import { Textarea } from "@inboxos.io/ui/components/ui/textarea"
 import { cn } from "@inboxos.io/ui/lib/utils"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SparklesIcon } from "lucide-react"
@@ -15,7 +17,7 @@ type AiDraftPanelProps = {
   workspaceId: string
   conversationId: string
   /** Insert the draft into the composer; the send then resolves it. */
-  onUse: (text: string, draftId: string) => void
+  onUse: (text: string, draftId: string, originalContent?: string) => void
   /** The draft already sits in the composer — keep the panel (and query) out of the way until the text is cleared. */
   suppressed?: boolean
 }
@@ -47,12 +49,15 @@ function DraftPanelBody({
   agentName?: string | null
   isDismissing: boolean
   onDismiss: () => void
-  onUse: (text: string, draftId: string) => void
+  onUse: (text: string, draftId: string, originalContent?: string) => void
 }) {
   const t = useTranslations()
   const format = useFormatter()
   const [expanded, setExpanded] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [editedContent, setEditedContent] = useState(draft.content)
   const collapsible = draft.content.length > COLLAPSE_THRESHOLD_CHARS
+  const isModified = editedContent.trim() !== draft.content.trim()
 
   return (
     <section
@@ -66,13 +71,26 @@ function DraftPanelBody({
           <span className="truncate text-muted-foreground">
             · {t(REASON_LABEL_KEY[draft.reason])}
           </span>
+          {isModified ? (
+            <Badge className="bg-warning/15 text-warning" variant="secondary">
+              {t("aiPause.draft.editedBadge")}
+            </Badge>
+          ) : null}
         </p>
         <Button
-          onClick={() => onUse(draft.content, draft.id)}
+          onClick={() => setEditing((value) => !value)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {editing ? t("aiPause.draft.doneEditing") : t("aiPause.draft.edit")}
+        </Button>
+        <Button
+          onClick={() => onUse(editedContent, draft.id, draft.content)}
           size="sm"
           type="button"
         >
-          {t("aiPause.draft.use")}
+          {isModified ? t("aiPause.draft.useEdited") : t("aiPause.draft.use")}
         </Button>
         <Button
           disabled={isDismissing}
@@ -84,14 +102,23 @@ function DraftPanelBody({
           {t("aiPause.draft.dismiss")}
         </Button>
       </div>
-      <p
-        className={cn(
-          "mt-1.5 whitespace-pre-line text-sm",
-          collapsible && !expanded && "line-clamp-4",
-        )}
-      >
-        {draft.content}
-      </p>
+      {editing ? (
+        <Textarea
+          className="mt-2 bg-background text-sm"
+          onChange={(event) => setEditedContent(event.target.value)}
+          rows={4}
+          value={editedContent}
+        />
+      ) : (
+        <p
+          className={cn(
+            "mt-1.5 whitespace-pre-line text-sm",
+            collapsible && !expanded && "line-clamp-4",
+          )}
+        >
+          {editedContent}
+        </p>
+      )}
       <div className="mt-1 flex items-center justify-between gap-2">
         <span className="text-muted-foreground text-xs">
           {t("aiPause.draft.producedAt", {

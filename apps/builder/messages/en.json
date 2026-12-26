@@ -12574,7 +12574,11 @@
       "dismiss": "Dismiss",
       "showMore": "Show more",
       "showLess": "Show less",
-      "replacedComposerText": "AI suggestion replaced your unsent reply."
+      "replacedComposerText": "AI suggestion replaced your unsent reply.",
+      "edit": "Edit",
+      "doneEditing": "Done",
+      "editedBadge": "Edited · will learn",
+      "useEdited": "Use edited reply"
     },
     "killSwitch": {
       "title": "The AI is off for this entire workspace",
@@ -12600,6 +12604,9 @@
       "description": "Choose the situations where the AI steps aside for your team. Every channel follows these rules unless you customize it.",
       "inheritanceNote": "Channels inherit these values until they override a field.",
       "notConfigured": "Nothing has been saved yet, so the built-in defaults apply.",
+      "copilotHint": "Tip: set a channel's default mode to Paused to run Copilot mode (AI drafts wait for staff approval in the Inbox).",
+      "copilotStyleLink": "Channel style",
+      "copilotInboxLink": "Open Inbox",
       "save": "Save settings",
       "killSwitch": {
         "title": "Workspace switch",
@@ -12834,6 +12841,80 @@
         "p2": "Questions about this policy, or a request about your data, go to {operator}. We answer privacy requests within 30 days.",
         "email": "Email: {email}"
       }
+    }
+  },
+  "aiStyle": {
+    "tabLabel": "Channel style",
+    "header": {
+      "title": "Incremental style learning (L1 + L2 RAG)",
+      "description": "Learn human reply tone and phrasing per inbox without copying stale prices or customer PII."
+    },
+    "status": {
+      "draft": "Draft",
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "empty": {
+      "title": "No connected channels yet",
+      "description": "Connect a channel (e.g. Zalo, Messenger, WhatsApp) to scan staff replies and train its style."
+    },
+    "scan": {
+      "selectInbox": "Select channel",
+      "searchInbox": "Search channels...",
+      "noInboxFound": "No channel found",
+      "days": "{days}d",
+      "button": "Scan history",
+      "queued": "History scan queued on background worker"
+    },
+    "metrics": {
+      "approvalRate": "Approval rate",
+      "approvalDetail": "{used} used · {edited} edited",
+      "noData": "No data yet",
+      "avgChars": "Avg chars / bubble",
+      "avgCharsHint": "Measured from human replies",
+      "bubblesPerTurn": "Bubbles / turn",
+      "bubblesHint": "Burst window < 60s",
+      "pronouns": "Pronouns"
+    },
+    "rules": {
+      "title": "L2 tone rules",
+      "description": "Distilled from masked history; edit and save as a new version.",
+      "saveButton": "Save version",
+      "toneLabel": "Overall tone",
+      "preferredLabel": "Preferred phrases (comma-separated)",
+      "flowLabel": "Reply flow",
+      "avoidLabel": "Avoid phrases (comma-separated)",
+      "saved": "Saved new style profile version"
+    },
+    "versions": {
+      "title": "Profile versions",
+      "description": "New scans start as draft until you activate them.",
+      "empty": "No profile versions yet.",
+      "scannedTurns": "{count} verified human turns",
+      "activate": "Activate",
+      "activated": "Style profile version activated"
+    },
+    "memories": {
+      "title": "L2 vector memory (PII-masked)",
+      "description": "Top matching pairs guide phrasing only; prices and policies always come live from catalog.",
+      "count": "{count} active",
+      "empty": "No memory entries yet. Scan history or approve/edit drafts in the Inbox.",
+      "delete": "Delete memory entry",
+      "deleted": "Memory entry deleted",
+      "hits": "{count} hits",
+      "source": {
+        "history": "History",
+        "used_draft": "Approved draft",
+        "edited_draft": "Edited draft",
+        "manual": "Manual"
+      }
+    },
+    "errors": {
+      "noInbox": "Please select a channel first",
+      "noProfile": "Scan history first to create a profile",
+      "scanFailed": "Failed to queue history scan",
+      "saveFailed": "Failed to save style profile",
+      "deleteFailed": "Failed to delete memory entry"
     }
   }
 }

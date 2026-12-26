@@ -42,6 +42,11 @@ export const router = {
       default: m.aiPauseAPI,
     })),
   ),
+  aiStyleAPIs: lazy(() =>
+    import("@/features/ai-style/api").then((m) => ({
+      default: m.aiStyleAPI,
+    })),
+  ),
   aiAgentsAPI: lazy(() =>
     import("@/features/ai-agents/api").then((m) => ({
       default: m.aiAgentsAPI,

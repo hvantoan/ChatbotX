@@ -14,6 +14,7 @@ import {
 import type { Job } from "bullmq"
 import { normalizeError } from "universal-error-normalizer"
 import { z } from "zod"
+import { handleAiStyleLearnDraft } from "../ai-style/learn-draft"
 import { env } from "../env"
 import { processHandoffReentry } from "../integration/handlers/ai-agent-actions/handoff-reentry"
 import { processAutomatedResponse } from "../integration/handlers/automated-response"
@@ -142,6 +143,9 @@ function startAIAgentWorker() {
               return
             case AIJobAction.processMasterAgent:
               await processMasterAgent(jobData.data)
+              return
+            case AIJobAction.aiStyleLearnDraft:
+              await handleAiStyleLearnDraft(jobData.data)
               return
             default: {
               const _exhaustive: never = jobData

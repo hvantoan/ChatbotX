@@ -11,7 +11,9 @@ import { aiFunctionRelations } from "./ai-function"
 import { aiHandoverBulkRunRelations } from "./ai-handover-bulk-run"
 import { aiHandoverSettingsRelations } from "./ai-handover-settings"
 import { aiMCPServerRelations } from "./ai-mcp-server"
+import { aiMemoryEntryRelations } from "./ai-memory-entry"
 import { aiPauseSettingsRelations } from "./ai-pause-settings"
+import { aiStyleProfileRelations } from "./ai-style-profile"
 import {
   analyticsAgentResponseEventRelations,
   analyticsBotMessageEventRelations,
@@ -279,7 +281,9 @@ export const relations = {
   ...aiHandoverBulkRunRelations,
   ...aiHandoverSettingsRelations,
   ...aiDraftRelations,
+  ...aiMemoryEntryRelations,
   ...aiPauseSettingsRelations,
+  ...aiStyleProfileRelations,
   ...messengerMessageTemplateRelations,
   ...integrationWebchatRelations,
   ...integrationZaloRelations,

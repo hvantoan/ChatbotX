@@ -12574,7 +12574,11 @@
       "dismiss": "Bỏ qua",
       "showMore": "Xem thêm",
       "showLess": "Thu gọn",
-      "replacedComposerText": "Gợi ý AI đã thay thế nội dung trả lời chưa gửi."
+      "replacedComposerText": "Gợi ý AI đã thay thế nội dung trả lời chưa gửi.",
+      "edit": "Sửa",
+      "doneEditing": "Xong",
+      "editedBadge": "Đã sửa · sẽ học lại",
+      "useEdited": "Dùng bản đã sửa"
     },
     "killSwitch": {
       "title": "AI đang tắt trên toàn workspace",
@@ -12600,6 +12604,9 @@
       "description": "Chọn những tình huống AI nên nhường cho nhân viên. Mọi kênh dùng chung các quy tắc này, trừ khi bạn tuỳ chỉnh riêng.",
       "inheritanceNote": "Các kênh dùng những quy tắc này cho tới khi bạn tuỳ chỉnh riêng.",
       "notConfigured": "Chưa có gì được lưu, nên giá trị mặc định của hệ thống đang áp dụng.",
+      "copilotHint": "Mẹo: đặt chế độ mặc định của một kênh (VD: Zalo) là Tạm dừng để bật chế độ Copilot (AI soạn nháp chờ trợ lý duyệt trong Hộp thư).",
+      "copilotStyleLink": "Phong cách kênh",
+      "copilotInboxLink": "Mở Hộp thư",
       "save": "Lưu cài đặt",
       "killSwitch": {
         "title": "Công tắc workspace",
@@ -12834,6 +12841,80 @@
         "p2": "Câu hỏi về chính sách này, hoặc yêu cầu về dữ liệu của bạn, xin gửi tới {operator}. Chúng tôi phản hồi yêu cầu về dữ liệu cá nhân trong vòng 30 ngày.",
         "email": "Email: {email}"
       }
+    }
+  },
+  "aiStyle": {
+    "tabLabel": "Phong cách kênh",
+    "header": {
+      "title": "Học phong cách tăng trưởng (L1 + L2 RAG)",
+      "description": "Học giọng điệu và cách trả lời của trợ lý theo từng kênh, tách biệt khỏi giá và không lưu PII."
+    },
+    "status": {
+      "draft": "Bản nháp",
+      "active": "Đang dùng",
+      "archived": "Lưu trữ"
+    },
+    "empty": {
+      "title": "Chưa có kênh kết nối nào",
+      "description": "Kết nối kênh (VD: Zalo, Messenger, WhatsApp) để quét lịch sử và học phong cách trả lời."
+    },
+    "scan": {
+      "selectInbox": "Chọn kênh",
+      "searchInbox": "Tìm kênh...",
+      "noInboxFound": "Không tìm thấy kênh",
+      "days": "{days} ngày",
+      "button": "Quét lịch sử",
+      "queued": "Đã đưa tác vụ quét lịch sử vào hàng đợi nền"
+    },
+    "metrics": {
+      "approvalRate": "Tỷ lệ duyệt nguyên văn",
+      "approvalDetail": "{used} duyệt · {edited} sửa",
+      "noData": "Chưa có dữ liệu",
+      "avgChars": "Độ dài TB / tin",
+      "avgCharsHint": "Tính từ tin nhân viên thật",
+      "bubblesPerTurn": "Số tin / lượt",
+      "bubblesHint": "Gom burst < 60 giây",
+      "pronouns": "Xưng hô"
+    },
+    "rules": {
+      "title": "Quy tắc giọng điệu (L2)",
+      "description": "Chưng cất từ lịch sử đã ẩn danh PII; chỉnh sửa sẽ tạo phiên bản mới.",
+      "saveButton": "Lưu phiên bản",
+      "toneLabel": "Giọng điệu chung",
+      "preferredLabel": "Cụm từ nên dùng (ngăn bằng dấu phẩy)",
+      "flowLabel": "Cách dẫn dắt trả lời",
+      "avoidLabel": "Từ tránh dùng (ngăn bằng dấu phẩy)",
+      "saved": "Đã lưu phiên bản hồ sơ phong cách mới"
+    },
+    "versions": {
+      "title": "Lịch sử phiên bản",
+      "description": "Bản quét mới luôn ở trạng thái nháp để bạn duyệt trước khi bật.",
+      "empty": "Chưa có phiên bản hồ sơ nào.",
+      "scannedTurns": "{count} lượt nhân viên thật",
+      "activate": "Áp dụng",
+      "activated": "Đã áp dụng phiên bản phong cách"
+    },
+    "memories": {
+      "title": "Bộ nhớ vector L2 (đã ẩn danh PII)",
+      "description": "Chỉ dùng tham khảo giọng điệu; giá và chính sách luôn lấy live từ sản phẩm.",
+      "count": "{count} mẫu đang dùng",
+      "empty": "Chưa có mẫu bộ nhớ nào. Hãy quét lịch sử hoặc duyệt/sửa bản nháp trong Hộp thư.",
+      "delete": "Xóa mẫu bộ nhớ",
+      "deleted": "Đã xóa mẫu bộ nhớ",
+      "hits": "{count} lượt dùng",
+      "source": {
+        "history": "Lịch sử",
+        "used_draft": "Duyệt nháp",
+        "edited_draft": "Bản sửa trợ lý",
+        "manual": "Thủ công"
+      }
+    },
+    "errors": {
+      "noInbox": "Vui lòng chọn kênh trước",
+      "noProfile": "Hãy quét lịch sử trước để tạo hồ sơ",
+      "scanFailed": "Không thể tạo tác vụ quét lịch sử",
+      "saveFailed": "Không thể lưu hồ sơ phong cách",
+      "deleteFailed": "Không thể xóa mẫu bộ nhớ"
     }
   }
 }
