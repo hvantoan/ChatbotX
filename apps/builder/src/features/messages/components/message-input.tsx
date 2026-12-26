@@ -709,11 +709,11 @@ export const MessageInput = () => {
       {conversation && (
         <AiDraftPanel
           conversationId={conversation.id}
-          onUse={(text, draftId) => {
+          onUse={(text, draftId, originalContent) => {
             const previousText = form.getValues("text") ?? ""
             const sourceConversationId = conversation.id
             setContent(text)
-            setUsedAiDraft({ id: draftId, content: text })
+            setUsedAiDraft({ id: draftId, content: originalContent ?? text })
             textareaRef.current?.focus()
             if (previousText.trim() && previousText !== text) {
               toast.success(t("aiPause.draft.replacedComposerText"), {

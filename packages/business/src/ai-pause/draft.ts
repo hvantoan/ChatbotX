@@ -6,6 +6,12 @@ import type {
 } from "@inboxos.io/database/partials"
 import { aiDraftRepository } from "@inboxos.io/database/repositories"
 import type { AiDraftModel } from "@inboxos.io/database/types"
+import logger from "@inboxos.io/logger"
+import {
+  AI_STYLE_LEARN_PRIORITY,
+  AIJobAction,
+  aiAgentQueue,
+} from "@inboxos.io/worker-config"
 import { BaseService } from "../base.service"
 import {
   allowsConversationMemberScope,
@@ -23,6 +29,8 @@ export type MarkAiDraftInput = {
   status: AiDraftResolutionStatus
   /** The message a `used`/`edited` draft became (required for both). */
   sentMessageId?: string | null
+  /** Nội dung thực tế đã gửi để học tăng trưởng L2 không phải query lại shard. */
+  sentText?: string | null
   /** Why a `skipped` draft never went out (required for `skipped`). */
   skipReason?: AiDraftSkipReason | null
   resolvedAt?: Date
@@ -153,6 +161,106 @@ class AiDraftService extends BaseService {
     return draft
   }
 
+  /** Cập nhật nội dung nháp đang chờ duyệt dưới advisory lock + optimistic concurrency. */
+  async replacePendingContent(input: {
+    workspaceId: string
+    conversationId: string
+    draftId: string
+    content: string
+    aiAgentId?: string | null
+    expectedUpdatedAt?: Date
+    accessScope?: ConversationMemberScope
+  }): Promise<AiDraftModel> {
+    if (input.accessScope && input.accessScope.chatScope !== "all") {
+      const [conversation] = await conversationService.findManyByIds({
+        workspaceId: input.workspaceId,
+        ids: [input.conversationId],
+      })
+      if (
+        !(
+          conversation &&
+          allowsConversationMemberScope(input.accessScope, conversation)
+        )
+      ) {
+        throw notFoundException("AI draft not found")
+      }
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`ai-draft-turns:${input.workspaceId}:${input.conversationId}`}, 0))`,
+      )
+      return await aiDraftRepository.replacePendingContent(
+        {
+          workspaceId: input.workspaceId,
+          draftId: input.draftId,
+          content: input.content,
+          aiAgentId: input.aiAgentId,
+          expectedUpdatedAt: input.expectedUpdatedAt,
+        },
+        tx,
+      )
+    })
+    if (!updated) {
+      throw notFoundException("AI draft not found or already changed")
+    }
+    return updated
+  }
+
+  /** Hàng đợi draft toàn workspace, tôn trọng quyền `accessScope` của member. */
+  async listByWorkspace(input: {
+    workspaceId: string
+    status?: AiDraftStatus
+    inboxId?: string
+    limit?: number
+    offset?: number
+    accessScope?: ConversationMemberScope
+  }) {
+    if (input.accessScope?.chatScope === "none") {
+      return []
+    }
+    const restrictToAssigned = input.accessScope?.chatScope === "assigned"
+    return await aiDraftRepository.listByWorkspace({
+      workspaceId: input.workspaceId,
+      status: input.status,
+      inboxId: input.inboxId,
+      limit: input.limit,
+      offset: input.offset,
+      restrictToAssigned,
+      assignedUserId: restrictToAssigned
+        ? input.accessScope?.userId
+        : undefined,
+      assignedInboxTeamIds: restrictToAssigned
+        ? input.accessScope?.teamIds
+        : undefined,
+    })
+  }
+
+  /** Thống kê tỷ lệ duyệt nguyên văn (`Approval Rate`) cho workspace hoặc một `inboxId`. */
+  async getApprovalStats(input: {
+    workspaceId: string
+    inboxId?: string | null
+    rangeDays?: number
+  }): Promise<{
+    pending: number
+    used: number
+    edited: number
+    skipped: number
+    approvalRate: number
+  }> {
+    const days = Math.max(1, Math.min(input.rangeDays ?? 30, 90))
+    const since = new Date(Date.now() - days * 86_400_000)
+    const counts = await aiDraftRepository.getApprovalStatsByInbox({
+      workspaceId: input.workspaceId,
+      inboxId: input.inboxId,
+      since,
+    })
+    const decided = counts.used + counts.edited
+    const approvalRate =
+      decided > 0 ? Math.round((counts.used / decided) * 1000) / 10 : 0
+    return { ...counts, approvalRate }
+  }
+
   /**
    * Moves one pending draft to its terminal status: `used` (sent as-is) or
    * `edited` (sent after a human changed the text) carry the message it became,
@@ -215,6 +323,35 @@ class AiDraftService extends BaseService {
     })
     if (!row) {
       throw notFoundException("AI draft not found")
+    }
+    const shouldLearnEdited =
+      status === "edited" &&
+      Boolean(input.sentText?.trim()) &&
+      input.sentText?.trim() !== row.content.trim()
+    if (status === "used" || shouldLearnEdited) {
+      aiAgentQueue
+        .add(
+          AIJobAction.aiStyleLearnDraft,
+          {
+            type: AIJobAction.aiStyleLearnDraft,
+            data: {
+              workspaceId: row.workspaceId,
+              draftId: row.id,
+              resolution: status,
+              sentText: input.sentText ?? undefined,
+            },
+          },
+          {
+            priority: AI_STYLE_LEARN_PRIORITY,
+            jobId: `ai-style-learn-${row.id}`,
+          },
+        )
+        .catch((err: unknown) => {
+          logger.warn(
+            { err, workspaceId: row.workspaceId, draftId: row.id },
+            "[ai-style] failed to enqueue learn-draft job",
+          )
+        })
     }
     return row
   }

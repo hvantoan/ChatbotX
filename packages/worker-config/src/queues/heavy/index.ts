@@ -48,6 +48,7 @@ export const HeavyJobAction = {
   extractTextFromFile: "extractTextFromFile",
   analyzeImage: "analyzeImage",
   optimizeStoredImage: "optimizeStoredImage",
+  aiStyleScanHistory: "aiStyleScanHistory",
 } as const
 
 export type HeavyJobAction =
@@ -115,6 +116,13 @@ const heavyJobOptionsByAction: Record<HeavyJobAction, JobsOptions> = {
     // the same jobId instead of re-encoding.
     removeOnComplete: { age: 60 * 60, count: 1000 },
     removeOnFail: { count: 1000 },
+  },
+  [HeavyJobAction.aiStyleScanHistory]: {
+    attempts: 2,
+    backoff: { type: "exponential", delay: 30_000 },
+    priority: 100,
+    removeOnComplete: { count: 200 },
+    removeOnFail: { count: 500 },
   },
 }
 
@@ -340,6 +348,18 @@ const heavyJobOptimizeStoredImageSchema = z.object({
   ]),
 })
 
+const heavyJobAiStyleScanHistorySchema = z.object({
+  type: z.literal(HeavyJobAction.aiStyleScanHistory),
+  data: z.object({
+    workspaceId: z.string().min(1),
+    inboxId: z.string().min(1),
+    rangeDays: z.number().int().min(1).max(90),
+    senderIds: z.array(z.string().min(1)).optional(),
+    scanRunId: z.string().min(1),
+    requestedByUserId: z.string().nullable().optional(),
+  }),
+})
+
 export const heavyJobDataSchema = z.discriminatedUnion("type", [
   heavyJobProcessAIFileSchema,
   heavyJobAiEditImageSchema,
@@ -350,6 +370,7 @@ export const heavyJobDataSchema = z.discriminatedUnion("type", [
   heavyJobExtractTextFromFileSchema,
   heavyJobAnalyzeImageSchema,
   heavyJobOptimizeStoredImageSchema,
+  heavyJobAiStyleScanHistorySchema,
 ])
 
 export const heavyStepOutputValueSchema = z.object({
@@ -403,6 +424,9 @@ export type HeavyJobExtractTextFromFile = z.infer<
 export type HeavyJobAnalyzeImage = z.infer<typeof heavyJobAnalyzeImageSchema>
 export type HeavyJobOptimizeStoredImage = z.infer<
   typeof heavyJobOptimizeStoredImageSchema
+>
+export type HeavyJobAiStyleScanHistory = z.infer<
+  typeof heavyJobAiStyleScanHistorySchema
 >
 export type StoredImageOptimization = HeavyJobOptimizeStoredImage["data"]
 export type HeavyStepOutputValue = z.infer<typeof heavyStepOutputValueSchema>

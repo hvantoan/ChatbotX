@@ -25,6 +25,8 @@ import {
   conversationAiPauseIdParam,
   enableAiPauseKillSwitchRequest,
   latestAiDraftResponse,
+  listAiDraftQueueRequest,
+  listAiDraftQueueResponse,
   listAiDraftsRequest,
   listAiDraftsResponse,
   listConversationAiPauseRequest,
@@ -332,6 +334,35 @@ export const aiPausePublicRouter = {
       })
       return { draft: draft ? toAiDraftResource(draft) : null }
     }),
+
+  listDraftQueue: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/ai-drafts/queue",
+      summary: "List AI draft queue across the workspace",
+      description:
+        "Lists AI drafts across the workspace, optionally filtered by status and inboxId.",
+      tags: ["AI Pause"],
+    })
+    .input(listAiDraftQueueRequest)
+    .output(listAiDraftQueueResponse)
+    .errors(possibleErrorsOnFindingResource)
+    .handler(async ({ context, input }) => ({
+      data: (
+        await aiDraftService.listByWorkspace({
+          workspaceId: context.workspace.id,
+          status: input.status,
+          inboxId: input.inboxId,
+          limit: input.limit,
+          offset: input.offset,
+        })
+      ).map((row) => ({
+        draft: toAiDraftResource(row.draft),
+        conversationId: row.conversationId,
+        contactInboxId: row.contactInboxId,
+        inboxId: row.inboxId,
+      })),
+    })),
 
   markDraft: workspaceTokenAuthAPI
     .route({

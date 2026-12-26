@@ -33,6 +33,8 @@ import {
   aiPauseKillSwitchResponse,
   aiPauseStateSchema,
   latestAiDraftResponse,
+  listAiDraftQueueRequest,
+  listAiDraftQueueResponse,
   listAiDraftsResponse,
   markAiDraftRequest,
   setAiPauseChannelSettingsRequest,
@@ -377,6 +379,46 @@ export const aiPauseAuthenticatedAPI = {
         conversationId: input.conversationId,
       })
       return { draft: draft ? toAiDraftResource(draft) : null }
+    }),
+
+  listDraftQueue: authorizedAPI
+    .route({
+      method: "GET",
+      path: "/workspaces/{workspaceId}/ai-drafts/queue",
+      summary: "List AI draft queue across the workspace",
+      tags: ["AI Pause"],
+    })
+    .input(
+      listAiDraftQueueRequest.and(
+        z.object({ workspaceId: zodBigintAsString() }),
+      ),
+    )
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(listAiDraftQueueResponse)
+    .handler(async ({ input, context }) => {
+      assertInboxReplyAccess(context)
+      const accessScope = await conversationMemberScope.resolve({
+        workspaceId: input.workspaceId,
+        userId: context.workspaceMember.userId,
+        permissions: context.workspaceMember.permissions,
+      })
+      return {
+        data: (
+          await aiDraftService.listByWorkspace({
+            workspaceId: input.workspaceId,
+            status: input.status,
+            inboxId: input.inboxId,
+            limit: input.limit,
+            offset: input.offset,
+            accessScope,
+          })
+        ).map((row) => ({
+          draft: toAiDraftResource(row.draft),
+          conversationId: row.conversationId,
+          contactInboxId: row.contactInboxId,
+          inboxId: row.inboxId,
+        })),
+      }
     }),
 
   markDraft: authorizedAPI
