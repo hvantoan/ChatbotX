@@ -12486,10 +12486,10 @@
       "openSettings": "Settings",
       "description": "How the workspace's operator assistant behaves. Its models default to the ones defined in AI Providers.",
       "saved": "Configuration saved",
-      "classifyModels": "Router models",
-      "classifyDescription": "Models tried in order for the turn's routing call. Empty means the workspace Classify default.",
-      "llmModels": "Reply models",
-      "llmDescription": "Models tried in order for the reply. Empty means the workspace LLM default.",
+      "classifyModels": "Classify model",
+      "classifyDescription": "Classification models (System One / Classify) tried in order for routing. Empty means the workspace Classify default.",
+      "llmModels": "LLM model",
+      "llmDescription": "Reply models (LLM) tried in order to generate the response. Empty means the workspace LLM default.",
       "inherited": "Using the workspace default: {models}"
     },
     "errors": {

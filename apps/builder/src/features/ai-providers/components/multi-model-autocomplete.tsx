@@ -55,6 +55,27 @@ type ModelOption = {
   capabilities: WorkspaceAiModelCapabilities
 }
 
+const EMBEDDING_ID_RE =
+  /(?:^|[/_:-])(?:text-)?embedding|embed(?:der)?|bge-|e5-|gte-/i
+const CLASSIFY_ID_RE =
+  /decision[-_]?model|system[-_]?one|(?:^|[/_:-])jev[-_]?\d/i
+
+function resolveModelRole(
+  row: WorkspaceAiModelModel,
+): "classify" | "llm" | "embedding" | "both" {
+  const explicit = row.capabilities?.role
+  if (explicit) {
+    return explicit
+  }
+  if (EMBEDDING_ID_RE.test(row.modelId)) {
+    return "embedding"
+  }
+  if (CLASSIFY_ID_RE.test(row.modelId)) {
+    return "classify"
+  }
+  return "both"
+}
+
 const entryKey = (entry: AIAgentProviderModels[number]): string =>
   "kind" in entry
     ? `openaiCompatible:${entry.integrationId}:${entry.model}`
@@ -155,16 +176,17 @@ export function MultiModelAutocomplete({
       if (!row.enabled) {
         return false
       }
-      const role = row.capabilities?.role
+      const role = resolveModelRole(row)
       if (role === "embedding") {
         return false
       }
       if (!roleFilter) {
         return true
       }
-      return !role || role === "both" || role === roleFilter
+      return role === "both" || role === roleFilter
     })
     return rows.map((row) => {
+      const effectiveRole = resolveModelRole(row)
       const sourceId =
         row.provider === "openaiCompatible"
           ? `openaiCompatible:${row.integrationId ?? ""}`
@@ -190,7 +212,10 @@ export function MultiModelAutocomplete({
         integrationId: row.integrationId ?? undefined,
         model: row.modelId,
         label: row.label,
-        capabilities: row.capabilities ?? {},
+        capabilities: {
+          ...(row.capabilities ?? {}),
+          ...(effectiveRole === "both" ? {} : { role: effectiveRole }),
+        },
       }
     })
   }, [configuredSources, modelsQuery.data?.models, roleFilter, tRoot])
@@ -411,6 +436,22 @@ export function MultiModelAutocomplete({
                         <span className="truncate font-medium">
                           {option.label}
                         </span>
+                        {option.capabilities.role === "classify" ? (
+                          <Badge
+                            className="px-1.5 py-0 text-[10px]"
+                            variant="secondary"
+                          >
+                            Classify
+                          </Badge>
+                        ) : null}
+                        {option.capabilities.role === "llm" ? (
+                          <Badge
+                            className="px-1.5 py-0 text-[10px]"
+                            variant="secondary"
+                          >
+                            LLM
+                          </Badge>
+                        ) : null}
                         {option.capabilities.contextWindow ? (
                           <Badge
                             className="px-1.5 py-0 text-[10px]"
