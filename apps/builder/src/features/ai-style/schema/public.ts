@@ -124,11 +124,11 @@ export const listAiStyleMemoriesRequest = z.object({
   source: aiMemorySources
     .optional()
     .describe(
-      "Filter by memory source (`history_scan`, `draft_used`, `draft_edited`, `manual`).",
+      "Filter by memory source (`history`, `used_draft`, `edited_draft`, `manual`).",
     ),
   status: aiMemoryStatuses
     .optional()
-    .describe("Filter by memory status (`active` or `archived`)."),
+    .describe("Filter by memory status (`active`, `superseded`, `archived`)."),
   limit: z
     .number()
     .int()

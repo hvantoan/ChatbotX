@@ -4,6 +4,7 @@ import {
   HeavyJobAction,
   heavyQueue,
 } from "@inboxos.io/worker-config"
+import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
   possibleErrorsOnFindingResource,
   possibleErrorsOnMutatingResource,
@@ -63,6 +64,7 @@ export const aiStylePublicRouter = {
       description:
         "Enqueues a background scan on the heavy queue to analyze verified human replies (senderType=user and senderId IS NOT NULL), mask PII, distill L1/L2 rules into a draft profile, and upsert L2 vector memories.",
       tags: ["AI Style"],
+      spec: mcpSpec({ hitlPolicy: "confirm_diff" }),
     })
     .input(triggerAiStyleScanRequest)
     .output(triggerAiStyleScanResponse)

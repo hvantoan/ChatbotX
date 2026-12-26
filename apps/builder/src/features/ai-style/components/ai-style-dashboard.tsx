@@ -227,6 +227,27 @@ export function AiStyleDashboard({
     )
   }
 
+  const statusLabels: Record<"draft" | "active" | "archived", string> = {
+    draft: t("status.draft"),
+    active: t("status.active"),
+    archived: t("status.archived"),
+  }
+  const statusLabel = (status: "draft" | "active" | "archived") =>
+    statusLabels[status]
+
+  const memorySourceLabels: Record<
+    "history" | "used_draft" | "edited_draft" | "manual",
+    string
+  > = {
+    history: t("memories.source.history"),
+    used_draft: t("memories.source.used_draft"),
+    edited_draft: t("memories.source.edited_draft"),
+    manual: t("memories.source.manual"),
+  }
+  const memorySourceLabel = (
+    source: "history" | "used_draft" | "edited_draft" | "manual",
+  ) => memorySourceLabels[source]
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
@@ -235,7 +256,7 @@ export function AiStyleDashboard({
             <h2 className="font-semibold text-base">{t("header.title")}</h2>
             {activeProfile ? (
               <Badge className="bg-success/10 text-success" variant="secondary">
-                v{activeProfile.version} · {t(`status.${activeProfile.status}`)}
+                v{activeProfile.version} · {statusLabel(activeProfile.status)}
               </Badge>
             ) : null}
           </div>
@@ -468,7 +489,7 @@ export function AiStyleDashboard({
                 >
                   <div className="min-w-0">
                     <p className="font-medium">
-                      v{profile.version} · {t(`status.${profile.status}`)}
+                      v{profile.version} · {statusLabel(profile.status)}
                     </p>
                     <p className="truncate text-muted-foreground">
                       {t("versions.scannedTurns", {
@@ -521,7 +542,7 @@ export function AiStyleDashboard({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <Badge variant="secondary">
-                      {t(`memories.source.${entry.source}`)}
+                      {memorySourceLabel(entry.source)}
                     </Badge>
                     <Button
                       aria-label={t("memories.delete")}
