@@ -29,7 +29,7 @@ export type ManualModelTarget = {
   provider: WorkspaceAiModelProvider
   integrationId?: string
   label: string
-  editing?: WorkspaceAiModelModel | null
+  editing?: Omit<WorkspaceAiModelModel, "workspaceId"> | null
 }
 
 const ROLE_OPTIONS: readonly WorkspaceAiModelRole[] = [

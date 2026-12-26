@@ -74,6 +74,8 @@ const TEST_STATUS_KEY: Record<AiProviderConnectionTestStatus, string> = {
   notConnected: "aiProviders.health.test.notConnected",
 }
 
+type PublicWorkspaceAiModel = Omit<WorkspaceAiModelModel, "workspaceId">
+
 function modelGroupKey(
   provider: WorkspaceAiModelProvider,
   integrationId?: string | null,
@@ -95,7 +97,7 @@ export function ConnectedProvidersCard({
 }: {
   workspaceId: string
   overview: AiProviderHealthOverview
-  initialModels: WorkspaceAiModelModel[]
+  initialModels: PublicWorkspaceAiModel[]
 }) {
   const t = useTranslations("settings.aiProvidersV2")
   const tRoot = useTranslations()
@@ -127,7 +129,7 @@ export function ConnectedProvidersCard({
   })
 
   const modelsByGroup = useMemo(() => {
-    const map = new Map<string, WorkspaceAiModelModel[]>()
+    const map = new Map<string, PublicWorkspaceAiModel[]>()
     for (const model of modelsQuery.data?.models ?? []) {
       const key = modelGroupKey(model.provider, model.integrationId)
       const list = map.get(key) ?? []

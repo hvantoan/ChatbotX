@@ -60,8 +60,10 @@ const EMBEDDING_ID_RE =
 const CLASSIFY_ID_RE =
   /decision[-_]?model|system[-_]?one|(?:^|[/_:-])jev[-_]?\d/i
 
+type PublicWorkspaceAiModel = Omit<WorkspaceAiModelModel, "workspaceId">
+
 function resolveModelRole(
-  row: WorkspaceAiModelModel,
+  row: PublicWorkspaceAiModel,
 ): "classify" | "llm" | "embedding" | "both" {
   const explicit = row.capabilities?.role
   if (explicit) {
@@ -148,7 +150,7 @@ export function MultiModelAutocomplete({
   hint?: string
   hideLabel?: boolean
   configuredSources: ConfiguredAiSource[]
-  initialModels?: WorkspaceAiModelModel[]
+  initialModels?: PublicWorkspaceAiModel[]
   roleFilter?: "classify" | "llm"
   enableQuery?: boolean
   value: AIAgentProviderModels
