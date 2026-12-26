@@ -514,6 +514,7 @@ describe("public procedures", () => {
     ["POST", "/v1/ai-pause/kill-switch/disable"],
     ["GET", "/v1/ai-drafts"],
     ["GET", "/v1/ai-drafts/latest"],
+    ["GET", "/v1/ai-drafts/queue"],
     ["PUT", "/v1/ai-drafts/{draftId}"],
   ] as const
 
