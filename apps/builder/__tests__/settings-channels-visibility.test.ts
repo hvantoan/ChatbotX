@@ -18,16 +18,19 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 const {
   mockResolveVisibleChannels,
   mockDistinctConnectedChannels,
+  mockListAllConnectedByWorkspace,
   mockFilterPreviewChannels,
 } = vi.hoisted(() => ({
   mockResolveVisibleChannels: vi.fn(),
   mockDistinctConnectedChannels: vi.fn(),
+  mockListAllConnectedByWorkspace: vi.fn(),
   mockFilterPreviewChannels: vi.fn(),
 }))
 
 vi.mock("@inboxos.io/business", () => ({
   inboxService: {
     distinctConnectedChannels: mockDistinctConnectedChannels,
+    listAllConnectedByWorkspace: mockListAllConnectedByWorkspace,
   },
   tenantService: {
     resolveVisibleChannels: mockResolveVisibleChannels,
@@ -70,6 +73,10 @@ vi.mock("@inboxos.io/utils", async (importOriginal) => {
   }
 })
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}))
+
 vi.mock("@/features/inboxes/components/inbox-icon", () => ({
   InboxIcon: ({ channel }: { channel: string }) => channel,
 }))
@@ -84,6 +91,7 @@ describe("settings channels layout visibility", () => {
     mockFilterPreviewChannels.mockImplementation(async (channels: string[]) => [
       ...channels,
     ])
+    mockListAllConnectedByWorkspace.mockResolvedValue({ data: [] })
   })
 
   test("smtp always renders even when it has no connected inbox and creatable-channel policy is empty", async () => {
