@@ -39,7 +39,7 @@ export type InsertAiMemoryInput = {
   lastVerifiedAt?: Date | null
 }
 
-const metadataColumns = {
+const getMetadataColumns = () => ({
   id: aiMemoryEntryModel.id,
   createdAt: aiMemoryEntryModel.createdAt,
   updatedAt: aiMemoryEntryModel.updatedAt,
@@ -56,7 +56,7 @@ const metadataColumns = {
   confidence: aiMemoryEntryModel.confidence,
   hitCount: aiMemoryEntryModel.hitCount,
   lastVerifiedAt: aiMemoryEntryModel.lastVerifiedAt,
-}
+})
 
 /**
  * Thao tác persistence và vector search thuần cho `AIMemoryEntry` (L2 Incremental RAG).
@@ -109,7 +109,7 @@ export const aiMemoryEntryRepository = {
 
     const [row] = await tx
       .select({
-        ...metadataColumns,
+        ...getMetadataColumns(),
         similarity,
       })
       .from(aiMemoryEntryModel)
@@ -159,7 +159,7 @@ export const aiMemoryEntryRepository = {
 
     const rows = await tx
       .select({
-        ...metadataColumns,
+        ...getMetadataColumns(),
         similarity,
       })
       .from(aiMemoryEntryModel)
@@ -346,7 +346,7 @@ export const aiMemoryEntryRepository = {
     }
 
     return await tx
-      .select(metadataColumns)
+      .select(getMetadataColumns())
       .from(aiMemoryEntryModel)
       .where(
         and(
