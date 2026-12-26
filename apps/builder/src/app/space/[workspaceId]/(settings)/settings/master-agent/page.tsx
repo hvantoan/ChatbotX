@@ -1,8 +1,12 @@
-import { masterAgentService } from "@inboxos.io/business"
+import {
+  aiProviderHealthService,
+  masterAgentService,
+  workspaceAiModelService,
+} from "@inboxos.io/business"
 import { getIdFromParams } from "@inboxos.io/utils"
 import { notFound } from "next/navigation"
 import { getTranslations } from "next-intl/server"
-import { listIntegrationOpenaiCompatible } from "@/features/integration-openai-compatible/queries"
+import { requireAiProvidersManageAccess } from "@/features/ai-providers/lib/access"
 import { MasterAgentConfigForm } from "@/features/master-agent/components/master-agent-config-form"
 import { requireMasterAgentPageAccess } from "@/features/master-agent/lib/access"
 
@@ -18,13 +22,24 @@ export default async function SettingsMasterAgentPage(props: {
   if (!workspaceId) {
     return notFound()
   }
-  await requireMasterAgentPageAccess(workspaceId)
+  const access = await requireMasterAgentPageAccess(workspaceId)
   const t = await getTranslations()
 
-  const [config, integrations] = await Promise.all([
+  let canManageAiProviders = false
+  try {
+    requireAiProvidersManageAccess(access.targetWorkspaceMember.permissions)
+    canManageAiProviders = true
+  } catch {
+    canManageAiProviders = false
+  }
+
+  const [config, overview, models] = await Promise.all([
     masterAgentService.getConfigView({ workspaceId }),
-    listIntegrationOpenaiCompatible({ workspaceId }),
+    aiProviderHealthService.getOverview({ workspaceId }),
+    workspaceAiModelService.list({ workspaceId }),
   ])
+
+  const enabledModels = models.filter((model) => model.enabled)
 
   return (
     <div className="flex flex-col gap-6 pb-20">
@@ -35,8 +50,10 @@ export default async function SettingsMasterAgentPage(props: {
         </p>
       </div>
       <MasterAgentConfigForm
+        canManageAiProviders={canManageAiProviders}
+        configuredProviders={overview.providers}
         initialConfig={config}
-        openaiCompatibleIntegrations={integrations}
+        initialModels={enabledModels}
         workspaceId={workspaceId}
       />
     </div>

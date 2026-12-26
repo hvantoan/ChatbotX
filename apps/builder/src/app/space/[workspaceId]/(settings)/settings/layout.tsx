@@ -20,9 +20,9 @@ export default async function SettingLayout({
     : false
 
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:gap-6">
       <SettingsTab scheduledForDeletion={scheduledForDeletion} />
-      <div>{children}</div>
-    </>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   )
 }

@@ -1,5 +1,8 @@
 "use client"
 
+import type { AiProviderHealthEntry } from "@inboxos.io/business"
+import type { AIAgentProviderModels } from "@inboxos.io/database/partials"
+import type { WorkspaceAiModelModel } from "@inboxos.io/database/types"
 import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Label } from "@inboxos.io/ui/components/ui/label"
 import { Switch } from "@inboxos.io/ui/components/ui/switch"
@@ -7,15 +10,13 @@ import { Textarea } from "@inboxos.io/ui/components/ui/textarea"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
+import { getAiProviderLabelKey } from "@/features/ai-agents/lib/ai-provider-label"
 import {
-  ModelFallbackListField,
-  type ModelFallbackRow,
-  toModelFallbackEntries,
-  toModelFallbackRows,
-} from "@/features/ai-providers/components/model-fallback-list-field"
-import type { IntegrationOpenaiCompatibleResource } from "@/features/integration-openai-compatible/schema/resource"
+  buildConfiguredAiSources,
+  MultiModelAutocomplete,
+} from "@/features/ai-providers/components/multi-model-autocomplete"
 import { orpc } from "@/lib/orpc/query"
 
 export type MasterAgentConfigFormData = {
@@ -48,11 +49,15 @@ const describeModels = (models: unknown[]): string =>
 export function MasterAgentConfigForm({
   workspaceId,
   initialConfig,
-  openaiCompatibleIntegrations,
+  configuredProviders = [],
+  initialModels,
+  canManageAiProviders = true,
 }: {
   workspaceId: string
   initialConfig: MasterAgentConfigFormData
-  openaiCompatibleIntegrations: IntegrationOpenaiCompatibleResource[]
+  configuredProviders?: readonly AiProviderHealthEntry[]
+  initialModels?: WorkspaceAiModelModel[]
+  canManageAiProviders?: boolean
 }) {
   const t = useTranslations("masterAgent")
   const tFields = useTranslations()
@@ -62,11 +67,19 @@ export function MasterAgentConfigForm({
     initialConfig.autoApproveDiff,
   )
   const [prompt, setPrompt] = useState(initialConfig.prompt ?? "")
-  const [llmRows, setLlmRows] = useState<ModelFallbackRow[]>(() =>
-    toModelFallbackRows(initialConfig.llmModels),
+  const [llmModels, setLlmModels] = useState<AIAgentProviderModels>(
+    () => (initialConfig.llmModels as AIAgentProviderModels) ?? [],
   )
-  const [classifyRows, setClassifyRows] = useState<ModelFallbackRow[]>(() =>
-    toModelFallbackRows(initialConfig.classifyModels),
+  const [classifyModels, setClassifyModels] = useState<AIAgentProviderModels>(
+    () => (initialConfig.classifyModels as AIAgentProviderModels) ?? [],
+  )
+
+  const configuredSources = useMemo(
+    () =>
+      buildConfiguredAiSources(configuredProviders, (provider) =>
+        tFields(getAiProviderLabelKey(provider) as never),
+      ),
+    [configuredProviders, tFields],
   )
 
   const save = useMutation(
@@ -75,8 +88,8 @@ export function MasterAgentConfigForm({
         setEnabled(view.enabled)
         setAutoApproveDiff(view.autoApproveDiff)
         setPrompt(view.prompt ?? "")
-        setLlmRows(toModelFallbackRows(view.llmModels))
-        setClassifyRows(toModelFallbackRows(view.classifyModels))
+        setLlmModels((view.llmModels as AIAgentProviderModels) ?? [])
+        setClassifyModels((view.classifyModels as AIAgentProviderModels) ?? [])
         await queryClient.invalidateQueries({
           queryKey: orpc.masterAgentAPIs.getMasterAgentConfigAPI.key(),
         })
@@ -137,33 +150,39 @@ export function MasterAgentConfigForm({
         </p>
       </div>
 
-      <ModelFallbackListField
+      <MultiModelAutocomplete
+        configuredSources={configuredSources}
         description={t("config.classifyDescription")}
         disabled={save.isPending}
+        enableQuery={canManageAiProviders}
         hint={
-          classifyRows.length === 0 && effectiveClassify
+          classifyModels.length === 0 && effectiveClassify
             ? t("config.inherited", { models: effectiveClassify })
             : undefined
         }
-        integrations={openaiCompatibleIntegrations}
+        initialModels={initialModels}
         label={t("config.classifyModels")}
-        onChange={setClassifyRows}
-        rows={classifyRows}
+        onChange={setClassifyModels}
+        roleFilter="classify"
+        value={classifyModels}
         workspaceId={workspaceId}
       />
 
-      <ModelFallbackListField
+      <MultiModelAutocomplete
+        configuredSources={configuredSources}
         description={t("config.llmDescription")}
         disabled={save.isPending}
+        enableQuery={canManageAiProviders}
         hint={
-          llmRows.length === 0 && effectiveLlm
+          llmModels.length === 0 && effectiveLlm
             ? t("config.inherited", { models: effectiveLlm })
             : undefined
         }
-        integrations={openaiCompatibleIntegrations}
+        initialModels={initialModels}
         label={t("config.llmModels")}
-        onChange={setLlmRows}
-        rows={llmRows}
+        onChange={setLlmModels}
+        roleFilter="llm"
+        value={llmModels}
         workspaceId={workspaceId}
       />
 
@@ -176,8 +195,8 @@ export function MasterAgentConfigForm({
             enabled,
             autoApproveDiff,
             prompt: prompt.trim() ? prompt.trim() : null,
-            llmModels: toModelFallbackEntries(llmRows),
-            classifyModels: toModelFallbackEntries(classifyRows),
+            llmModels,
+            classifyModels,
           })
         }
         type="button"

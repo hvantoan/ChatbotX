@@ -2207,7 +2207,8 @@
     "targetCountry": {
       "currencyHint": "Đồng thời đặt đơn vị tiền tệ mặc định cho các pipeline chưa có đơn vị riêng.",
       "description": "Quốc gia nơi hầu hết liên hệ của bạn sinh sống.",
-      "label": "Quốc gia mục tiêu"
+      "label": "Quốc gia mục tiêu",
+      "unknown": "Không xác định"
     },
     "team": {
       "label": "Nhóm"
@@ -2703,7 +2704,7 @@
       }
     },
     "line": {
-      "label": "Đường kẻ"
+      "label": "LINE"
     },
     "spacing": {
       "label": "Khoảng cách"
@@ -5104,6 +5105,143 @@
     "muse": {
       "description": "Mô tả tích hợp Muse",
       "title": "Tích hợp Muse"
+    },
+    "nav": {
+      "searchPlaceholder": "Tìm cài đặt...",
+      "empty": "Không tìm thấy mục cài đặt.",
+      "groups": {
+        "workspace": "Workspace",
+        "channels": "Kênh & Kết nối",
+        "ai": "AI & Tự động hóa"
+      },
+      "items": {
+        "general": "Chung",
+        "channels": "Kênh kết nối",
+        "integrations": "Tích hợp",
+        "aiProviders": "Nhà cung cấp AI",
+        "aiPause": "Tạm dừng AI",
+        "masterAgent": "Master Agent",
+        "admins": "Quản trị viên",
+        "inboxTeams": "Nhóm hộp thư"
+      }
+    },
+    "channelsGrid": {
+      "title": "Kênh kết nối",
+      "description": "Quản lý các kênh nhắn tin đã kết nối và thêm kênh mới.",
+      "filters": {
+        "all": "Tất cả ({count})",
+        "connected": "Đã kết nối ({count})",
+        "disconnected": "Chưa kết nối ({count})"
+      },
+      "connectedCount": "{count} tài khoản",
+      "notConnected": "Chưa kết nối",
+      "manage": "Quản lý",
+      "connect": "Kết nối",
+      "backToAll": "Tất cả kênh",
+      "empty": "Không có kênh nào khớp bộ lọc."
+    },
+    "aiProvidersV2": {
+      "backToAll": "Tất cả nhà cung cấp",
+      "status": {
+        "healthy": "Ổn định",
+        "temporary": "Cảnh báo",
+        "invalidKey": "Sai API key",
+        "empty": "Chưa cấu hình"
+      },
+      "providersHeading": "Danh sách nhà cung cấp",
+      "connectedHeading": "Nhà cung cấp đã kết nối",
+      "connectedDescription": "Thêm provider, tải & import model từ API hoặc thêm model thủ công ngay trên một màn hình.",
+      "addProvider": "Thêm provider",
+      "noConnectedProviders": "Chưa có nhà cung cấp AI nào được kết nối. Bấm \"Thêm provider\" để bắt đầu.",
+      "modelCount": "{count} model",
+      "loadAndImport": "Tải & Import",
+      "addManual": "Thủ công",
+      "test": "Test",
+      "testModel": "Test",
+      "embedding": "Embedding",
+      "manual": "Thủ công",
+      "modelTest": {
+        "ok": "Model hoạt động tốt ({latencyMs}ms).",
+        "okEmbedding": "Embedding hoạt động tốt ({latencyMs}ms · {dimensions} chiều).",
+        "invalidKey": "API key không hợp lệ hoặc đã bị từ chối.",
+        "modelNotFound": "Không tìm thấy model trên provider.",
+        "unreachable": "Không thể kết nối tới model. Vui lòng thử lại.",
+        "unsupported": "Provider này không hỗ trợ loại model này."
+      },
+      "noModelsYet": "Chưa có model nào được lưu cho provider này. Hãy bấm \"Tải & Import\" hoặc \"+ Thủ công\".",
+      "modelToggleFailed": "Không thể cập nhật trạng thái model.",
+      "modelDeleted": "Đã xóa model khỏi danh mục.",
+      "modelDeleteFailed": "Không thể xóa model.",
+      "disconnected": "Đã ngắt kết nối {provider}.",
+      "disconnectFailed": "Không thể ngắt kết nối provider.",
+      "addModal": {
+        "title": "Thêm AI provider",
+        "description": "Chọn nhà cung cấp, nhập API key và lưu ngay tại chỗ.",
+        "providerLabel": "Nhà cung cấp",
+        "providerSearchPlaceholder": "Tìm nhà cung cấp...",
+        "nameLabel": "Tên hiển thị",
+        "namePlaceholder": "Ví dụ: Ollama Local",
+        "baseUrlLabel": "Base URL",
+        "defaultModelLabel": "Model mặc định (tùy chọn)",
+        "defaultModelPlaceholder": "Ví dụ: qwen2.5:7b",
+        "apiKeyLabel": "API key",
+        "apiKeyRequired": "Vui lòng nhập API key.",
+        "nameRequired": "Vui lòng nhập tên hiển thị.",
+        "baseUrlRequired": "Vui lòng nhập Base URL.",
+        "submit": "Lưu kết nối",
+        "saved": "Đã kết nối {provider}.",
+        "saveFailed": "Không thể kết nối provider. Vui lòng kiểm tra lại thông tin."
+      },
+      "importModal": {
+        "title": "Tải & Import model — {provider}",
+        "description": "Chọn các model bạn muốn lưu vào danh mục workspace.",
+        "searchPlaceholder": "Tìm theo tên hoặc ID model...",
+        "selectAll": "Chọn tất cả",
+        "deselectAll": "Bỏ chọn",
+        "loading": "Đang tải danh sách model từ provider...",
+        "loadFailed": "Không thể tải danh sách model từ provider này.",
+        "empty": "Không tìm thấy model nào phù hợp.",
+        "alreadyImported": "Đã có",
+        "importAction": "Import ({count})",
+        "importedSuccess": "Đã import {count} model vào danh mục.",
+        "importFailed": "Không thể import danh sách model."
+      },
+      "manualModal": {
+        "title": "Thêm model thủ công — {provider}",
+        "editTitle": "Sửa model — {provider}",
+        "description": "Khai báo model ID và năng lực để dùng trong Workspace defaults.",
+        "modelIdLabel": "Model ID",
+        "modelIdRequired": "Vui lòng nhập Model ID.",
+        "labelLabel": "Tên hiển thị",
+        "contextWindowLabel": "Context window",
+        "maxOutputTokensLabel": "Max output tokens",
+        "roleLabel": "Vai trò",
+        "roles": {
+          "both": "Cả hai",
+          "classify": "Phân loại",
+          "llm": "Trả lời (LLM)",
+          "embedding": "Embedding"
+        },
+        "capabilitiesLabel": "Năng lực hỗ trợ",
+        "vision": "Vision",
+        "tools": "Tools",
+        "jsonMode": "JSON mode",
+        "saved": "Đã lưu model vào danh mục.",
+        "saveFailed": "Không thể lưu model."
+      }
+    },
+    "aiMultiModel": {
+      "selectModels": "Chọn model...",
+      "searchPlaceholder": "Tìm model...",
+      "allProviders": "Tất cả",
+      "noConfiguredProviders": "Chưa có nhà cung cấp AI nào được cấu hình. Hãy kết nối một provider ở danh sách bên dưới trước.",
+      "noImportedModelsHint": "Chưa có model nào được lưu. Hãy bấm \"Tải & Import\" hoặc \"+ Thủ công\" ở nhà cung cấp bên dưới.",
+      "noMatchingModels": "Không tìm thấy model phù hợp.",
+      "loadingModels": "Đang tải danh sách model...",
+      "selectedOrderHint": "Ưu tiên thử lần lượt từ trên xuống dưới.",
+      "remove": "Bỏ chọn",
+      "moveUp": "Đẩy lên trước",
+      "moveDown": "Đẩy ra sau"
     }
   },
   "auth": {
@@ -6622,13 +6760,18 @@
       }
     },
     "defaults": {
-      "title": "Workspace defaults",
-      "classify": "Classify models",
+      "title": "Model mặc định của workspace",
+      "description": "Áp dụng tự động cho mọi tính năng AI chưa cấu hình model riêng.",
+      "classify": "Phân loại (Classify)",
+      "classifyShort": "Dùng cho Master Agent router, kiểm duyệt bình luận, handoff re-entry.",
       "classifyDescription": "Các model chi phí thấp thử lần lượt theo thứ tự cho việc phân loại (Master Agent router, AI handoff re-entry, kiểm duyệt bình luận, TikTok high-intent). Nếu một model lỗi hoặc không phản hồi sau khoảng 15 giây, hệ thống tự chuyển sang model kế tiếp.",
-      "llm": "LLM models",
+      "llm": "Trả lời (LLM)",
+      "llmShort": "Dùng cho AI agent và trả lời tự động khi chưa đặt model riêng.",
       "llmDescription": "Các model trả lời, thử lần lượt theo thứ tự cho mọi tính năng AI không có danh sách riêng. Nếu một model lỗi hoặc không phản hồi sau khoảng 15 giây, hệ thống tự chuyển sang model kế tiếp.",
-      "saved": "Defaults saved",
-      "saveFailed": "Could not save the defaults"
+      "fallbackNote": "Thử lần lượt theo thứ tự 1, 2, 3… và tự chuyển sau ~15s nếu lỗi.",
+      "unsavedChanges": "Có thay đổi chưa lưu.",
+      "saved": "Đã lưu model mặc định",
+      "saveFailed": "Không thể lưu model mặc định"
     },
     "models": {
       "placeholder": "Model id",
@@ -8984,8 +9127,8 @@
       "connect": "Kết nối"
     },
     "limitedDataUse": {
-      "label": "Limited Data Use (US privacy)",
-      "description": "Restrict Meta's use of event data for users in applicable US states. Meta auto-detects the user's location from this event; no location data is sent by InboxOS."
+      "label": "Giới hạn sử dụng dữ liệu (Hoa Kỳ)",
+      "description": "Hạn chế Meta sử dụng dữ liệu sự kiện cho người dùng tại các bang áp dụng luật quyền riêng tư của Hoa Kỳ. Meta tự động xác định vị trí từ sự kiện; InboxOS không gửi dữ liệu vị trí."
     },
     "actionSource": {
       "label": "Nguồn hành động",
@@ -12343,10 +12486,10 @@
       "openSettings": "Cài đặt",
       "description": "How the workspace's operator assistant behaves. Its models default to the ones defined in AI Providers.",
       "saved": "Configuration saved",
-      "classifyModels": "Router models",
-      "classifyDescription": "Models tried in order for the turn's routing call. Empty means the workspace Classify default.",
-      "llmModels": "Reply models",
-      "llmDescription": "Models tried in order for the reply. Empty means the workspace LLM default.",
+      "classifyModels": "Classify model",
+      "classifyDescription": "Các model phân loại (System One / Classify) thử lần lượt theo thứ tự cho bước điều hướng. Để trống sẽ dùng mặc định Classify của workspace.",
+      "llmModels": "LLM model",
+      "llmDescription": "Các model trả lời (LLM) thử lần lượt theo thứ tự để sinh câu trả lời. Để trống sẽ dùng mặc định LLM của workspace.",
       "inherited": "Using the workspace default: {models}"
     },
     "errors": {

@@ -199,6 +199,7 @@ import { whatsappSignupSessionRelations } from "./whatsapp-signup-session"
 import { workingHoursRelations } from "./working-hours"
 import { workspaceRelations } from "./workspace"
 import { workspaceAiDefaultsRelations } from "./workspace-ai-defaults"
+import { workspaceAiModelRelations } from "./workspace-ai-model"
 import { workspaceApiTokenRelations } from "./workspace-api-token"
 import { workspaceBotMessageUsageRelations } from "./workspace-bot-message-usage"
 import { workspaceDeletionRecordRelations } from "./workspace-deletion-record"
@@ -228,6 +229,7 @@ export const relations = {
   ...userRelations,
   ...workspaceRelations,
   ...workspaceAiDefaultsRelations,
+  ...workspaceAiModelRelations,
   ...workspaceApiTokenRelations,
   ...workspaceBotMessageUsageRelations,
   ...workspaceDeletionRecordRelations,

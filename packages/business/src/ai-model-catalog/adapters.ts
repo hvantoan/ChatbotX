@@ -1,10 +1,12 @@
-import type { AIAgentProvider } from "@inboxos.io/database/partials"
+import type {
+  AIAgentProvider,
+  WorkspaceAiModelCapabilities,
+} from "@inboxos.io/database/partials"
 import type { StoredAiModel } from "./types"
 
 /**
- * One provider's "list models" call, reduced to what the UI needs. The parser
- * is deliberately tolerant: only an `id` is required, everything else is
- * optional, because every provider's list shape drifts independently.
+ * Bộ chuyển đổi danh sách `/models` của từng provider về định dạng chung
+ * kèm tự động nhận diện thông số năng lực nếu provider có trả về.
  */
 export type AiModelAdapter = {
   url: (apiKey: string) => string
@@ -20,52 +22,167 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : []
 
-/** OpenAI standard: `{ data: [{ id, ... }] }`. */
+const asPositiveNumber = (value: unknown): number | undefined => {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.round(value)
+  }
+  return
+}
+
+const EMBEDDING_ID_RE =
+  /(?:^|[/_:-])(?:text-)?embedding|embed(?:der)?|bge-|e5-|gte-/i
+const CLASSIFY_ID_RE =
+  /decision[-_]?model|system[-_]?one|(?:^|[/_:-])jev[-_]?\d/i
+
+const hasString = (list: unknown[], target: string): boolean =>
+  list.some((item) => typeof item === "string" && item.toLowerCase() === target)
+
+const detectOpenAiCapabilities = (
+  entry: Record<string, unknown>,
+  id: string,
+): WorkspaceAiModelCapabilities | undefined => {
+  const topProvider = asRecord(entry.top_provider)
+  const architecture = asRecord(entry.architecture)
+  const caps = asRecord(entry.capabilities)
+  const inputModalities = asArray(architecture?.input_modalities)
+  const outputModalities = asArray(architecture?.output_modalities)
+  const supportedParams = asArray(entry.supported_parameters)
+  const modality =
+    typeof architecture?.modality === "string"
+      ? architecture.modality.toLowerCase()
+      : ""
+
+  const contextWindow =
+    asPositiveNumber(entry.context_length) ??
+    asPositiveNumber(entry.context_window) ??
+    asPositiveNumber(entry.max_context_length) ??
+    asPositiveNumber(topProvider?.context_length)
+
+  const maxOutputTokens =
+    asPositiveNumber(entry.max_output_tokens) ??
+    asPositiveNumber(entry.max_completion_tokens) ??
+    asPositiveNumber(topProvider?.max_completion_tokens)
+
+  const supportsVision =
+    hasString(inputModalities, "image") ||
+    modality.includes("image->") ||
+    modality.includes("+image") ||
+    caps?.vision === true ||
+    entry.supports_vision === true
+      ? true
+      : undefined
+
+  const supportsTools =
+    hasString(supportedParams, "tools") ||
+    hasString(supportedParams, "tool_choice") ||
+    caps?.tools === true ||
+    entry.supports_tools === true ||
+    entry.supports_function_calling === true
+      ? true
+      : undefined
+
+  const supportsJsonMode =
+    hasString(supportedParams, "response_format") ||
+    hasString(supportedParams, "structured_outputs") ||
+    caps?.json_mode === true ||
+    entry.supports_json_mode === true
+      ? true
+      : undefined
+
+  const isEmbedding =
+    hasString(outputModalities, "embedding") ||
+    modality.includes("embedding") ||
+    entry.type === "embedding" ||
+    EMBEDDING_ID_RE.test(id)
+
+  const isClassify =
+    !isEmbedding &&
+    (entry.kind === "systemone" ||
+      entry.type === "systemone" ||
+      CLASSIFY_ID_RE.test(id))
+
+  const result: WorkspaceAiModelCapabilities = {
+    ...(contextWindow ? { contextWindow } : {}),
+    ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    ...(supportsVision ? { supportsVision } : {}),
+    ...(supportsTools ? { supportsTools } : {}),
+    ...(supportsJsonMode ? { supportsJsonMode } : {}),
+    ...(isEmbedding ? { role: "embedding" as const } : {}),
+    ...(isClassify ? { role: "classify" as const } : {}),
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
+const detectGeminiCapabilities = (
+  entry: Record<string, unknown>,
+  methods: unknown[],
+  id: string,
+): WorkspaceAiModelCapabilities | undefined => {
+  const contextWindow = asPositiveNumber(entry.inputTokenLimit)
+  const maxOutputTokens = asPositiveNumber(entry.outputTokenLimit)
+  const canGenerate = methods.includes("generateContent")
+  const canEmbed = methods.includes("embedContent")
+  const isEmbedding = (canEmbed && !canGenerate) || EMBEDDING_ID_RE.test(id)
+
+  const result: WorkspaceAiModelCapabilities = {
+    ...(contextWindow ? { contextWindow } : {}),
+    ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    ...(isEmbedding ? { role: "embedding" as const } : {}),
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
+/** Chuẩn OpenAI: `{ data: [{ id, ... }] }`. */
 const parseOpenAiStandard = (body: unknown): StoredAiModel[] => {
   const data = asRecord(body)?.data
   return asArray(data)
     .map((entry) => asRecord(entry))
     .filter((entry): entry is Record<string, unknown> => entry !== null)
-    .map((entry) => ({
-      id: typeof entry.id === "string" ? entry.id : "",
-      label: typeof entry.name === "string" ? entry.name : undefined,
-    }))
+    .map((entry) => {
+      const id = typeof entry.id === "string" ? entry.id : ""
+      return {
+        id,
+        label: typeof entry.name === "string" ? entry.name : undefined,
+        capabilities: id ? detectOpenAiCapabilities(entry, id) : undefined,
+      }
+    })
     .filter((model) => model.id.length > 0)
 }
 
-/** Gemini: `{ models: [{ name: "models/gemini-2.5-pro", ... }] }`. */
-const parseGemini = (body: unknown): StoredModel[] => {
+/** Chuẩn Gemini: `{ models: [{ name: "models/gemini-2.5-pro", ... }] }`. */
+const parseGemini = (body: unknown): StoredAiModel[] => {
   const models = asRecord(body)?.models
   return asArray(models)
     .map((entry) => asRecord(entry))
     .filter((entry): entry is Record<string, unknown> => entry !== null)
     .filter((entry) => {
       const methods = asArray(entry.supportedGenerationMethods)
-      // Embedding/transcription models cannot answer a chat turn; a list that
-      // does not say is kept, because providers omit the field.
-      return methods.length === 0 || methods.includes("generateContent")
+      return (
+        methods.length === 0 ||
+        methods.includes("generateContent") ||
+        methods.includes("embedContent")
+      )
     })
     .map((entry) => {
       const name = typeof entry.name === "string" ? entry.name : ""
       const id = name.replace(GEMINI_MODEL_PREFIX, "")
+      const methods = asArray(entry.supportedGenerationMethods)
       return {
         id,
         label:
           typeof entry.displayName === "string" ? entry.displayName : undefined,
+        capabilities: id
+          ? detectGeminiCapabilities(entry, methods, id)
+          : undefined,
       }
     })
     .filter((model) => model.id.length > 0)
 }
 
-type StoredModel = StoredAiModel
-
 const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` })
 
-/**
- * Built-in providers. Each entry's URL and headers mirror the probe its
- * connect form already uses (`integration-ai-provider/verify.ts`), so a key
- * that verifies there lists models here.
- */
 export const providerModelAdapters: Record<AIAgentProvider, AiModelAdapter> = {
   openai: {
     url: () => "https://api.openai.com/v1/models",
@@ -83,7 +200,6 @@ export const providerModelAdapters: Record<AIAgentProvider, AiModelAdapter> = {
     parse: parseOpenAiStandard,
   },
   muse: {
-    // The same base URL the Muse model client uses.
     url: () => "https://api.meta.ai/v1/models",
     headers: bearer,
     parse: parseOpenAiStandard,
@@ -105,10 +221,9 @@ export const providerModelAdapters: Record<AIAgentProvider, AiModelAdapter> = {
 }
 
 const TRAILING_SLASHES = /\/+$/
-/** Gemini names its models `models/gemini-2.5-pro`; callers want the bare id. */
 const GEMINI_MODEL_PREFIX = /^models\//
 
-/** OpenAI-compatible: `GET {baseURL}/models`, same shape as OpenAI. */
+/** Chuẩn OpenAI-compatible: `GET {baseURL}/models`. */
 export const openaiCompatibleModelAdapter = (
   baseURL: string,
 ): AiModelAdapter => ({

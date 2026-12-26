@@ -1,19 +1,17 @@
 import {
   aiDefaultsService,
   aiProviderHealthService,
+  workspaceAiModelService,
 } from "@inboxos.io/business"
 import { getIdFromParams } from "@inboxos.io/utils"
 import { notFound } from "next/navigation"
 import { getTranslations } from "next-intl/server"
 import { AiDefaultsForm } from "@/features/ai-providers/components/ai-defaults-form"
-import { ProviderHealthPanel } from "@/features/ai-providers/components/provider-health-panel"
+import { ConnectedProvidersCard } from "@/features/ai-providers/components/connected-providers-card"
 import { requireAiProvidersPageAccess } from "@/features/ai-providers/lib/access"
-import { listIntegrationOpenaiCompatible } from "@/features/integration-openai-compatible/queries"
 
 /**
- * Settings → AI Providers index. Providers themselves are routes (the layout's
- * accordion); this page holds the two workspace-wide model lists every AI
- * feature falls back to.
+ * Trang cấu hình thống nhất Settings → AI Providers (Approach A).
  */
 export default async function AiProvidersSettingsPage(props: {
   params: Promise<{ workspaceId: string }>
@@ -25,27 +23,31 @@ export default async function AiProvidersSettingsPage(props: {
   await requireAiProvidersPageAccess(workspaceId)
   const t = await getTranslations("aiProviders")
 
-  const [defaults, integrations, overview] = await Promise.all([
+  const [defaults, overview, models] = await Promise.all([
     aiDefaultsService.get(workspaceId),
-    listIntegrationOpenaiCompatible({ workspaceId }),
     aiProviderHealthService.getOverview({ workspaceId }),
+    workspaceAiModelService.list({ workspaceId }),
   ])
 
+  const enabledModels = models.filter((model) => model.enabled)
+
   return (
-    <div className="flex flex-col gap-8 pb-20">
-      <div>
-        <h1 className="font-semibold text-xl">{t("title")}</h1>
-        <p className="text-muted-foreground text-sm">{t("description")}</p>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1 border-border border-b pb-4">
+        <h1 className="font-semibold text-xl tracking-tight">{t("title")}</h1>
+        <p className="text-muted-foreground text-xs">{t("description")}</p>
       </div>
-      <ProviderHealthPanel overview={overview} workspaceId={workspaceId} />
-      <section className="flex flex-col gap-4">
-        <h2 className="font-medium text-sm">{t("defaults.title")}</h2>
-        <AiDefaultsForm
-          initialDefaults={defaults}
-          integrations={integrations}
-          workspaceId={workspaceId}
-        />
-      </section>
+      <AiDefaultsForm
+        configuredProviders={overview.providers}
+        initialDefaults={defaults}
+        initialModels={enabledModels}
+        workspaceId={workspaceId}
+      />
+      <ConnectedProvidersCard
+        initialModels={models}
+        overview={overview}
+        workspaceId={workspaceId}
+      />
     </div>
   )
 }

@@ -17,6 +17,8 @@ export type MasterAgentConfigModel =
   typeof schema.masterAgentConfigModel.$inferSelect
 export type WorkspaceAiDefaultsModel =
   typeof schema.workspaceAiDefaultsModel.$inferSelect
+export type WorkspaceAiModelModel =
+  typeof schema.workspaceAiModelModel.$inferSelect
 export type MasterAgentPendingActionModel =
   typeof schema.masterAgentPendingActionModel.$inferSelect
 export type MasterAgentMessageModel =

@@ -1,6 +1,7 @@
 import { getIdFromParams } from "@inboxos.io/utils"
 import { notFound } from "next/navigation"
 import type { ReactNode } from "react"
+import { listAllConnectedInboxes } from "@/features/inboxes/queries"
 import { resolveVisibleChannels } from "@/lib/workspace/resolve-visible-channels"
 import { ChannelsAccordionShell } from "./channels-accordion-shell"
 
@@ -17,16 +18,24 @@ export default async function SettingsChannelsLayout(
     return notFound()
   }
 
-  // Visibility policy + grandfathering live in `resolveVisibleChannels` —
-  // shared with each `settings/channels/<channel>/page.tsx` so the rendered
-  // rows and the directly-addressable routes can never disagree.
-  const visibleChannels = await resolveVisibleChannels(workspaceId)
+  const [visibleChannels, connectedInboxes] = await Promise.all([
+    resolveVisibleChannels(workspaceId),
+    listAllConnectedInboxes({ workspaceId }),
+  ])
   if (!visibleChannels) {
     return notFound()
   }
 
+  const connectedCounts: Record<string, number> = {}
+  for (const inbox of connectedInboxes.data) {
+    connectedCounts[inbox.channel] = (connectedCounts[inbox.channel] ?? 0) + 1
+  }
+
   return (
-    <ChannelsAccordionShell visibleChannels={visibleChannels}>
+    <ChannelsAccordionShell
+      connectedCounts={connectedCounts}
+      visibleChannels={visibleChannels}
+    >
       {props.children}
     </ChannelsAccordionShell>
   )

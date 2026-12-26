@@ -2312,7 +2312,8 @@
     "targetCountry": {
       "currencyHint": "Also sets the default currency of pipelines that have none of their own.",
       "description": "The country where most of your contacts live.",
-      "label": "Target Country"
+      "label": "Target Country",
+      "unknown": "Unknown"
     },
     "team": {
       "label": "Team"
@@ -5744,6 +5745,143 @@
     "muse": {
       "description": "Muse integration description",
       "title": "Muse Integration"
+    },
+    "nav": {
+      "searchPlaceholder": "Search settings...",
+      "empty": "No matching settings.",
+      "groups": {
+        "workspace": "Workspace",
+        "channels": "Channels & Connections",
+        "ai": "AI & Automation"
+      },
+      "items": {
+        "general": "General",
+        "channels": "Channels",
+        "integrations": "Integrations",
+        "aiProviders": "AI Providers",
+        "aiPause": "AI Pause",
+        "masterAgent": "Master Agent",
+        "admins": "Admins",
+        "inboxTeams": "Inbox Teams"
+      }
+    },
+    "channelsGrid": {
+      "title": "Channels",
+      "description": "Manage connected messaging channels and add new ones.",
+      "filters": {
+        "all": "All ({count})",
+        "connected": "Connected ({count})",
+        "disconnected": "Not connected ({count})"
+      },
+      "connectedCount": "{count} connected",
+      "notConnected": "Not connected",
+      "manage": "Manage",
+      "connect": "Connect",
+      "backToAll": "All channels",
+      "empty": "No channels match this filter."
+    },
+    "aiProvidersV2": {
+      "backToAll": "All providers",
+      "status": {
+        "healthy": "Healthy",
+        "temporary": "Warning",
+        "invalidKey": "Invalid API key",
+        "empty": "Not configured"
+      },
+      "providersHeading": "Providers",
+      "connectedHeading": "Connected providers",
+      "connectedDescription": "Add providers, load and import models from APIs, or add custom models on one screen.",
+      "addProvider": "Add provider",
+      "noConnectedProviders": "No AI providers connected yet. Click \"Add provider\" to get started.",
+      "modelCount": "{count} models",
+      "loadAndImport": "Load & Import",
+      "addManual": "Manual",
+      "test": "Test",
+      "testModel": "Test",
+      "embedding": "Embedding",
+      "manual": "Manual",
+      "modelTest": {
+        "ok": "Model responded successfully ({latencyMs}ms).",
+        "okEmbedding": "Embedding responded successfully ({latencyMs}ms · {dimensions} dims).",
+        "invalidKey": "API key is invalid or rejected.",
+        "modelNotFound": "Model was not found on the provider.",
+        "unreachable": "Could not reach the model. Please try again.",
+        "unsupported": "This provider does not support this model type."
+      },
+      "noModelsYet": "No models saved for this provider yet. Click \"Load & Import\" or \"Manual\".",
+      "modelToggleFailed": "Failed to update model status.",
+      "modelDeleted": "Removed model from catalog.",
+      "modelDeleteFailed": "Failed to delete model.",
+      "disconnected": "Disconnected {provider}.",
+      "disconnectFailed": "Failed to disconnect provider.",
+      "addModal": {
+        "title": "Add AI provider",
+        "description": "Pick a provider, enter your API key, and save in place.",
+        "providerLabel": "Provider",
+        "providerSearchPlaceholder": "Search provider...",
+        "nameLabel": "Display name",
+        "namePlaceholder": "e.g. Ollama Local",
+        "baseUrlLabel": "Base URL",
+        "defaultModelLabel": "Default model (optional)",
+        "defaultModelPlaceholder": "e.g. qwen2.5:7b",
+        "apiKeyLabel": "API key",
+        "apiKeyRequired": "API key is required.",
+        "nameRequired": "Display name is required.",
+        "baseUrlRequired": "Base URL is required.",
+        "submit": "Save connection",
+        "saved": "Connected {provider}.",
+        "saveFailed": "Could not connect provider. Please verify your credentials."
+      },
+      "importModal": {
+        "title": "Load & Import models — {provider}",
+        "description": "Select the models you want to save to your workspace catalog.",
+        "searchPlaceholder": "Search by name or model ID...",
+        "selectAll": "Select all",
+        "deselectAll": "Deselect all",
+        "loading": "Loading models from provider...",
+        "loadFailed": "Failed to load models from this provider.",
+        "empty": "No matching models found.",
+        "alreadyImported": "Saved",
+        "importAction": "Import ({count})",
+        "importedSuccess": "Imported {count} models into catalog.",
+        "importFailed": "Failed to import models."
+      },
+      "manualModal": {
+        "title": "Add manual model — {provider}",
+        "editTitle": "Edit model — {provider}",
+        "description": "Specify model ID and capabilities for Workspace defaults.",
+        "modelIdLabel": "Model ID",
+        "modelIdRequired": "Model ID is required.",
+        "labelLabel": "Display label",
+        "contextWindowLabel": "Context window",
+        "maxOutputTokensLabel": "Max output tokens",
+        "roleLabel": "Role",
+        "roles": {
+          "both": "Both",
+          "classify": "Classify",
+          "llm": "Reply (LLM)",
+          "embedding": "Embedding"
+        },
+        "capabilitiesLabel": "Capabilities",
+        "vision": "Vision",
+        "tools": "Tools",
+        "jsonMode": "JSON mode",
+        "saved": "Saved model to catalog.",
+        "saveFailed": "Failed to save model."
+      }
+    },
+    "aiMultiModel": {
+      "selectModels": "Select models...",
+      "searchPlaceholder": "Search model...",
+      "allProviders": "All",
+      "noConfiguredProviders": "No AI providers configured yet. Connect a provider in the list below first.",
+      "noImportedModelsHint": "No saved models yet. Click \"Load & Import\" or \"Manual\" on a connected provider below.",
+      "noMatchingModels": "No matching models found.",
+      "loadingModels": "Loading models...",
+      "selectedOrderHint": "Tried in order from top to bottom.",
+      "remove": "Remove",
+      "moveUp": "Move left",
+      "moveDown": "Move right"
     }
   },
   "auth": {
@@ -7267,10 +7405,15 @@
     },
     "defaults": {
       "title": "Workspace defaults",
+      "description": "Applied automatically to any AI feature that has no model list of its own.",
       "classify": "Classify models",
+      "classifyShort": "Used for Master Agent router, comment moderation, and handoff re-entry.",
       "classifyDescription": "Cheap models tried in order for classification: the Master Agent router, AI handoff re-entry, comment moderation and TikTok high-intent detection. If a model errors or doesn't answer within ~15s, the next one is tried automatically.",
       "llm": "LLM models",
+      "llmShort": "Used for AI agents and automated replies with no custom model list.",
       "llmDescription": "Reply models tried in order by any AI feature that has no model list of its own. If a model errors or doesn't answer within ~15s, the next one is tried automatically.",
+      "fallbackNote": "Tried in order 1, 2, 3… and falls back automatically after ~15s on error.",
+      "unsavedChanges": "You have unsaved changes.",
       "saved": "Defaults saved",
       "saveFailed": "Could not save the defaults"
     },
@@ -12343,10 +12486,10 @@
       "openSettings": "Settings",
       "description": "How the workspace's operator assistant behaves. Its models default to the ones defined in AI Providers.",
       "saved": "Configuration saved",
-      "classifyModels": "Router models",
-      "classifyDescription": "Models tried in order for the turn's routing call. Empty means the workspace Classify default.",
-      "llmModels": "Reply models",
-      "llmDescription": "Models tried in order for the reply. Empty means the workspace LLM default.",
+      "classifyModels": "Classify model",
+      "classifyDescription": "Classification models (System One / Classify) tried in order for routing. Empty means the workspace Classify default.",
+      "llmModels": "LLM model",
+      "llmDescription": "Reply models (LLM) tried in order to generate the response. Empty means the workspace LLM default.",
       "inherited": "Using the workspace default: {models}"
     },
     "errors": {
