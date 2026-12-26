@@ -99,7 +99,7 @@ export const aiStylePublicRouter = {
     .route({
       method: "PUT",
       path: "/v1/ai-style/profiles/{profileId}",
-      summary: "Update AI style L2 rules as a new version",
+      summary: "Update AI style L2 rules",
       description:
         "Creates a new version of the style profile with updated L2 rules. By default activates the new version immediately.",
       tags: ["AI Style"],
@@ -122,7 +122,7 @@ export const aiStylePublicRouter = {
     .route({
       method: "POST",
       path: "/v1/ai-style/profiles/{profileId}/activate",
-      summary: "Activate an AI style profile version",
+      summary: "Activate AI style profile version",
       description:
         "Activates the selected style profile version and archives the previous active version for the same scope.",
       tags: ["AI Style"],
@@ -167,7 +167,7 @@ export const aiStylePublicRouter = {
     .route({
       method: "DELETE",
       path: "/v1/ai-style/memories/{memoryId}",
-      summary: "Delete an AI style L2 memory entry",
+      summary: "Delete AI style L2 memory entry",
       description:
         "Deletes a memory entry from the workspace so low-quality or outdated phrasing is no longer retrieved.",
       tags: ["AI Style"],

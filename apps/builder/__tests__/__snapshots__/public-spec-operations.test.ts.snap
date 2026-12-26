@@ -404,6 +404,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
   },
   {
     "method": "GET",
+    "operationId": "aiPause.listDraftQueue",
+    "path": "/v1/ai-drafts/queue",
+  },
+  {
+    "method": "GET",
     "operationId": "aiPause.listDrafts",
     "path": "/v1/ai-drafts",
   },
@@ -486,6 +491,41 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "method": "PUT",
     "operationId": "aiProviders.upsertWorkspaceAiModelAPI",
     "path": "/v1/ai-providers/catalog-models",
+  },
+  {
+    "method": "POST",
+    "operationId": "aiStyle.activateProfile",
+    "path": "/v1/ai-style/profiles/{profileId}/activate",
+  },
+  {
+    "method": "DELETE",
+    "operationId": "aiStyle.deleteMemory",
+    "path": "/v1/ai-style/memories/{memoryId}",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiStyle.getStats",
+    "path": "/v1/ai-style/stats",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiStyle.listMemories",
+    "path": "/v1/ai-style/memories",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiStyle.listProfiles",
+    "path": "/v1/ai-style/profiles",
+  },
+  {
+    "method": "POST",
+    "operationId": "aiStyle.triggerScan",
+    "path": "/v1/ai-style/scan",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiStyle.updateRules",
+    "path": "/v1/ai-style/profiles/{profileId}",
   },
   {
     "method": "GET",

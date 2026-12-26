@@ -357,10 +357,27 @@ export const listAiDraftsRequest = z.object({
 })
 
 export const listAiDraftQueueRequest = z.object({
-  status: aiDraftStatuses.optional(),
-  inboxId: zodBigintAsString().optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
+  status: aiDraftStatuses
+    .optional()
+    .describe(
+      "Filter drafts by status (`pending`, `used`, `edited`, `skipped`).",
+    ),
+  inboxId: zodBigintAsString()
+    .optional()
+    .describe("Filter drafts by inbox id from `inboxes.list`."),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Maximum number of drafts to return (1-100)."),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("Number of matching drafts to skip for pagination."),
 })
 
 export const aiDraftQueueItemSchema = z.object({

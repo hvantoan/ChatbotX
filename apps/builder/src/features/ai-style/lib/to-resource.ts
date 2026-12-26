@@ -6,7 +6,6 @@ import type {
 export function toAiStyleProfileResource(row: AiStyleProfileModel) {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
     inboxId: row.inboxId,
     version: row.version,
     status: row.status,
@@ -25,7 +24,6 @@ export function toAiMemoryEntryResource(
 ) {
   return {
     id: row.id,
-    workspaceId: row.workspaceId,
     inboxId: row.inboxId,
     source: row.source,
     status: row.status,

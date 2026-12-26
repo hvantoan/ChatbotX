@@ -339,7 +339,7 @@ export const aiPausePublicRouter = {
     .route({
       method: "GET",
       path: "/v1/ai-drafts/queue",
-      summary: "List AI draft queue across the workspace",
+      summary: "List workspace AI draft queue",
       description:
         "Lists AI drafts across the workspace, optionally filtered by status and inboxId.",
       tags: ["AI Pause"],
