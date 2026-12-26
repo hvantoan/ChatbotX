@@ -164,7 +164,6 @@ export const aiProviderConnectionTestResponse = z.object({
 
 export const workspaceAiModelResource = z.object({
   id: z.string(),
-  workspaceId: z.string(),
   provider: workspaceAiModelProviders,
   integrationId: z.string().nullable(),
   modelId: z.string(),
@@ -177,9 +176,19 @@ export const workspaceAiModelResource = z.object({
 })
 
 export const listWorkspaceAiModelsRequest = z.object({
-  provider: workspaceAiModelProviders.optional(),
-  integrationId: z.string().trim().min(1).optional(),
-  enabledOnly: z.coerce.boolean().optional(),
+  provider: workspaceAiModelProviders
+    .optional()
+    .describe("Filter models by provider."),
+  integrationId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("Filter OpenAI-compatible models by connection id."),
+  enabledOnly: z.coerce
+    .boolean()
+    .optional()
+    .describe("Return only enabled models when true."),
 })
 
 export const listWorkspaceAiModelsResponse = z.object({
@@ -187,8 +196,15 @@ export const listWorkspaceAiModelsResponse = z.object({
 })
 
 export const importWorkspaceAiModelsRequest = z.object({
-  provider: workspaceAiModelProviders,
-  integrationId: z.string().trim().min(1).optional(),
+  provider: workspaceAiModelProviders.describe(
+    "Provider owning the imported models.",
+  ),
+  integrationId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("OpenAI-compatible connection id when importing from one."),
   models: z
     .array(
       z.object({
@@ -198,7 +214,8 @@ export const importWorkspaceAiModelsRequest = z.object({
       }),
     )
     .min(1)
-    .max(200),
+    .max(200)
+    .describe("Batch of discovered models to persist."),
 })
 
 export const importWorkspaceAiModelsResponse = z.object({
@@ -206,21 +223,43 @@ export const importWorkspaceAiModelsResponse = z.object({
 })
 
 export const upsertWorkspaceAiModelRequest = z.object({
-  provider: workspaceAiModelProviders,
-  integrationId: z.string().trim().min(1).optional(),
-  modelId: z.string().trim().min(1).max(200),
-  label: z.string().trim().min(1).max(200),
-  capabilities: workspaceAiModelCapabilitiesSchema.optional(),
-  enabled: z.boolean().optional(),
+  provider: workspaceAiModelProviders.describe(
+    "Provider owning the custom model.",
+  ),
+  integrationId: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe("OpenAI-compatible connection id when applicable."),
+  modelId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("Model id expected by the provider API."),
+  label: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("Human-readable label shown in selectors."),
+  capabilities: workspaceAiModelCapabilitiesSchema
+    .optional()
+    .describe("Declared model capabilities and role."),
+  enabled: z
+    .boolean()
+    .optional()
+    .describe("Whether the model is selectable in workspace dropdowns."),
 })
 
 export const toggleWorkspaceAiModelRequest = z.object({
-  id: z.string().trim().min(1),
-  enabled: z.boolean(),
+  id: z.string().trim().min(1).describe("Workspace AI model id."),
+  enabled: z.boolean().describe("New enabled state for the model."),
 })
 
 export const deleteWorkspaceAiModelRequest = z.object({
-  id: z.string().trim().min(1),
+  id: z.string().trim().min(1).describe("Workspace AI model id to delete."),
 })
 
 export const deleteWorkspaceAiModelResponse = z.object({
@@ -229,7 +268,7 @@ export const deleteWorkspaceAiModelResponse = z.object({
 })
 
 export const testWorkspaceAiModelRequest = z.object({
-  id: z.string().trim().min(1),
+  id: z.string().trim().min(1).describe("Workspace AI model id to probe."),
 })
 
 export const testWorkspaceAiModelResponse = z.object({

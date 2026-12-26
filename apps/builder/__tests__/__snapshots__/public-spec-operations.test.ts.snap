@@ -433,6 +433,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-pause/workspace-settings",
   },
   {
+    "method": "DELETE",
+    "operationId": "aiProviders.deleteWorkspaceAiModelAPI",
+    "path": "/v1/ai-providers/catalog-models/{id}",
+  },
+  {
     "method": "GET",
     "operationId": "aiProviders.getDefaults",
     "path": "/v1/ai-providers/defaults",
@@ -443,9 +448,19 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-providers/health",
   },
   {
+    "method": "POST",
+    "operationId": "aiProviders.importWorkspaceAiModelsAPI",
+    "path": "/v1/ai-providers/catalog-models/import",
+  },
+  {
     "method": "GET",
     "operationId": "aiProviders.listModels",
     "path": "/v1/ai-providers/models",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiProviders.listWorkspaceAiModelsAPI",
+    "path": "/v1/ai-providers/catalog-models",
   },
   {
     "method": "POST",
@@ -453,9 +468,24 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-providers/test-connection",
   },
   {
+    "method": "POST",
+    "operationId": "aiProviders.testWorkspaceAiModelAPI",
+    "path": "/v1/ai-providers/catalog-models/{id}/test",
+  },
+  {
+    "method": "PATCH",
+    "operationId": "aiProviders.toggleWorkspaceAiModelAPI",
+    "path": "/v1/ai-providers/catalog-models/{id}/toggle",
+  },
+  {
     "method": "PATCH",
     "operationId": "aiProviders.updateDefaults",
     "path": "/v1/ai-providers/defaults",
+  },
+  {
+    "method": "PUT",
+    "operationId": "aiProviders.upsertWorkspaceAiModelAPI",
+    "path": "/v1/ai-providers/catalog-models",
   },
   {
     "method": "GET",
