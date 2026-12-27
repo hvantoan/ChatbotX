@@ -6,14 +6,16 @@ export const zaloPersonalGroupReplyConfigSchema = z
     mode: z
       .enum(["all", "mentions", "allowlist", "disabled"])
       .describe(
-        "Group reply filter: reply everywhere, only when mentioned, only in the listed groups, or nowhere.",
+        "Group auto-reply mode: reply everywhere, only when mentioned, only in the listed groups, or never. Group messages are still received and stored in the Inbox.",
       ),
     allowedGroupIds: z
       .array(z.string())
       .optional()
       .describe("Group ids allowed to trigger replies when mode is allowlist."),
   })
-  .describe("Group reply filter applied to group messages.")
+  .describe(
+    "Group auto-reply configuration applied to incoming group messages.",
+  )
 
 export const startZaloPersonalQrSchema = z.object({
   proxyUrl: z

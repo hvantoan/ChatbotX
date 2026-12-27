@@ -406,8 +406,11 @@ export const receiveMessage = async (
   // from staff-reply pause detection.
   const suppressParserAutomation = parsedMessage.suppressAutomation === true
   const isHistoryIngest = parsedMessage.isHistoryIngest === true
+  const isQuietDelivery = parsedMessage.isQuietDelivery === true
   const suppressAutomation =
-    threadControl?.delivery === "standby" || suppressParserAutomation
+    threadControl?.delivery === "standby" ||
+    suppressParserAutomation ||
+    isQuietDelivery
   const canAutomate = isWorkspaceActive && !suppressAutomation
   const appointmentCancelToken = suppressAutomation
     ? null
@@ -644,6 +647,7 @@ export const receiveMessage = async (
         keepUnread: threadControl?.ownerRole === "ai_agent",
         echoOrigin: parsedMessage.echoOrigin,
         isHistoryIngest,
+        isQuietDelivery,
         ...systemFieldUpdates,
       })
 
@@ -678,13 +682,19 @@ export const receiveMessage = async (
     // Skipped on history ingest: a per-message profile lookup during a bulk
     // import both spams the channel API and lets stale channel data write
     // over current contact state.
-    const profileRefreshSource = suppressParserAutomation
-      ? null
-      : getProfileRefreshSource({
-          channel: inbox.channel as ChannelType,
-          incomingMessage,
-          contact,
-        })
+    const rawProfileRefreshSource = getProfileRefreshSource({
+      channel: inbox.channel as ChannelType,
+      incomingMessage,
+      contact,
+    })
+    const allowPayloadProfileRefresh =
+      isQuietDelivery &&
+      !isHistoryIngest &&
+      rawProfileRefreshSource === "payload"
+    const profileRefreshSource =
+      suppressParserAutomation && !allowPayloadProfileRefresh
+        ? null
+        : rawProfileRefreshSource
     if (profileRefreshSource) {
       await refreshExistingContactProfile({
         source: profileRefreshSource,
@@ -1276,6 +1286,11 @@ export type SaveAndBroadcastMessageProps = {
   echoOrigin?: EchoOrigin | null
   /** True for a bulk history import: store the row, never treat it as a live reply. */
   isHistoryIngest?: boolean
+  /**
+   * True khi cần lưu tin nhắn live và phát realtime nhưng không bắn thông báo,
+   * không mở cửa sổ chờ phản hồi SLA và không phát `message:received`.
+   */
+  isQuietDelivery?: boolean
 }
 
 type MessageInput = CreateMessageInput & {
@@ -1578,7 +1593,7 @@ const persistMessage = async (
     )
   }
 
-  if (isNew && inbound) {
+  if (isNew && inbound && !props.isQuietDelivery) {
     await enqueueIncomingNotification({
       workspaceId: inbox.workspaceId,
       conversationId: conversation.id,
@@ -1586,7 +1601,7 @@ const persistMessage = async (
     })
   }
 
-  if (isNew) {
+  if (isNew && !props.isQuietDelivery) {
     emitMessageReceived({
       inbox,
       contactInbox,
@@ -1648,6 +1663,7 @@ const persistNewMessageSideEffects = async (props: {
   contactLocation?: ContactLocation | null
   keepUnread?: boolean
   echoOrigin?: EchoOrigin | null
+  isQuietDelivery?: boolean
 }): Promise<void> => {
   const {
     inbox,
@@ -1658,7 +1674,19 @@ const persistNewMessageSideEffects = async (props: {
     storageUrl,
     contactInboxTracking,
     contactLocation,
+    isQuietDelivery,
   } = props
+
+  let activityTiming:
+    | { isExternalHumanEcho: boolean }
+    | { contactRepliedAt?: Date }
+  if (incomingMessage.messageType === "outgoing") {
+    activityTiming = { isExternalHumanEcho: isHumanNativeAppEcho(props) }
+  } else if (isQuietDelivery) {
+    activityTiming = {}
+  } else {
+    activityTiming = { contactRepliedAt: message.createdAt }
+  }
 
   const trackingInvalidation = await conversationService.recordInboundActivity({
     workspaceId: inbox.workspaceId,
@@ -1672,11 +1700,7 @@ const persistNewMessageSideEffects = async (props: {
     contactLocation,
     referralEventKey: message.sourceId ?? message.id,
     at: message.createdAt,
-    // Contact-authored (DM or comment) — drives the inbox unread rule.
-    // Outgoing echoes (agent replies from the native app) must not count.
-    ...(incomingMessage.messageType === "outgoing"
-      ? { isExternalHumanEcho: isHumanNativeAppEcho(props) }
-      : { contactRepliedAt: message.createdAt }),
+    ...activityTiming,
   })
 
   if (trackingInvalidation) {

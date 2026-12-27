@@ -17,7 +17,7 @@ import { ZaloPersonalConnect } from "./components/zalo-personal-connect"
 import { ZaloPersonalDisconnect } from "./components/zalo-personal-disconnect"
 import { ZaloPersonalSettingsDialog } from "./components/zalo-personal-settings-dialog"
 import { ZaloPersonalSyncButton } from "./components/zalo-personal-sync-button"
-import { GROUP_REPLY_MODE_LABEL_KEYS } from "./lib/group-allowlist"
+import { resolveGroupReplyModeLabelKey } from "./lib/group-allowlist"
 import type { listIntegrationZaloPersonals } from "./queries"
 
 type ZaloPersonalManageProps = {
@@ -70,9 +70,9 @@ export function ZaloPersonalManage({
                 <TableCell>{account.zaloUid}</TableCell>
                 <TableCell>
                   {t(
-                    GROUP_REPLY_MODE_LABEL_KEYS[
-                      account.groupReplyConfig?.mode ?? "all"
-                    ],
+                    resolveGroupReplyModeLabelKey(
+                      account.groupReplyConfig?.mode,
+                    ),
                   )}
                 </TableCell>
                 <TableCell className="flex w-48 justify-end gap-2">

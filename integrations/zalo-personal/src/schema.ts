@@ -12,7 +12,6 @@ export type ZaloPersonalGroupReplyConfig = z.infer<
 export type ZaloPersonalConfig = BaseConfig & {
   zaloUid?: string
   webhookSecret?: string
-  groupReplyConfig?: ZaloPersonalGroupReplyConfig
   stateParams?: {
     workspaceId: string
   }

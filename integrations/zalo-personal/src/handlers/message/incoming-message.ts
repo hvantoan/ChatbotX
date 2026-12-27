@@ -7,9 +7,11 @@ import {
   messageTypes,
   type ReceivedMessageResult,
 } from "@inboxos.io/sdk"
+import { logger } from "../../lib/logger"
 import {
   shouldProcessGroupMessage,
   type ZaloPersonalAuthValue,
+  type ZaloPersonalGroupReplyConfig,
   type ZaloPersonalWebhookAttachment,
   type ZaloPersonalWebhookMention,
   type ZaloPersonalWebhookPayload,
@@ -135,11 +137,34 @@ function resolveContactName(payload: ZaloPersonalWebhookPayload): string {
   return payload.isSelf ? payload.threadId : payload.senderName
 }
 
+/**
+ * Phân tích `groupReplyConfig` từ DB theo hướng fail-closed: vắng mặt
+ * (`null`/`undefined`) dùng mặc định `"all"`, còn giá trị không hợp lệ thì
+ * ghi cảnh báo và trả `null` để chặn tự động trả lời tin nhắn nhóm.
+ */
+function resolveGroupReplyConfig(
+  raw: unknown,
+  zaloUid: string,
+): ZaloPersonalGroupReplyConfig | null | undefined {
+  if (raw === null || raw === undefined) {
+    return
+  }
+  const parsed = zaloPersonalGroupReplyConfigSchema.safeParse(raw)
+  if (!parsed.success) {
+    logger.warn(
+      { err: parsed.error, zaloUid },
+      "Invalid Zalo Personal groupReplyConfig; suppressing group auto-reply",
+    )
+    return null
+  }
+  return parsed.data
+}
+
 export const receiveMessage = ({
   ctx,
   data,
 }: {
-  ctx: Context<ZaloPersonalAuthValue>
+  ctx: Context<ZaloPersonalAuthValue, { groupReplyConfig?: unknown }>
   data: {
     integrationType: string
     integrationIdentifier: string
@@ -193,18 +218,16 @@ export const receiveMessage = ({
     ...(avatar ? { avatar } : {}),
   }
 
-  const parsedGroupReplyConfig = zaloPersonalGroupReplyConfigSchema.safeParse(
-    (ctx.integrationDetail as { groupReplyConfig?: unknown } | undefined)
-      ?.groupReplyConfig,
+  const zaloUid = ctx.auth?.zaloUid ?? payload.zaloUid
+  const groupReplyConfig = resolveGroupReplyConfig(
+    ctx.integrationDetail?.groupReplyConfig,
+    zaloUid,
   )
-  const groupReplyConfig = parsedGroupReplyConfig.success
-    ? parsedGroupReplyConfig.data
-    : undefined
-  const isGroupAutoReplyBlocked = !(
-    payload.isSelf ||
-    payload.isHistorySync ||
-    shouldProcessGroupMessage(payload, groupReplyConfig)
-  )
+  const isGroupAutoReplyBlocked =
+    !(payload.isSelf || payload.isHistorySync) &&
+    (groupReplyConfig === null
+      ? payload.threadType === "group"
+      : !shouldProcessGroupMessage(payload, groupReplyConfig))
 
   return Promise.resolve({
     message: incomingMessage,
@@ -219,5 +242,6 @@ export const receiveMessage = ({
       ? { suppressAutomation: true }
       : {}),
     ...(payload.isHistorySync ? { isHistoryIngest: true } : {}),
+    ...(isGroupAutoReplyBlocked ? { isQuietDelivery: true } : {}),
   })
 }

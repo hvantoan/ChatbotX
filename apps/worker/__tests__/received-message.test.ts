@@ -58,6 +58,7 @@ const {
   mockDistributedLockRunExclusive,
   mockResolveChannelPostForComment,
   mockRecordContactInboxPostComment,
+  mockNotificationQueueAdd,
 } = vi.hoisted(() => {
   const mockFindContactInbox = vi.fn()
 
@@ -190,6 +191,7 @@ const {
     ),
     mockResolveChannelPostForComment: vi.fn().mockResolvedValue("post-row-1"),
     mockRecordContactInboxPostComment: vi.fn().mockResolvedValue(true),
+    mockNotificationQueueAdd: vi.fn().mockResolvedValue(undefined),
   }
 })
 
@@ -259,6 +261,7 @@ const CONTACT_PROFILE_NAME_CAPABILITIES: Record<
   messenger: { inbound: "channelApi", onDemand: true },
   instagram: { inbound: "channelApi", onDemand: true },
   zalo: { inbound: "channelApi", onDemand: true },
+  zalo_personal: { inbound: "payload", onDemand: false },
   telegram: { inbound: "channelApi", onDemand: true },
   whatsapp: { inbound: "payload", onDemand: false },
   tiktok: { inbound: null, onDemand: false },
@@ -590,6 +593,12 @@ vi.mock("@inboxos.io/worker-config", async (importOriginal) => ({
     add: mockIntegrationQueueAdd,
     getJob: vi.fn().mockResolvedValue(undefined),
   },
+  NotificationJobAction: {
+    notifyIncomingMessage: "notifyIncomingMessage",
+  },
+  notificationQueue: {
+    add: mockNotificationQueueAdd,
+  },
 }))
 
 vi.mock("../src/lib/logger", () => ({
@@ -624,6 +633,9 @@ vi.mock("../src/services/integrations", () => ({
       runChannelHandler: mockRunChannelHandler,
     },
     zalo: {
+      runChannelHandler: mockRunChannelHandler,
+    },
+    zalo_personal: {
       runChannelHandler: mockRunChannelHandler,
     },
     instagram: {
@@ -8279,5 +8291,84 @@ describe("receiveMessage — inbound commerce events", () => {
     expect(result?.message).not.toBeNull()
     expect(savedContentAttributes()).toEqual({ catalog_id: "cat-1" })
     expect(mockEmitShoppingCartSent).not.toHaveBeenCalled()
+  })
+})
+
+describe("quiet delivery (muted group messages)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockConversationFindOrCreate.mockResolvedValue(fakeConversation)
+    mockCreateOrUpdate.mockResolvedValue({
+      message: fakeCreatedMessage,
+      isNew: true,
+    })
+    mockCreateOrUpdateWithAttachments.mockResolvedValue({
+      message: { ...fakeCreatedMessage, attachments: [] },
+      isNew: true,
+    })
+    mockWorkspaceIsActiveNow.mockReturnValue(true)
+    mockFindContactInbox.mockResolvedValue({
+      ...fakeContactInbox,
+      channel: "zalo_personal",
+      sourceId: "group:grp-7",
+      contact: {
+        ...fakeContact,
+        firstName: "",
+        lastName: null,
+        avatar: null,
+      },
+    })
+    vi.mocked(
+      integrationService.identifyInboxAndIntegrationAuthFromIdentifier,
+    ).mockResolvedValue({
+      inbox: { ...fakeInbox, channel: "zalo_personal" },
+      integrationRow: { id: "int-1", workspaceId: "ws-1", auth: {} },
+    } as never)
+  })
+
+  test("saves and broadcasts realtime without notifications, SLA window, MAC event, or automation while allowing payload profile refresh", async () => {
+    mockRunChannelHandler.mockResolvedValue({
+      message: {
+        id: "msg-in-1",
+        sourceId: "zalo-msg-1",
+        messageType: "incoming",
+        contentType: "text",
+        text: "[Bob] Hello",
+        attachments: [],
+      },
+      contact: {
+        sourceId: "group:grp-7",
+        firstName: "VIP Group",
+      },
+      postbackAction: null,
+      quickReplyAction: null,
+      ref: null,
+      suppressAutomation: true,
+      isQuietDelivery: true,
+    })
+
+    const result = await receiveMessage({
+      integrationType: "zalo_personal",
+      integrationIdentifier: "99999",
+      payload: {},
+    })
+
+    expect(result?.message).not.toBeNull()
+    expect(result?.suppressAutomation).toBe(true)
+    expect(mockCreateOrUpdate).toHaveBeenCalled()
+    expect(mockBroadcast).toHaveBeenCalled()
+    expect(mockNotificationQueueAdd).not.toHaveBeenCalled()
+    expect(mockEmit).not.toHaveBeenCalledWith(
+      "message:received",
+      expect.anything(),
+    )
+    expect(mockRecordInboundActivity).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        contactRepliedAt: expect.anything(),
+      }),
+    )
+    expect(mockContactProfileRefresh).toHaveBeenCalled()
+    expect(mockAutomatedResponseEnqueueFlowAction).not.toHaveBeenCalled()
+    expect(mockIntegrationQueueAdd).not.toHaveBeenCalled()
   })
 })

@@ -88,14 +88,11 @@ describe("group_event webhook routing", () => {
     expect(addMock).not.toHaveBeenCalled()
   })
 
-  test("does not apply the group reply filter to membership events", async () => {
+  test("does not drop membership events regardless of account config", async () => {
     const addMock = vi.fn().mockResolvedValue(undefined)
     const result = await webhookHandler({
       req: post(JSON.stringify(joinEvent)),
-      config: {
-        ...config,
-        groupReplyConfig: { mode: "disabled" as const },
-      },
+      config,
       queue: { add: addMock } as never,
     })
 

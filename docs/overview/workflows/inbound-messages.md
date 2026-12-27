@@ -78,7 +78,7 @@ Một số kênh có route hoặc tham số riêng vì định danh không nằm
 | Telegram | `botId` trên query; header `X-Telegram-Bot-Api-Secret-Token` | Bot cũ chưa lưu secret vẫn nhận tin nhắn trực tiếp; nhóm/kênh đi sang `channelAudienceEvent`, không vào `incomingMessage` |
 | LINE | `channelId` trên query; HMAC-SHA256 dạng base64 so với `x-line-signature`, sai trả `401`; `destination` phải khớp `botUserId` | `channelId` không còn tồn tại thì trả `200 OK` để LINE ngừng gửi lại; group/room bị bỏ qua |
 | Zalo | `oaId`; kiểm tra `app_id` khớp `clientId`; event follow được xác minh chữ ký trước khi tính điểm | Kiểm tra chữ ký cho tin nhắn đang bị tắt trong mã; `user_seen_message` đi sang đánh dấu đã đọc, `oa_send_*` đi echo |
-| Zalo Personal | `zaloUid` trên query; HMAC-SHA256 `X-Zalo-Personal-Signature`, fail closed khi thiếu secret | Lọc tin nhắn nhóm theo `groupReplyConfig`; tin của chính tài khoản đi echo |
+| Zalo Personal | `zaloUid` trên query; HMAC-SHA256 `X-Zalo-Personal-Signature`, fail closed khi thiếu secret | Mọi tin nhắn nhóm đều được đưa vào hàng đợi để lưu Inbox; worker áp dụng `groupReplyConfig` để quyết định có tự động trả lời hay lưu yên lặng (`suppressAutomation` + `isQuietDelivery`); tin của chính tài khoản đi echo |
 | TikTok | `openId`; xác minh HMAC `TikTok-Signature` trên raw body | `authorization.removed` được xử lý ngay tại route; `im_receive_msg` vào tin nhắn, `im_send_msg` vào echo với delay 2 giây |
 | Webchat | Không có webhook kênh; khách gọi `POST /api/guest/messages` | Xác thực access token, origin cho phép và rate limit; builder lưu tin và định tuyến trực tiếp |
 
