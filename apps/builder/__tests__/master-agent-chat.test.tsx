@@ -40,6 +40,23 @@ const sessionView = {
   pendingActions: [],
 }
 
+let currentSessionView: {
+  sessionId: string
+  status: "completed" | "failed" | "pending"
+  messages: Array<{
+    id: string
+    role: "user" | "assistant"
+    content: string
+    status: "completed" | "failed" | "pending"
+    createdAt: Date
+    trace: {
+      errors?: Array<{ message: string }>
+      steps?: Record<string, unknown>[]
+    } | null
+  }>
+  pendingActions: unknown[]
+} = sessionView
+
 vi.mock("@/lib/orpc/query", () => {
   const queryKey = (input: unknown) => ["master-agent-session", input]
   return {
@@ -47,7 +64,7 @@ vi.mock("@/lib/orpc/query", () => {
       masterAgentAPIs: {
         confirmMasterAgentPendingActionAPI: {
           mutationOptions: (options: Record<string, unknown>) => ({
-            mutationFn: async () => sessionView,
+            mutationFn: async () => currentSessionView,
             ...options,
           }),
         },
@@ -56,12 +73,12 @@ vi.mock("@/lib/orpc/query", () => {
           queryKey,
           queryOptions: (options: { input: unknown }) => ({
             queryKey: queryKey(options.input),
-            queryFn: async () => sessionView,
+            queryFn: async () => currentSessionView,
           }),
         },
         rejectMasterAgentPendingActionAPI: {
           mutationOptions: (options: Record<string, unknown>) => ({
-            mutationFn: async () => sessionView,
+            mutationFn: async () => currentSessionView,
             ...options,
           }),
         },
@@ -69,7 +86,7 @@ vi.mock("@/lib/orpc/query", () => {
           mutationOptions: (options: Record<string, unknown>) => ({
             mutationFn: (input: { message: string }) => {
               sendMessage(input)
-              return Promise.resolve(sessionView)
+              return Promise.resolve(currentSessionView)
             },
             ...options,
           }),
@@ -102,6 +119,7 @@ describe("MasterAgentChat", () => {
     container.remove()
     sendMessage.mockReset()
     touch.current = false
+    currentSessionView = sessionView
   })
 
   const setTextareaValue = (
@@ -352,5 +370,70 @@ describe("MasterAgentChat", () => {
     // A new key remounts the scroller, so session B starts at its own (latest)
     // position instead of inheriting where session A was scrolled to.
     expect(secondScroller).not.toBe(firstScroller)
+  })
+
+  test("shows the trace error reason on a failed empty assistant reply", async () => {
+    currentSessionView = {
+      sessionId: "session-err",
+      status: "failed",
+      messages: [
+        {
+          id: "m-1",
+          role: "user",
+          content: "Do something",
+          status: "completed",
+          createdAt: new Date("2026-12-01T10:00:00Z"),
+          trace: null,
+        },
+        {
+          id: "m-2",
+          role: "assistant",
+          content: "",
+          status: "failed",
+          createdAt: new Date("2026-12-01T10:00:05Z"),
+          trace: { errors: [{ message: "upstream timeout" }], steps: [] },
+        },
+      ],
+      pendingActions: [],
+    }
+
+    await render("session-err")
+
+    expect(container.textContent).toContain("No reply: upstream timeout")
+  })
+
+  test("shows step-limit guidance when a failed empty reply ran 12 steps", async () => {
+    currentSessionView = {
+      sessionId: "session-steps",
+      status: "failed",
+      messages: [
+        {
+          id: "m-1",
+          role: "user",
+          content: "Read doc and reply",
+          status: "completed",
+          createdAt: new Date("2026-12-01T10:00:00Z"),
+          trace: null,
+        },
+        {
+          id: "m-2",
+          role: "assistant",
+          content: "",
+          status: "failed",
+          createdAt: new Date("2026-12-01T10:00:05Z"),
+          trace: {
+            errors: [],
+            steps: Array.from({ length: 12 }, (_, stepNumber) => ({
+              stepNumber,
+            })),
+          },
+        },
+      ],
+      pendingActions: [],
+    }
+
+    await render("session-steps")
+
+    expect(container.textContent).toContain("reached the tool step limit")
   })
 })

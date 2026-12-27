@@ -12453,6 +12453,8 @@
     "empty": "No messages yet. Tell the agent what to do to start.",
     "thinking": "Working on it...",
     "emptyReply": "No reply.",
+    "emptyReplyStepLimit": "No reply — reached the tool step limit. Try a shorter request or continue from here.",
+    "emptyReplyWithReason": "No reply: {reason}",
     "placeholder": "Describe the task, e.g. paste a Zoom summary with the group and the reminder time.",
     "send": "Send",
     "pendingActionsTitle": "Waiting for your approval",
