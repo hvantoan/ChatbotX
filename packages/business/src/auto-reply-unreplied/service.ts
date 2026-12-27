@@ -147,6 +147,62 @@ class AutoReplyUnrepliedService extends BaseService {
       hasAnswerableContent: row.hasAnswerableContent,
     }))
   }
+
+  /**
+   * Tìm tin nhắn mới nhất chưa được phản hồi trong một hội thoại chưa lưu trữ.
+   * Trả về `null` nếu tin nhắn mới nhất không phải từ khách hàng.
+   */
+  async findLatestUnrepliedForConversation(input: {
+    workspaceId: string
+    conversationId: string
+  }): Promise<AutoReplyUnrepliedCandidate | null> {
+    const result = await db.execute<{
+      messageId: string
+      conversationId: string
+      contactInboxId: string
+      createdAt: string | Date
+      botEnabled: boolean
+      messageType: string
+      senderType: string
+      hasAnswerableContent: boolean
+    }>(sql`
+      SELECT m."id"::text AS "messageId",
+             m."conversationId"::text AS "conversationId",
+             m."contactInboxId"::text AS "contactInboxId",
+             m."createdAt" AS "createdAt",
+             c."botEnabled" AS "botEnabled",
+             m."messageType" AS "messageType",
+             m."senderType" AS "senderType",
+             (COALESCE(btrim(m."text"), '') <> ''
+               OR m."contentType" = 'refLink') AS "hasAnswerableContent"
+      FROM ${messageModel} m
+      INNER JOIN "Conversation" c
+        ON c."id" = m."conversationId"
+       AND c."workspaceId" = m."workspaceId"
+      WHERE m."workspaceId" = ${input.workspaceId}::int8
+        AND m."conversationId" = ${input.conversationId}::int8
+        AND m."messageType" <> 'activity'
+        AND m."deletedAt" IS NULL
+        AND c."archivedAt" IS NULL
+      ORDER BY m."createdAt" DESC, m."id" DESC
+      LIMIT 1
+    `)
+
+    const row = result.rows[0]
+    if (row?.messageType !== "incoming" || row.senderType !== "contact") {
+      return null
+    }
+
+    return {
+      conversationId: row.conversationId,
+      contactInboxId: row.contactInboxId,
+      messageId: row.messageId,
+      createdAt:
+        row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+      botEnabled: row.botEnabled,
+      hasAnswerableContent: row.hasAnswerableContent,
+    }
+  }
 }
 
 export const autoReplyUnrepliedService = new AutoReplyUnrepliedService()
