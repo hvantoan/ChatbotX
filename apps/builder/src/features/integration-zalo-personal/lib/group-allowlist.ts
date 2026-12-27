@@ -32,6 +32,13 @@ export function resolveUnknownGroupIds(
   return allowedGroupIds.filter((id) => !selectableIds.has(id))
 }
 
+export const GROUP_REPLY_MODE_LABEL_KEYS = {
+  all: "fields.zalo_personal.groupReplyModeAll",
+  mentions: "fields.zalo_personal.groupReplyModeMentions",
+  allowlist: "fields.zalo_personal.groupReplyModeAllowlist",
+  disabled: "fields.zalo_personal.groupReplyModeDisabled",
+} as const satisfies Record<ZaloPersonalGroupReplyConfig["mode"], string>
+
 export function buildGroupReplyConfigPayload(
   mode: ZaloPersonalGroupReplyConfig["mode"],
   allowedGroupIds: string[],

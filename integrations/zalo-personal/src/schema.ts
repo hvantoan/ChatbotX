@@ -169,3 +169,30 @@ export const zaloPersonalGroupEventPayloadSchema = z.object({
 export type ZaloPersonalGroupEventPayload = z.infer<
   typeof zaloPersonalGroupEventPayloadSchema
 >
+
+/**
+ * Kiểm tra xem một tin nhắn nhóm có được phép kích hoạt tự động trả lời hay
+ * không. Tin nhắn vẫn được lưu vào Inbox dù hàm này trả về `false`.
+ */
+export function shouldProcessGroupMessage(
+  payload: ZaloPersonalWebhookPayload,
+  groupReplyConfig?: ZaloPersonalGroupReplyConfig,
+): boolean {
+  if (payload.threadType !== "group") {
+    return true
+  }
+
+  const mode = groupReplyConfig?.mode ?? "all"
+  switch (mode) {
+    case "disabled":
+      return false
+    case "mentions":
+      return payload.isMentionedMe
+    case "allowlist":
+      return (groupReplyConfig?.allowedGroupIds ?? []).includes(
+        payload.threadId,
+      )
+    default:
+      return true
+  }
+}

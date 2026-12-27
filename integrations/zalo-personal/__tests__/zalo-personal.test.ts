@@ -493,15 +493,16 @@ describe("live self messages", () => {
     )
   })
 
-  test("a contact's group message is still filtered out when group replies are disabled", async () => {
+  test("a contact's group message is still enqueued when group replies are disabled", async () => {
+    const groupPayload: ZaloPersonalWebhookPayload = {
+      ...basePayload,
+      threadType: "group",
+      threadId: "grp-7",
+    }
     const addMock = vi.fn().mockResolvedValue(undefined)
 
     await webhookHandler({
-      req: signedRequest({
-        ...basePayload,
-        threadType: "group",
-        threadId: "grp-7",
-      }),
+      req: signedRequest(groupPayload),
       config: {
         zaloUid: "99999",
         webhookSecret: secret,
@@ -510,7 +511,107 @@ describe("live self messages", () => {
       queue: { add: addMock } as never,
     })
 
-    expect(addMock).not.toHaveBeenCalled()
+    expect(addMock).toHaveBeenCalledWith("incomingMessage", {
+      type: "incomingMessage",
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: groupPayload,
+      },
+    })
+  })
+
+  test("receiveMessage suppresses automation for group messages outside groupReplyConfig without dropping them", async () => {
+    const groupPayload: ZaloPersonalWebhookPayload = {
+      ...basePayload,
+      threadType: "group",
+      threadId: "grp-7",
+      isMentionedMe: false,
+    }
+
+    const disabledRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: { groupReplyConfig: { mode: "disabled" } },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: groupPayload,
+      },
+    })
+    expect(disabledRes.contact.sourceId).toBe("group:grp-7")
+    expect(disabledRes.suppressAutomation).toBe(true)
+    expect(disabledRes.isHistoryIngest).toBeUndefined()
+
+    const unmentionedRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: { groupReplyConfig: { mode: "mentions" } },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: groupPayload,
+      },
+    })
+    expect(unmentionedRes.suppressAutomation).toBe(true)
+
+    const mentionedRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: { groupReplyConfig: { mode: "mentions" } },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: { ...groupPayload, isMentionedMe: true },
+      },
+    })
+    expect(mentionedRes.suppressAutomation).toBeUndefined()
+
+    const blockedAllowlistRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: {
+          groupReplyConfig: { mode: "allowlist", allowedGroupIds: ["grp-2"] },
+        },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: groupPayload,
+      },
+    })
+    expect(blockedAllowlistRes.suppressAutomation).toBe(true)
+
+    const allowedAllowlistRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: {
+          groupReplyConfig: { mode: "allowlist", allowedGroupIds: ["grp-7"] },
+        },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: groupPayload,
+      },
+    })
+    expect(allowedAllowlistRes.suppressAutomation).toBeUndefined()
+
+    const directRes = await receiveMessage({
+      ctx: {
+        auth: { authType: "custom", zaloUid: "99999" },
+        integrationDetail: { groupReplyConfig: { mode: "disabled" } },
+      } as never,
+      data: {
+        integrationType: "zalo_personal",
+        integrationIdentifier: "99999",
+        payload: basePayload,
+      },
+    })
+    expect(directRes.suppressAutomation).toBeUndefined()
   })
 
   test("receiveMessage maps a live self message to outgoing and store-only", async () => {

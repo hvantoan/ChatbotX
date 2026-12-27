@@ -32,6 +32,7 @@ import { updateZaloPersonalAction } from "../actions/update.action"
 import {
   buildAllowedGroupOptions,
   buildGroupReplyConfigPayload,
+  GROUP_REPLY_MODE_LABEL_KEYS,
   resolveUnknownGroupIds,
 } from "../lib/group-allowlist"
 
@@ -164,7 +165,9 @@ export function ZaloPersonalSettingsDialog({
               value={mode}
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue>
+                  {t(GROUP_REPLY_MODE_LABEL_KEYS[mode])}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">
