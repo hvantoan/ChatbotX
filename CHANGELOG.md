@@ -12,6 +12,18 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.12.2] - 2026-12-27
+
+### Changed
+
+- Merge pull request #95 from hvantoan/beta ([`e4ef03b`](https://github.com/hvantoan/ChatbotX/commit/e4ef03b))
+- Merge pull request #93 from hvantoan/chore/auto-deploy-prod ([`ab044c7`](https://github.com/hvantoan/ChatbotX/commit/ab044c7))
+- **deploy**: auto-deploy release tags to production ([`2c20655`](https://github.com/hvantoan/ChatbotX/commit/2c20655))
+
+### Fixed
+
+- **master-agent**: handle empty replies and pass createdAt on fallback activity (#94) ([`f5aed51`](https://github.com/hvantoan/ChatbotX/commit/f5aed51))
+
 ## [2.12.1] - 2026-12-27
 
 ### Changed
