@@ -1,4 +1,7 @@
-import { conversationService } from "@inboxos.io/business"
+import {
+  conversationService,
+  transferConversationsToBot,
+} from "@inboxos.io/business"
 import { channelTypes } from "@inboxos.io/database/partials"
 import { zodBigintAsString } from "@inboxos.io/utils"
 import z from "zod"
@@ -214,10 +217,9 @@ export const conversationsAuthenticatedAPI = {
     .handler(async ({ input, context }) => {
       await assertWorkspaceNotBlocked(context.workspace.ownerId)
 
-      await conversationService.setBotEnabledByIds({
+      await transferConversationsToBot({
         workspaceId: input.workspaceId,
         ids: input.ids,
-        botEnabled: true,
         userId: context.user.id,
         triggerContext: {
           triggerSource: "api",

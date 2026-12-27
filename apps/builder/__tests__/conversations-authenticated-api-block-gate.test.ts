@@ -94,6 +94,7 @@ vi.mock("@inboxos.io/business", () => ({
     markUnread: vi.fn(),
   },
   quotaEnforcementService: { hasReachedLimit },
+  transferConversationsToBot: vi.fn(),
   userQuotaService: { getForUser },
 }))
 

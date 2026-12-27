@@ -56,6 +56,7 @@ const conversationService = {
   setFollowed: vi.fn(),
   setBotEnabledByIds: vi.fn(),
 }
+const transferConversationsToBot = vi.fn()
 vi.mock("@inboxos.io/business", () => ({
   conversationMemberScope: {
     resolve: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("@inboxos.io/business", () => ({
     where: () => undefined,
   },
   conversationService,
+  transferConversationsToBot,
   ThreadControlUnsupportedError: class extends Error {},
 }))
 
@@ -286,16 +288,15 @@ describe("POST /v1/conversations/{id}/unfollow", () => {
 describe("POST /v1/conversations/{id}/enable-bot", () => {
   const procedure = findProcedure("POST", "/v1/conversations/{id}/enable-bot")
 
-  test("delegates to conversationService.setBotEnabledByIds without an actor", async () => {
+  test("delegates to transferConversationsToBot without an actor", async () => {
     const result = await procedure.handler?.({
       context,
       input: { id: "1" },
     })
 
-    expect(conversationService.setBotEnabledByIds).toHaveBeenCalledWith({
+    expect(transferConversationsToBot).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       ids: ["1"],
-      botEnabled: true,
       triggerContext: {
         triggerSource: "api",
         triggerHandler: "enableBotAction",

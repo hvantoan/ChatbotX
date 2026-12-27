@@ -107,6 +107,12 @@ vi.mock("../src/lib/resolve-workspace-id", () => ({
 vi.mock("../src/integration/handlers/automated-response", () => ({
   processAutomatedResponse: mocks.processAutomatedResponse,
 }))
+vi.mock(
+  "../src/integration/handlers/automated-response/reply-if-unreplied",
+  () => ({
+    replyIfUnreplied: vi.fn(),
+  }),
+)
 vi.mock("../src/integration/handlers/ai-agent-actions/handoff-reentry", () => ({
   processHandoffReentry: mocks.processHandoffReentry,
 }))

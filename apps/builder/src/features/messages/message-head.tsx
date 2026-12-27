@@ -7,6 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inboxos.io/ui/components/ui/tooltip"
+import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeftIcon, BotIcon, UserRoundIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useAction } from "next-safe-action/hooks"
@@ -14,6 +15,7 @@ import { toast } from "sonner"
 import { AiPauseBadge } from "@/features/ai-pause/components/ai-pause-badge"
 import { contactDisplayName } from "@/features/contacts/lib/contact-display-name"
 import { useWorkspaceId } from "@/hooks/routing"
+import { orpc } from "@/lib/orpc/query"
 import { useChatStore } from "../chat/store/chat-store-provider"
 import { enableBotAction } from "../conversations/actions/enable-bot.action"
 import { ThreadControlPassButton } from "../conversations/components/thread-control-pass-button"
@@ -40,6 +42,7 @@ export default function MessageHead({
 }) {
   const t = useTranslations()
   const workspaceId = useWorkspaceId()
+  const queryClient = useQueryClient()
 
   const {
     conversations,
@@ -81,6 +84,22 @@ export default function MessageHead({
           updateConversation(activeConversation.id, {
             botEnabled: true,
             botResumeAt: null,
+          })
+          queryClient.invalidateQueries({
+            queryKey: orpc.aiPauseAPIs.getConversationState.queryOptions({
+              input: {
+                workspaceId,
+                conversationId: activeConversation.id,
+              },
+            }).queryKey,
+          })
+          queryClient.invalidateQueries({
+            queryKey: orpc.aiPauseAPIs.getLatestDraft.queryOptions({
+              input: {
+                workspaceId,
+                conversationId: activeConversation.id,
+              },
+            }).queryKey,
           })
         }
       },

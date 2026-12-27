@@ -52,6 +52,8 @@ export * from "./contact-note"
 export * from "./contact-referral-event"
 export * from "./contact-scan"
 export * from "./conversation"
+/** Export tại barrel gốc để tránh vòng phụ thuộc với ai-pause/service.ts. */
+export * from "./conversation/transfer-to-bot"
 export * from "./count-mode"
 export * from "./coupon"
 export * from "./custom-field"
