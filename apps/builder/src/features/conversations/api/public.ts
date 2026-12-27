@@ -1,6 +1,7 @@
 import {
   conversationMemberScope,
   conversationService,
+  transferConversationsToBot,
 } from "@inboxos.io/business"
 import { InboxOSException } from "@inboxos.io/business/errors"
 import {
@@ -442,10 +443,9 @@ export const conversationsPublicRouter = {
     .handler(async ({ context, input }) => {
       const workspaceId = context.workspace.id
       await assertConversationAccessForCaller(context, input.id)
-      await conversationService.setBotEnabledByIds({
+      await transferConversationsToBot({
         workspaceId,
         ids: [input.id],
-        botEnabled: true,
         userId: context.member?.userId,
         triggerContext: {
           triggerSource: "api",

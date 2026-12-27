@@ -49,6 +49,7 @@ const messageService = {
   createOutgoing: vi.fn(),
 }
 const flowService = { assertEnabledInInbox: vi.fn() }
+const transferConversationsToBot = vi.fn()
 const userService = { findByIdOrFail: vi.fn() }
 const inboxTeamService = { listTeamIdsByUserId: vi.fn() }
 
@@ -126,6 +127,7 @@ const conversationMemberScope = {
 vi.mock("@inboxos.io/business", () => ({
   conversationMemberScope,
   conversationService,
+  transferConversationsToBot,
   messageService,
   flowService,
   userService,
@@ -435,6 +437,7 @@ describe("conversation actions for a mobile member", () => {
       conversationService.markUnread,
       conversationService.setFollowed,
       conversationService.setBotEnabledByIds,
+      transferConversationsToBot,
     ]) {
       expect(method).not.toHaveBeenCalled()
     }

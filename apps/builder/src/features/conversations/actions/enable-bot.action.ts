@@ -1,6 +1,6 @@
 "use server"
 
-import { conversationService } from "@inboxos.io/business"
+import { transferConversationsToBot } from "@inboxos.io/business"
 import type { UserModel } from "@inboxos.io/database/types"
 import {
   type BulkUpdateIdsRequest,
@@ -23,10 +23,9 @@ export const enableBotAction = workspaceActionClient
       parsedInput: BulkUpdateIdsRequest
       ctx: { user: UserModel }
     }) => {
-      await conversationService.setBotEnabledByIds({
+      await transferConversationsToBot({
         workspaceId,
         ids: parsedInput.ids,
-        botEnabled: true,
         userId: ctx.user.id,
         triggerContext: {
           triggerSource: "api",
