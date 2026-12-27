@@ -18,8 +18,8 @@
 }
 
 @utility scrollbar-thin-autohide {
-  scrollbar-width: thin;
   scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
 
   &:hover,
   &:focus-within {
