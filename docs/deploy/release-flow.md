@@ -40,9 +40,8 @@ flowchart TD
   IMG --> STGPULL["staging server:<br/>docker compose pull + up -d"]
   NPM --> STGPULL
   STG --> STGPULL
-  STGPULL --> PROD{"promote?"}
-  PROD -- yes --> PIN["set INBOXOS_*_IMAGE=...:vX.Y.Z<br/>pull, up -d, migrate if schema changed"]
-  PROD -- "rollback" --> PINOLD["set the previous vX.Y.Z<br/>pull, up -d"]
+  IMG --> PROD["deploy-prod.yml (latest release only)<br/>pre-deploy DB backup -> pin env tags<br/>-> deploy -> wait healthy version + commit"]
+  PROD -- "rollback" --> PINOLD["pin the previous vX.Y.Z<br/>and redeploy"]
 ```
 
 `release.yml` has four entry points (`v*` tag → versioned image + `latest`,
@@ -99,10 +98,12 @@ tagged or published by a dry run.
 3. A GitHub Release whose body is the new changelog section.
 4. Images `:X.Y.Z` and `:latest` for all six apps (`release.yml`, dispatched on
    the tag).
-5. `@hvantoan/inboxos@X.Y.Z` and `@hvantoan/inboxos-mcp@X.Y.Z` on npm, under
+5. Production auto-deploy of `vX.Y.Z` via `deploy-prod.yml` after the images
+   build (skipped if a newer GitHub Release already exists).
+6. `@hvantoan/inboxos@X.Y.Z` and `@hvantoan/inboxos-mcp@X.Y.Z` on npm, under
    the `latest` dist-tag (`publish-cli.yml`, `publish-inboxos-mcp.yml`,
    dispatched with the version so a re-run of an older tag stays truthful).
-6. `stg` fast-forwarded to the release commit.
+7. `stg` fast-forwarded to the release commit.
 
 A tag pushed with the workflow's `GITHUB_TOKEN` does not start other workflows,
 which is why the publishers are dispatched explicitly instead of relying on the
@@ -195,58 +196,60 @@ The promotion PR title must be conventional, must **not** start with
 `chore(release):`, and must not contain `[skip ci]` — those gate the
 auto-release loop guard.
 
-## Production: pinned version tags
+## Production: auto-deployed pinned tags
 
-Production **never** runs `:main`, `:latest` or `:stg`. It pins one explicit
-version, so what is deployed is readable from the deployment config and a
-rollback is a one-line change.
+Production **never** runs `:main`, `:latest` or `:stg`. Every release tag
+`vX.Y.Z` auto-deploys after its images build: `release.yml` calls
+`.github/workflows/deploy-prod.yml` when `build-image` succeeds. Production
+still pins explicit version image envs, so what runs is readable and a
+rollback is still "pin the previous tag".
 
-`infas/docker-compose.prod.yml` takes a per-service image reference:
+The deploy workflow:
 
-```env
-INBOXOS_BUILDER_IMAGE=ghcr.io/<owner>/inboxos-builder:v2.3.0
-INBOXOS_WORKER_IMAGE=ghcr.io/<owner>/inboxos-worker:v2.3.0
-INBOXOS_REALTIME_IMAGE=ghcr.io/<owner>/inboxos-realtime:v2.3.0
-INBOXOS_JS_EXECUTOR_IMAGE=ghcr.io/<owner>/inboxos-javascript-executor:v2.3.0
-INBOXOS_ZALO_PERSONAL_GATEWAY_IMAGE=ghcr.io/<owner>/inboxos-zalo-personal-gateway:v2.3.0
-```
+1. Validates the tag format, required GitHub configuration, and that the tag is
+   the **latest GitHub Release**. Older release builds (or manual runs for an
+   older tag) exit successfully with `skip=true` and deploy nothing.
+2. Executes the Coolify scheduled task `ops-pre-deploy-db-backup` and waits for
+   a new execution to reach `success` (fails on `failed`, 300 s timeout).
+3. PATCHes the Coolify service envs `INBOXOS_IMAGE_TAG=<version>` and
+   `INBOXOS_ZALO_PERSONAL_GATEWAY_IMAGE=ghcr.io/<owner>/inboxos-zalo-personal-gateway:<version>`.
+4. Triggers a Coolify deploy of the service with `force=false`.
+5. Polls `COOLIFY_PROD_HEALTH_URL` until `status` is `healthy`, `version`
+   matches and `commit` is a non-empty prefix of the tag commit SHA (1200 s
+   timeout).
 
-(`INBOXOS_<SVC>_IMAGE` is the variable the compose file reads; the older
-`CHATBOTX_<SVC>_IMAGE` still works. The `:latest` tag points at the same
-digest as the version tag, but pin the version — `latest` moves.)
+The `deploy-production` concurrency group serializes deployments
+(`cancel-in-progress: false`). `RUN_DB_MIGRATE=true` on the production builder
+still applies pending migrations automatically on start, after the pre-deploy
+backup succeeded.
 
-### Promote
+Required GitHub repository configuration:
 
-```bash
-# 1. Bump the five image references to the release you want to ship.
-$EDITOR .env
+- Variables: `COOLIFY_PROD_URL`, `COOLIFY_PROD_SERVICE_UUID`,
+  `COOLIFY_PROD_BACKUP_TASK_UUID`, `COOLIFY_PROD_HEALTH_URL`.
+- Secret: `COOLIFY_PROD_API_TOKEN`.
 
-# 2. Fetch and restart only what changed.
-docker compose --env-file .env -f infas/docker-compose.prod.yml pull
-docker compose --env-file .env -f infas/docker-compose.prod.yml up -d
-
-# 3. Run migrations when the release shipped one (see below).
-```
-
-`scripts/deployment/upgrade.sh` is the older shortcut: it pulls and restarts
-`builder`, `worker` and `realtime` in place. It reads whatever image references
-the env file already has, so set them first.
-
-Run migrations **only when the release changed the schema**: the changelog
-section names the migration, and `packages/database` carries the SQL. Apply it
-from the builder container with the same command the stack uses:
+Manual rerun/deploy (latest release only):
 
 ```bash
-docker compose --env-file .env -f infas/docker-compose.prod.yml \
-  exec builder pnpm --filter @inboxos.io/database db:migrate
+gh workflow run deploy-prod.yml -f tag=vX.Y.Z
 ```
+
+When running the compose stack directly, `infas/docker-compose.prod.yml` still
+takes per-service image references (`INBOXOS_<SVC>_IMAGE`; the older
+`CHATBOTX_<SVC>_IMAGE` still works; `:latest` moves, so pin the version) and
+`scripts/deployment/upgrade.sh` still pulls and restarts `builder`, `worker`
+and `realtime` in place.
 
 ### Rollback
 
-Set the five references back to the previous release's tag, then `pull` and
-`up -d` again. Rolling back the code does **not** roll back a migration: a
-release that dropped or rewritten a column needs its own down-migration or a
-restore, so check the schema note in the changelog before promoting.
+Set the pinned `INBOXOS_IMAGE_TAG` / `INBOXOS_ZALO_PERSONAL_GATEWAY_IMAGE` (or
+the per-service references when using compose directly) back to the previous
+release's tag, then redeploy. The latest-release guard means the workflow skips
+an older tag, so rollback is a deliberate env pin. Rolling back the code does
+**not** roll back a migration: a release that dropped or rewritten a column
+needs its own down-migration or a restore, so check the schema note in the
+changelog before rolling back.
 
 ## Which version is running
 
@@ -294,5 +297,5 @@ report a version.
 - [ ] Images `:X.Y.Z` and `:latest` published for all six apps.
 - [ ] npm `@hvantoan/inboxos@X.Y.Z` and `@hvantoan/inboxos-mcp@X.Y.Z` published.
 - [ ] Staging pulled `:stg` and exercised the release.
-- [ ] Production image references bumped to `vX.Y.Z`, migration applied if the
-      schema moved.
+- [ ] Production auto-deployed `vX.Y.Z` (or skipped as an older release);
+      health reports that version and commit.

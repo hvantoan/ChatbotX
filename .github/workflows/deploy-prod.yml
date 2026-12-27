@@ -1,0 +1,138 @@
+name: Deploy production
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to deploy
+        required: true
+        type: string
+    secrets:
+      COOLIFY_PROD_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      COOLIFY_URL: ${{ vars.COOLIFY_PROD_URL }}
+      COOLIFY_SERVICE_UUID: ${{ vars.COOLIFY_PROD_SERVICE_UUID }}
+      COOLIFY_BACKUP_TASK_UUID: ${{ vars.COOLIFY_PROD_BACKUP_TASK_UUID }}
+      HEALTH_URL: ${{ vars.COOLIFY_PROD_HEALTH_URL }}
+      COOLIFY_PROD_API_TOKEN: ${{ secrets.COOLIFY_PROD_API_TOKEN }}
+    steps:
+      - name: Validate release and resolve commit
+        id: validate
+        run: |
+          set -euo pipefail
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid tag: ${TAG}" >&2
+            exit 1
+          fi
+          for name in COOLIFY_URL COOLIFY_SERVICE_UUID COOLIFY_BACKUP_TASK_UUID HEALTH_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing repository variable: ${name}" >&2
+              exit 1
+            fi
+          done
+          if [[ -z "${COOLIFY_PROD_API_TOKEN:-}" ]]; then
+            echo "Missing secret: COOLIFY_PROD_API_TOKEN" >&2
+            exit 1
+          fi
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [[ "${TAG}" != "${latest}" ]]; then
+            echo "${TAG} is not the latest GitHub Release (${latest}); skipping deploy"
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)"
+          echo "version=${TAG#v}" >> "${GITHUB_OUTPUT}"
+          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run pre-deploy database backup
+        if: steps.validate.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          api="${COOLIFY_URL%/}/api/v1/services/${COOLIFY_SERVICE_UUID}/scheduled-tasks/${COOLIFY_BACKUP_TASK_UUID}"
+          auth="Authorization: Bearer ${COOLIFY_PROD_API_TOKEN}"
+          before="$(curl --fail --silent --show-error -H "${auth}" "${api}/executions" | jq -c '[.[].uuid]')"
+          curl --fail --silent --show-error -X POST -H "${auth}" -H "Content-Type: application/json" --data '{}' "${api}/execute" >/dev/null
+          deadline=$((SECONDS + 300))
+          while (( SECONDS < deadline )); do
+            executions="$(curl --fail --silent --show-error -H "${auth}" "${api}/executions")"
+            new="$(jq -c --argjson before "${before}" '[.[] | select(.uuid as $u | ($before | index($u) | not))]' <<<"${executions}")"
+            if jq -e 'any(.[]; .status == "failed")' <<<"${new}" >/dev/null; then
+              echo "Pre-deploy backup task failed" >&2
+              exit 1
+            fi
+            if jq -e 'any(.[]; .status == "success")' <<<"${new}" >/dev/null; then
+              echo "Pre-deploy backup task succeeded"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for pre-deploy backup task" >&2
+          exit 1
+
+      - name: Pin production image tags
+        if: steps.validate.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          auth="Authorization: Bearer ${COOLIFY_PROD_API_TOKEN}"
+          endpoint="${COOLIFY_URL%/}/api/v1/services/${COOLIFY_SERVICE_UUID}/envs"
+          payload="$(jq -n --arg key INBOXOS_IMAGE_TAG --arg value "${VERSION}" '{key: $key, value: $value}')"
+          curl --fail --silent --show-error -X PATCH -H "${auth}" -H "Content-Type: application/json" --data "${payload}" "${endpoint}" >/dev/null
+          payload="$(jq -n --arg key INBOXOS_ZALO_PERSONAL_GATEWAY_IMAGE --arg value "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inboxos-zalo-personal-gateway:${VERSION}" '{key: $key, value: $value}')"
+          curl --fail --silent --show-error -X PATCH -H "${auth}" -H "Content-Type: application/json" --data "${payload}" "${endpoint}" >/dev/null
+
+      - name: Deploy service
+        if: steps.validate.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -X POST \
+            -H "Authorization: Bearer ${COOLIFY_PROD_API_TOKEN}" \
+            "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_SERVICE_UUID}&force=false" >/dev/null
+
+      - name: Wait for healthy production deployment
+        if: steps.validate.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.validate.outputs.version }}
+          SHA: ${{ steps.validate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 1200))
+          while (( SECONDS < deadline )); do
+            body="$(curl --fail --silent --show-error "${HEALTH_URL}" || true)"
+            if jq -e --arg version "${VERSION}" --arg sha "${SHA}" '
+              . as $health
+              | $health.status == "healthy"
+                and $health.version == $version
+                and ($health.commit | type == "string")
+                and ($health.commit | length > 0)
+                and ($sha | startswith($health.commit))
+            ' <<<"${body}" >/dev/null 2>&1; then
+              echo "Production healthy: version ${VERSION}, commit ${SHA}"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for healthy production deployment" >&2
+          exit 1
