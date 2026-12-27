@@ -12,6 +12,20 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-27
+
+### Added
+
+- **inbox**: add collapsible info panel, group view, and media lightbox (#97) ([`73d860f`](https://github.com/hvantoan/ChatbotX/commit/73d860f))
+
+### Changed
+
+- Merge pull request #98 from hvantoan/beta ([`4aab773`](https://github.com/hvantoan/ChatbotX/commit/4aab773))
+
+### Fixed
+
+- **zalo-personal**: store group messages when auto-reply is filtered (#96) ([`6673294`](https://github.com/hvantoan/ChatbotX/commit/6673294))
+
 ## [2.12.2] - 2026-12-27
 
 ### Changed
