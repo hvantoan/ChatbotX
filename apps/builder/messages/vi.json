@@ -12453,6 +12453,8 @@
     "empty": "Chưa có tin nhắn. Hãy mô tả việc cần làm để bắt đầu.",
     "thinking": "Đang xử lý...",
     "emptyReply": "Không có phản hồi.",
+    "emptyReplyStepLimit": "Không có phản hồi — đã đạt giới hạn bước gọi công cụ. Hãy thử yêu cầu ngắn hơn hoặc nhắn tiếp từ bước hiện tại.",
+    "emptyReplyWithReason": "Không có phản hồi: {reason}",
     "placeholder": "Mô tả công việc, ví dụ dán tóm tắt buổi Zoom kèm nhóm và giờ nhắc.",
     "send": "Gửi",
     "pendingActionsTitle": "Đang chờ bạn phê duyệt",

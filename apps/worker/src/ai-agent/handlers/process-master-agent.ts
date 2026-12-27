@@ -44,6 +44,24 @@ import {
  * Twelve steps leaves slack for two mistakes before the ceiling truncates it.
  */
 const MASTER_AGENT_MAX_STEPS = 12
+const MASTER_AGENT_SYNTHESIS_TIMEOUT_MS = 45_000
+const MASTER_AGENT_SYNTHESIS_PROMPT =
+  "You finished tool calls without a final reply. Answer the operator now in their language using only the tool results already gathered above. Do not attempt any further tool calls. If something is still incomplete, state clearly what was completed and what remains."
+
+const describeEmptyReply = (
+  finishReason: string | undefined,
+  stepCount: number,
+  synthesisFailed: boolean,
+): string => {
+  const details = [
+    finishReason ? `finishReason: ${finishReason}` : null,
+    `steps: ${stepCount}`,
+    synthesisFailed ? "synthesis returned empty text" : null,
+  ]
+    .filter(Boolean)
+    .join(", ")
+  return `Model returned an empty reply (${details}).`
+}
 
 /**
  * Runtime workspace data (call_tool responses, API errors) is redacted first,
@@ -350,18 +368,16 @@ export async function processMasterAgent(
     })
     const tools = chatMode ? undefined : buildMetaTools(turnContext)
 
-    let replyText: string | null = null
-    // The winning attempt's own metadata: the trace must name the model that
-    // actually answered, not the first one the fallback list tried.
-    let replyTrace: {
+    type AttemptTrace = {
       steps: ReturnType<typeof toTraceSteps>
       usage: unknown
       model: string
       provider: string
-    } | null = null
+    }
+    let replyText: string | null = null
+    let replyTrace: AttemptTrace | null = null
+    let lastAttemptTrace: AttemptTrace | null = null
     for (const providerInfo of models) {
-      // The turn is operator-initiated, so the workspace's "AI Auto Reply"
-      // switch (which gates automated customer replies) must not silence it.
       const modelConfig = await createReplyModel({
         workspaceId,
         providerInfo,
@@ -370,6 +386,7 @@ export async function processMasterAgent(
       if (!modelConfig) {
         continue
       }
+      const providerName = getProviderName(providerInfo)
       try {
         const result = await generateText({
           model: modelConfig.model,
@@ -383,18 +400,106 @@ export async function processMasterAgent(
             : {}),
           abortSignal: AbortSignal.timeout(aiTimeouts.aiTotal),
         })
-        replyText = result.text.trim()
-        replyTrace = {
-          steps: toTraceSteps(result.steps),
+        let finalText = result.text.trim()
+        let collectedSteps = toTraceSteps(result.steps)
+        let synthesisFailed = false
+        const responseMessages = Array.isArray(result.response?.messages)
+          ? result.response.messages
+          : []
+        const hasToolSteps = (result.steps ?? []).some(
+          (step) => step.toolCalls.length > 0,
+        )
+        const shouldSynthesize =
+          !finalText &&
+          Boolean(tools) &&
+          responseMessages.length > 0 &&
+          (hasToolSteps ||
+            (result.steps?.length ?? 0) >= MASTER_AGENT_MAX_STEPS ||
+            result.finishReason === "tool-calls")
+
+        if (shouldSynthesize) {
+          try {
+            const synthesis = await generateText({
+              model: modelConfig.model,
+              instructions,
+              messages: [
+                ...messages,
+                ...responseMessages,
+                { role: "user", content: MASTER_AGENT_SYNTHESIS_PROMPT },
+              ],
+              abortSignal: AbortSignal.timeout(
+                Math.min(aiTimeouts.aiTotal, MASTER_AGENT_SYNTHESIS_TIMEOUT_MS),
+              ),
+            })
+            finalText = synthesis.text.trim()
+            collectedSteps = [
+              ...collectedSteps,
+              ...toTraceSteps(synthesis.steps),
+            ]
+            if (!finalText) {
+              synthesisFailed = true
+            }
+          } catch (synthesisError) {
+            synthesisFailed = true
+            const normalizedSynthesis = normalizeError(synthesisError)
+            providerErrors.push({
+              provider: providerName,
+              model: providerInfo.model,
+              message: `Synthesis failed: ${normalizedSynthesis.message}`,
+            })
+            logger.warn(
+              {
+                err: normalizedSynthesis,
+                workspaceId,
+                sessionId,
+                provider: providerName,
+                model: providerInfo.model,
+              },
+              "[master-agent] synthesis call failed after empty reply",
+            )
+          }
+        }
+
+        const attemptTrace = {
+          steps: collectedSteps,
           usage: result.usage,
           model: providerInfo.model,
-          provider: getProviderName(providerInfo),
+          provider: providerName,
         }
-        break
+        lastAttemptTrace = attemptTrace
+
+        if (finalText) {
+          replyText = finalText
+          replyTrace = attemptTrace
+          break
+        }
+
+        const emptyMessage = describeEmptyReply(
+          result.finishReason,
+          result.steps?.length ?? 0,
+          synthesisFailed,
+        )
+        providerErrors.push({
+          provider: providerName,
+          model: providerInfo.model,
+          message: emptyMessage,
+        })
+        logger.warn(
+          {
+            workspaceId,
+            sessionId,
+            provider: providerName,
+            model: providerInfo.model,
+            finishReason: result.finishReason,
+            stepCount: result.steps?.length ?? 0,
+            synthesisFailed,
+          },
+          "[master-agent] provider returned empty text, trying the next one",
+        )
       } catch (error) {
         const normalized = normalizeError(error)
         providerErrors.push({
-          provider: getProviderName(providerInfo),
+          provider: providerName,
           model: providerInfo.model,
           message: normalized.message,
         })
@@ -403,13 +508,14 @@ export async function processMasterAgent(
             err: normalized,
             workspaceId,
             sessionId,
-            provider: getProviderName(providerInfo),
+            provider: providerName,
           },
           "[master-agent] provider failed, trying the next one",
         )
       }
     }
 
+    const effectiveTrace = replyTrace ?? lastAttemptTrace
     await masterAgentService.completeTurn({
       workspaceId,
       messageId,
@@ -418,10 +524,10 @@ export async function processMasterAgent(
       trace: {
         ...traceBase(),
         route: { name: decision.route, decidedBy: decision.decidedBy },
-        model: replyTrace?.model ?? null,
-        provider: replyTrace?.provider ?? null,
-        steps: replyTrace?.steps ?? [],
-        usage: replyTrace?.usage ?? null,
+        model: effectiveTrace?.model ?? null,
+        provider: effectiveTrace?.provider ?? null,
+        steps: effectiveTrace?.steps ?? [],
+        usage: effectiveTrace?.usage ?? null,
       },
     })
   } catch (error) {

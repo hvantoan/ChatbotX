@@ -359,6 +359,7 @@ async function recordAiFallbackActivity(input: {
     },
     contentType: "text",
     conversationId: conversation.id,
+    createdAt: new Date(),
     id: createId(),
     messageType: "activity",
     senderId: null,

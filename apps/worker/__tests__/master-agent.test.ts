@@ -687,6 +687,110 @@ describe("processMasterAgent", () => {
     expect(call.instructions).toContain("Current page: flows flow#42")
   })
 
+  test("runs a tool-free synthesis step when tool calls finish with empty text", async () => {
+    const toolStep = {
+      stepNumber: 0,
+      text: "",
+      finishReason: "tool-calls",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "c-1",
+          toolName: "call_tool",
+          input: { name: "products_list", arguments: {} },
+          output: { items: [{ id: "p-1" }] },
+        },
+      ],
+      toolCalls: [
+        {
+          toolCallId: "c-1",
+          toolName: "call_tool",
+          input: { name: "products_list", arguments: {} },
+        },
+      ],
+    }
+    mocks.generateText
+      .mockResolvedValueOnce({
+        text: "",
+        finishReason: "tool-calls",
+        steps: [toolStep],
+        response: {
+          messages: [
+            { role: "assistant", content: "calling tool" },
+            { role: "tool", content: [{ type: "tool-result" }] },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        text: "Đã tổng hợp từ kết quả công cụ.",
+        finishReason: "stop",
+        steps: [
+          {
+            stepNumber: 0,
+            text: "Đã tổng hợp từ kết quả công cụ.",
+            finishReason: "stop",
+            content: [],
+            toolCalls: [],
+          },
+        ],
+      })
+
+    await processMasterAgent(data)
+
+    expect(mocks.generateText).toHaveBeenCalledTimes(2)
+    const synthesisCall = mocks.generateText.mock.calls[1]?.[0]
+    expect(synthesisCall.tools).toBeUndefined()
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "completed",
+        content: "Đã tổng hợp từ kết quả công cụ.",
+      }),
+    )
+  })
+
+  test("records an empty-reply error and tries the next provider", async () => {
+    mocks.getConfig.mockResolvedValue({
+      enabled: true,
+      autoApproveDiff: false,
+      prompt: "custom prompt",
+      llmModels: [
+        { provider: "openai", model: "gpt-empty" },
+        { provider: "openai", model: "gpt-backup" },
+      ],
+      classifyModels: [{ provider: "openai", model: "gpt-mini" }],
+    })
+    mocks.generateText
+      .mockResolvedValueOnce({
+        text: "   ",
+        finishReason: "stop",
+        steps: [],
+      })
+      .mockResolvedValueOnce({
+        text: "Trả lời từ model dự phòng.",
+        finishReason: "stop",
+        steps: [],
+      })
+
+    await processMasterAgent(data)
+
+    expect(mocks.generateText).toHaveBeenCalledTimes(2)
+    expect(mocks.completeTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "completed",
+        content: "Trả lời từ model dự phòng.",
+        trace: expect.objectContaining({
+          model: "gpt-backup",
+          errors: [
+            expect.objectContaining({
+              model: "gpt-empty",
+              message: expect.stringContaining("empty reply"),
+            }),
+          ],
+        }),
+      }),
+    )
+  })
+
   test("marks the turn failed and rethrows when the session read dies", async () => {
     mocks.getSession.mockRejectedValue(new Error("db down"))
 
