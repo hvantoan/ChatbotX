@@ -33,6 +33,31 @@ import type { MasterAgentPageContext } from "../lib/page-context"
 import { MasterAgentPendingActionCard } from "./master-agent-pending-action-card"
 
 const POLL_INTERVAL_MS = 2000
+const MASTER_AGENT_STEP_LIMIT = 12
+const MAX_ERROR_REASON_CHARS = 220
+
+const getEmptyReplyText = (
+  item: {
+    trace?: {
+      errors?: Array<{ message: string }>
+      steps?: unknown[]
+    } | null
+  },
+  t: ReturnType<typeof useTranslations<"masterAgent">>,
+): string => {
+  const lastError = item.trace?.errors?.at(-1)?.message?.trim()
+  if (lastError) {
+    const reason =
+      lastError.length > MAX_ERROR_REASON_CHARS
+        ? `${lastError.slice(0, MAX_ERROR_REASON_CHARS)}…`
+        : lastError
+    return t("emptyReplyWithReason", { reason })
+  }
+  if ((item.trace?.steps?.length ?? 0) >= MASTER_AGENT_STEP_LIMIT) {
+    return t("emptyReplyStepLimit")
+  }
+  return t("emptyReply")
+}
 
 /**
  * The Master Agent chat: describe the task, watch the turn run, then approve
@@ -167,7 +192,17 @@ export function MasterAgentChat({
 
           {messages.map((item) => {
             const isUser = item.role === "user"
-            let body: ReactNode = t("emptyReply")
+            let body: ReactNode = (
+              <span
+                className={
+                  item.status === "failed"
+                    ? "text-destructive"
+                    : "text-muted-foreground"
+                }
+              >
+                {getEmptyReplyText(item, t)}
+              </span>
+            )
             if (isUser) {
               body = <p className="whitespace-pre-wrap">{item.content}</p>
             } else if (item.content) {

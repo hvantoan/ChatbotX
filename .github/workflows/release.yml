@@ -384,3 +384,16 @@ jobs:
           else
             echo "No publish tags for ref ${GITHUB_REF}."
           fi
+
+  deploy-prod:
+    name: Deploy production
+    needs: build-image
+    if: >-
+      !cancelled()
+      && startsWith(github.ref, 'refs/tags/v')
+      && needs.build-image.result == 'success'
+    uses: ./.github/workflows/deploy-prod.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      COOLIFY_PROD_API_TOKEN: ${{ secrets.COOLIFY_PROD_API_TOKEN }}

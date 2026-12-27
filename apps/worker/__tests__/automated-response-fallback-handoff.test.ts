@@ -304,6 +304,7 @@ describe("handleExhaustedAiTurn", () => {
         },
         contentType: "text",
         conversationId: "conv-1",
+        createdAt: expect.any(Date),
         messageType: "activity",
         senderId: null,
         senderType: "system",
