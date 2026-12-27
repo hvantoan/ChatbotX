@@ -1490,6 +1490,17 @@
         "empty": "No members stored yet. Refresh to sync from Zalo.",
         "retry": "Retry"
       },
+      "groupInfo": {
+        "groupId": "Group ID",
+        "conversationId": "Conversation ID",
+        "memberCount": "Members",
+        "memberCountValue": "{count} members",
+        "status": "Status",
+        "statusActive": "Joined",
+        "statusLeft": "Left group",
+        "statusNotFound": "Not found",
+        "syncedAt": "Last synced"
+      },
       "close": "Close"
     },
     "telegram": {
@@ -5297,6 +5308,11 @@
     "selectConversationDescription": "Choose a conversation from the list on the left to view messages and start chatting.",
     "selectConversationContactTitle": "No contact selected",
     "selectConversationContactDescription": "Select a conversation to view the contact's details and inbox information here.",
+    "contactDetailsSection": "Contact details",
+    "groupDetailsSection": "Group details",
+    "hideContactPanel": "Hide info panel",
+    "showContactPanel": "Show info panel",
+    "copyFieldValue": "Copy {label}",
     "archiveFeature": "Archive {feature}",
     "archiveFeatureDescription": "Are you sure you want to archive the {feature}?",
     "disableFeature": "Disable {feature}",

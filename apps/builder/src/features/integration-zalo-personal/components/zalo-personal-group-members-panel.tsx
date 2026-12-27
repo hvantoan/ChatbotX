@@ -21,10 +21,11 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { useCopyToClipboard } from "usehooks-ts"
 import { senderInitials } from "@/features/messages/lib/zalo-group-content"
+import { refreshZaloPersonalGroupMembersAction } from "../actions/group-members.action"
 import {
-  listZaloPersonalGroupMembersAction,
-  refreshZaloPersonalGroupMembersAction,
-} from "../actions/group-members.action"
+  fetchZaloPersonalGroupMembers,
+  zaloPersonalGroupMembersQueryKey,
+} from "../lib/group-members-query"
 
 const ROLE_KEY_BY_ROLE = {
   owner: "fields.zalo_personal.groupMembers.roleOwner",
@@ -32,11 +33,13 @@ const ROLE_KEY_BY_ROLE = {
   member: "fields.zalo_personal.groupMembers.roleMember",
 } as const
 
-const groupMembersQueryKey = (
-  workspaceId: string,
-  inboxId: string,
-  groupId: string,
-) => ["zalo-personal-group-members", workspaceId, inboxId, groupId] as const
+const ROLE_BADGE_CLASS = {
+  owner: "bg-primary/10 text-primary",
+  admin: "bg-muted text-muted-foreground",
+} as const
+
+const WARNING_CALLOUT_CLASS =
+  "rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-warning text-xs"
 
 export function ZaloPersonalMembersAccordionItem({
   workspaceId,
@@ -54,23 +57,21 @@ export function ZaloPersonalMembersAccordionItem({
   const [search, setSearch] = useState("")
   const [refreshPending, setRefreshPending] = useState(false)
   const [now, setNow] = useState(() => Date.now())
-  const queryKey = groupMembersQueryKey(workspaceId, inboxId, groupId)
+  const queryKey = zaloPersonalGroupMembersQueryKey(
+    workspaceId,
+    inboxId,
+    groupId,
+  )
 
   const query = useQuery({
     queryKey,
-    queryFn: async () => {
-      const result = await listZaloPersonalGroupMembersAction(workspaceId, {
+    queryFn: () =>
+      fetchZaloPersonalGroupMembers({
+        workspaceId,
         inboxId,
         groupId,
-      })
-      if (!result?.data) {
-        throw new Error(
-          result?.serverError ??
-            t("fields.zalo_personal.groupMembers.loadError"),
-        )
-      }
-      return result.data
-    },
+        fallbackErrorMessage: t("fields.zalo_personal.groupMembers.loadError"),
+      }),
   })
   const data = query.data
   const cooldownUntilMs = data?.refreshCooldownUntil
@@ -144,13 +145,13 @@ export function ZaloPersonalMembersAccordionItem({
           })}
         </div>
       </AccordionTrigger>
-      <AccordionContent>
-        <div className="flex flex-col gap-2 p-2 text-sm">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+      <AccordionContent className="pb-2">
+        <div className="flex flex-col gap-1.5 px-1 pt-0.5 text-sm">
+          <div className="flex items-center gap-1.5">
+            <div className="relative min-w-0 flex-1">
               <SearchIcon className="absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                className="ps-7"
+                className="h-8 ps-7 text-xs"
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={t(
                   "fields.zalo_personal.groupMembers.searchPlaceholder",
@@ -159,11 +160,30 @@ export function ZaloPersonalMembersAccordionItem({
               />
             </div>
             <Button
+              aria-label={
+                cooldownRemainingMs > 0
+                  ? t("fields.zalo_personal.groupMembers.refreshCooldown", {
+                      seconds: Math.ceil(cooldownRemainingMs / 1000),
+                    })
+                  : t("fields.zalo_personal.groupMembers.refresh")
+              }
+              className={
+                cooldownRemainingMs > 0
+                  ? "h-8 shrink-0 px-2 text-xs"
+                  : "size-8 shrink-0"
+              }
               disabled={
                 refreshPending || query.isFetching || cooldownRemainingMs > 0
               }
               onClick={handleRefresh}
-              size="sm"
+              size={cooldownRemainingMs > 0 ? "sm" : "icon"}
+              title={
+                cooldownRemainingMs > 0
+                  ? t("fields.zalo_personal.groupMembers.refreshCooldown", {
+                      seconds: Math.ceil(cooldownRemainingMs / 1000),
+                    })
+                  : t("fields.zalo_personal.groupMembers.refresh")
+              }
               type="button"
               variant="outline"
             >
@@ -172,16 +192,14 @@ export function ZaloPersonalMembersAccordionItem({
                   refreshPending ? "size-3.5 animate-spin" : "size-3.5"
                 }
               />
-              {cooldownRemainingMs > 0
-                ? t("fields.zalo_personal.groupMembers.refreshCooldown", {
-                    seconds: Math.ceil(cooldownRemainingMs / 1000),
-                  })
-                : t("fields.zalo_personal.groupMembers.refresh")}
+              {cooldownRemainingMs > 0 ? (
+                <span>{`${Math.ceil(cooldownRemainingMs / 1000)}s`}</span>
+              ) : null}
             </Button>
           </div>
 
           {data ? (
-            <div className="text-muted-foreground text-xs">
+            <div className="px-0.5 text-[11px] text-muted-foreground">
               {data.syncedAt
                 ? t("fields.zalo_personal.groupMembers.syncedAt", {
                     time: formatter.dateTime(new Date(data.syncedAt), {
@@ -194,27 +212,27 @@ export function ZaloPersonalMembersAccordionItem({
           ) : null}
 
           {data?.staleReason === "session_disconnected" ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.staleSession")}
             </div>
           ) : null}
           {data?.staleReason === "rate_limited" ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.rateLimited")}
             </div>
           ) : null}
           {data?.staleReason === "upstream_error" ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.upstreamError")}
             </div>
           ) : null}
           {data?.isStale && !data.staleReason ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.staleNotice")}
             </div>
           ) : null}
           {data?.group.isTruncated ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.partialNotice", {
                 returned:
                   data.group.returnedCount > 0
@@ -225,12 +243,12 @@ export function ZaloPersonalMembersAccordionItem({
             </div>
           ) : null}
           {data?.membershipStatus === "left" ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.membershipLeft")}
             </div>
           ) : null}
           {data?.membershipStatus === "not_found" ? (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 text-xs">
+            <div className={WARNING_CALLOUT_CLASS}>
               {t("fields.zalo_personal.groupMembers.membershipNotFound")}
             </div>
           ) : null}
@@ -241,7 +259,7 @@ export function ZaloPersonalMembersAccordionItem({
             </div>
           ) : null}
           {query.isError && !data ? (
-            <div className="flex items-center gap-2 text-muted-foreground text-sm">
+            <div className="flex items-center gap-2 text-muted-foreground text-xs">
               <span>{t("fields.zalo_personal.groupMembers.loadError")}</span>
               <Button
                 onClick={() => query.refetch()}
@@ -254,64 +272,78 @@ export function ZaloPersonalMembersAccordionItem({
             </div>
           ) : null}
           {data && data.members.length === 0 ? (
-            <div className="text-muted-foreground text-xs">
+            <div className="px-0.5 text-muted-foreground text-xs">
               {t("fields.zalo_personal.groupMembers.empty")}
             </div>
           ) : null}
           {data && data.members.length > 0 && filteredMembers.length === 0 ? (
-            <div className="text-muted-foreground text-xs">
+            <div className="px-0.5 text-muted-foreground text-xs">
               {t("fields.zalo_personal.groupMembers.searchEmpty")}
             </div>
           ) : null}
 
-          {filteredMembers.map((member) => (
-            <div
-              className="flex items-start gap-2 rounded-md border p-2"
-              key={member.uid}
-            >
-              <Avatar className="size-8">
-                {member.avatar ? (
-                  <AvatarImage alt="" src={member.avatar} />
-                ) : null}
-                <AvatarFallback>
-                  {senderInitials(member.displayName, member.uid)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-medium">
-                    {member.displayName}
-                  </span>
-                  <Badge className="shrink-0" variant="outline">
-                    {t(ROLE_KEY_BY_ROLE[member.role])}
-                  </Badge>
+          {filteredMembers.length > 0 ? (
+            <div className="scrollbar-thin-autohide flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+              {filteredMembers.map((member) => (
+                <div
+                  className="group/member flex items-center gap-2 rounded-md px-1 py-1.5 transition-colors hover:bg-muted/60"
+                  key={member.uid}
+                >
+                  <Avatar className="size-7 shrink-0">
+                    {member.avatar ? (
+                      <AvatarImage alt="" src={member.avatar} />
+                    ) : null}
+                    <AvatarFallback className="text-[10px]">
+                      {senderInitials(member.displayName, member.uid)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex min-w-0 flex-1 flex-col leading-tight">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="truncate font-medium text-[12.5px]"
+                        title={member.displayName}
+                      >
+                        {member.displayName}
+                      </span>
+                      {member.role === "owner" || member.role === "admin" ? (
+                        <Badge
+                          className={`shrink-0 border-0 px-1.5 py-0 font-medium text-[10px] leading-4 ${ROLE_BADGE_CLASS[member.role]}`}
+                          variant="secondary"
+                        >
+                          {t(ROLE_KEY_BY_ROLE[member.role])}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    {member.zaloName &&
+                    member.zaloName !== member.displayName ? (
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {member.zaloName}
+                      </span>
+                    ) : null}
+                    <span className="truncate font-mono text-[10.5px] text-muted-foreground">
+                      {member.uid}
+                    </span>
+                  </div>
+                  <Button
+                    aria-label={t("fields.zalo_personal.groupMembers.copyUid")}
+                    className="size-6 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/member:opacity-100"
+                    onClick={() => {
+                      copyToClipboard(member.uid).catch(() => undefined)
+                      toast.success(
+                        t("fields.zalo_personal.groupMembers.uidCopied"),
+                      )
+                    }}
+                    size="icon"
+                    title={t("fields.zalo_personal.groupMembers.copyUid")}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <CopyIcon className="size-3" />
+                  </Button>
                 </div>
-                {member.zaloName && member.zaloName !== member.displayName ? (
-                  <span className="truncate text-muted-foreground text-xs">
-                    {member.zaloName}
-                  </span>
-                ) : null}
-                <span className="truncate font-mono text-muted-foreground text-xs">
-                  {member.uid}
-                </span>
-              </div>
-              <Button
-                aria-label={t("fields.zalo_personal.groupMembers.copyUid")}
-                onClick={() => {
-                  copyToClipboard(member.uid).catch(() => undefined)
-                  toast.success(
-                    t("fields.zalo_personal.groupMembers.uidCopied"),
-                  )
-                }}
-                size="icon"
-                title={t("fields.zalo_personal.groupMembers.copyUid")}
-                type="button"
-                variant="ghost"
-              >
-                <CopyIcon className="size-3.5" />
-              </Button>
+              ))}
             </div>
-          ))}
+          ) : null}
         </div>
       </AccordionContent>
     </AccordionItem>

@@ -64,4 +64,13 @@ function ResizableHandle({
   )
 }
 
-export { ResizablePanelGroup, ResizablePanel, ResizableHandle }
+const usePanelRef = ResizablePrimitive.usePanelRef
+type PanelImperativeHandle = ResizablePrimitive.PanelImperativeHandle
+
+export {
+  ResizablePanelGroup,
+  ResizablePanel,
+  ResizableHandle,
+  usePanelRef,
+  type PanelImperativeHandle,
+}

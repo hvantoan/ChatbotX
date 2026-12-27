@@ -12,6 +12,7 @@ import {
   ArchiveXIcon,
   EllipsisVerticalIcon,
   MailIcon,
+  PanelRightCloseIcon,
   StarIcon,
   StarOffIcon,
   TrashIcon,
@@ -34,9 +35,15 @@ import type { ListConversationItemResource } from "./schema/resource"
 
 type ConversationActionProps = {
   conversation: ListConversationItemResource
+  isContactPanelOpen?: boolean
+  onToggleContactPanel?: () => void
 }
 
-export function ConversationAction({ conversation }: ConversationActionProps) {
+export function ConversationAction({
+  conversation,
+  isContactPanelOpen,
+  onToggleContactPanel,
+}: ConversationActionProps) {
   const t = useTranslations()
   const workspaceId = useWorkspaceId()
 
@@ -174,6 +181,12 @@ export function ConversationAction({ conversation }: ConversationActionProps) {
         }
       />
       <DropdownMenuContent className="w-56">
+        {onToggleContactPanel && isContactPanelOpen ? (
+          <DropdownMenuItem onClick={onToggleContactPanel}>
+            <PanelRightCloseIcon />
+            {t("messages.hideContactPanel")}
+          </DropdownMenuItem>
+        ) : null}
         {conversation.followed ? (
           <DropdownMenuItem
             disabled={isRemovingFollowUp}
