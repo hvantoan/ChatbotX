@@ -4,11 +4,11 @@ import { ZaloPersonalWebhookException } from "../exception"
 import { logger } from "../lib/logger"
 import {
   type ZaloPersonalConfig,
-  type ZaloPersonalGroupReplyConfig,
-  type ZaloPersonalWebhookPayload,
   zaloPersonalGroupEventPayloadSchema,
   zaloPersonalWebhookPayloadSchema,
 } from "../schema"
+
+export { shouldProcessGroupMessage } from "../schema"
 
 async function computeHmacSha256Hex(
   secret: string,
@@ -30,29 +30,6 @@ async function computeHmacSha256Hex(
   return Array.from(new Uint8Array(signature))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
-}
-
-export function shouldProcessGroupMessage(
-  payload: ZaloPersonalWebhookPayload,
-  groupReplyConfig?: ZaloPersonalGroupReplyConfig,
-): boolean {
-  if (payload.threadType !== "group") {
-    return true
-  }
-
-  const mode = groupReplyConfig?.mode ?? "all"
-  switch (mode) {
-    case "disabled":
-      return false
-    case "mentions":
-      return payload.isMentionedMe
-    case "allowlist":
-      return (groupReplyConfig?.allowedGroupIds ?? []).includes(
-        payload.threadId,
-      )
-    default:
-      return true
-  }
 }
 
 /**
@@ -133,23 +110,7 @@ export const webhookHandler = async (
   }
 
   const payload = zaloPersonalWebhookPayloadSchema.parse(parsedBody)
-  // A self message is the account's own send seen from another device (or a
-  // send ChatbotX made, echoed back). It is routed to `incomingMessageEcho`
-  // like a history self message: stored as outgoing, never treated as contact
-  // input. The group reply filter below governs whether to ANSWER a group, so
-  // it must not drop the account's own messages from the transcript.
   const isSelfMessage = payload.isSelf
-
-  if (
-    !(
-      isSelfMessage ||
-      payload.isHistorySync ||
-      shouldProcessGroupMessage(payload, config.groupReplyConfig)
-    )
-  ) {
-    return "ok"
-  }
-
   const jobType = isSelfMessage ? "incomingMessageEcho" : "incomingMessage"
 
   await queue?.add(jobType, {

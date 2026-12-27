@@ -32,6 +32,8 @@ import { updateZaloPersonalAction } from "../actions/update.action"
 import {
   buildAllowedGroupOptions,
   buildGroupReplyConfigPayload,
+  isGroupReplyMode,
+  resolveGroupReplyModeLabelKey,
   resolveUnknownGroupIds,
 } from "../lib/group-allowlist"
 
@@ -55,8 +57,10 @@ export function ZaloPersonalSettingsDialog({
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(initialName)
   const [proxyUrl, setProxyUrl] = useState(initialProxyUrl ?? "")
-  const [mode, setMode] = useState<ZaloPersonalGroupReplyConfig["mode"]>(
-    initialGroupReplyConfig?.mode ?? "all",
+  const [mode, setMode] = useState<ZaloPersonalGroupReplyConfig["mode"]>(() =>
+    isGroupReplyMode(initialGroupReplyConfig?.mode)
+      ? initialGroupReplyConfig.mode
+      : "all",
   )
   const [allowedGroupIds, setAllowedGroupIds] = useState<string[]>(
     initialGroupReplyConfig?.allowedGroupIds ?? [],
@@ -158,13 +162,17 @@ export function ZaloPersonalSettingsDialog({
           <div className="flex flex-col gap-1.5">
             <Label>{t("fields.zalo_personal.groupReplyMode")}</Label>
             <Select
-              onValueChange={(v) =>
-                setMode(v as ZaloPersonalGroupReplyConfig["mode"])
-              }
+              onValueChange={(v) => {
+                if (isGroupReplyMode(v)) {
+                  setMode(v)
+                }
+              }}
               value={mode}
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue>
+                  {t(resolveGroupReplyModeLabelKey(mode))}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">

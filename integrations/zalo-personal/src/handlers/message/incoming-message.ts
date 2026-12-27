@@ -7,11 +7,15 @@ import {
   messageTypes,
   type ReceivedMessageResult,
 } from "@inboxos.io/sdk"
+import { logger } from "../../lib/logger"
 import {
+  shouldProcessGroupMessage,
   type ZaloPersonalAuthValue,
+  type ZaloPersonalGroupReplyConfig,
   type ZaloPersonalWebhookAttachment,
   type ZaloPersonalWebhookMention,
   type ZaloPersonalWebhookPayload,
+  zaloPersonalGroupReplyConfigSchema,
   zaloPersonalWebhookPayloadSchema,
 } from "../../schema"
 
@@ -133,11 +137,34 @@ function resolveContactName(payload: ZaloPersonalWebhookPayload): string {
   return payload.isSelf ? payload.threadId : payload.senderName
 }
 
+/**
+ * Phân tích `groupReplyConfig` từ DB theo hướng fail-closed: vắng mặt
+ * (`null`/`undefined`) dùng mặc định `"all"`, còn giá trị không hợp lệ thì
+ * ghi cảnh báo và trả `null` để chặn tự động trả lời tin nhắn nhóm.
+ */
+function resolveGroupReplyConfig(
+  raw: unknown,
+  zaloUid: string,
+): ZaloPersonalGroupReplyConfig | null | undefined {
+  if (raw === null || raw === undefined) {
+    return
+  }
+  const parsed = zaloPersonalGroupReplyConfigSchema.safeParse(raw)
+  if (!parsed.success) {
+    logger.warn(
+      { err: parsed.error, zaloUid },
+      "Invalid Zalo Personal groupReplyConfig; suppressing group auto-reply",
+    )
+    return null
+  }
+  return parsed.data
+}
+
 export const receiveMessage = ({
   ctx,
   data,
 }: {
-  ctx: Context<ZaloPersonalAuthValue>
+  ctx: Context<ZaloPersonalAuthValue, { groupReplyConfig?: unknown }>
   data: {
     integrationType: string
     integrationIdentifier: string
@@ -191,6 +218,17 @@ export const receiveMessage = ({
     ...(avatar ? { avatar } : {}),
   }
 
+  const zaloUid = ctx.auth?.zaloUid ?? payload.zaloUid
+  const groupReplyConfig = resolveGroupReplyConfig(
+    ctx.integrationDetail?.groupReplyConfig,
+    zaloUid,
+  )
+  const isGroupAutoReplyBlocked =
+    !(payload.isSelf || payload.isHistorySync) &&
+    (groupReplyConfig === null
+      ? payload.threadType === "group"
+      : !shouldProcessGroupMessage(payload, groupReplyConfig))
+
   return Promise.resolve({
     message: incomingMessage,
     contact,
@@ -200,14 +238,10 @@ export const receiveMessage = ({
     ...(payload.timestamp > 0
       ? { occurredAt: new Date(payload.timestamp) }
       : {}),
-    // Store only: a history import and an echo of the account's own message
-    // both persist the row and nothing else. In particular a self message
-    // must never start a keyword/flow/bot reply, and creating a contact from
-    // it must not fire `newContact` triggers. Only the import is historical
-    // evidence: a live self echo still counts as staff activity happening now.
-    ...(payload.isHistorySync || payload.isSelf
+    ...(payload.isHistorySync || payload.isSelf || isGroupAutoReplyBlocked
       ? { suppressAutomation: true }
       : {}),
     ...(payload.isHistorySync ? { isHistoryIngest: true } : {}),
+    ...(isGroupAutoReplyBlocked ? { isQuietDelivery: true } : {}),
   })
 }
