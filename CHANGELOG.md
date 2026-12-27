@@ -12,6 +12,16 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-27
+
+### Changed
+
+- Merge pull request #92 from hvantoan/beta ([`51eb333`](https://github.com/hvantoan/ChatbotX/commit/51eb333))
+
+### Fixed
+
+- **conversations**: reply immediately to unreplied messages on bot enable (#91) ([`609a777`](https://github.com/hvantoan/ChatbotX/commit/609a777))
+
 ## [2.12.0] - 2026-12-27
 
 ### Added
