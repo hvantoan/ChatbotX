@@ -573,6 +573,10 @@ export const createOutgoing = async (props: {
         draftId: parsedInput.aiDraftResolution.draftId,
         status: parsedInput.aiDraftResolution.status,
         sentMessageId: message.id,
+        sentText:
+          "text" in parsedInput && typeof parsedInput.text === "string"
+            ? parsedInput.text
+            : undefined,
         resolvedAt: now,
       })
     } catch (error) {

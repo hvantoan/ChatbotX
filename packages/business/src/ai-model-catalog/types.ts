@@ -1,7 +1,10 @@
+import type { WorkspaceAiModelCapabilities } from "@inboxos.io/database/partials"
+
 /** One model row as the picker shows it. */
 export type StoredAiModel = {
   id: string
   label?: string
+  capabilities?: WorkspaceAiModelCapabilities
 }
 
 /**

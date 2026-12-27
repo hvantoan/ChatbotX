@@ -89,12 +89,18 @@ export function UpdateWorkspaceBasicForm({
             >
               <div className="flex gap-x-2">
                 <Input
-                  className="flex-1"
-                  defaultValue={workspace.id}
+                  className="min-w-0 flex-1 font-mono text-xs tabular-nums"
                   disabled
+                  readOnly
+                  value={workspace.id}
                 />
-                <Button onClick={() => onCopy(workspace.id)} size={"icon"}>
-                  <CopyIcon />
+                <Button
+                  onClick={() => onCopy(workspace.id)}
+                  size="icon"
+                  type="button"
+                  variant="outline"
+                >
+                  <CopyIcon className="size-4" />
                 </Button>
               </div>
             </SettingRow>
@@ -102,15 +108,18 @@ export function UpdateWorkspaceBasicForm({
             <SettingRow description={""} label={t("fields.userId.label")}>
               <div className="flex gap-x-2">
                 <Input
-                  className="flex-1"
-                  defaultValue={session?.data?.user.id}
+                  className="min-w-0 flex-1 font-mono text-xs tabular-nums"
                   disabled
+                  readOnly
+                  value={session?.data?.user.id ?? ""}
                 />
                 <Button
                   onClick={() => onCopy(session?.data?.user.id ?? "")}
-                  size={"icon"}
+                  size="icon"
+                  type="button"
+                  variant="outline"
                 >
-                  <CopyIcon />
+                  <CopyIcon className="size-4" />
                 </Button>
               </div>
             </SettingRow>
@@ -136,10 +145,21 @@ export function UpdateWorkspaceBasicForm({
               </div>
             </SettingRow>
 
-            <div className="flex justify-start">
+            <div className="flex items-center justify-end gap-2 border-border border-t pt-4">
+              {form.formState.isDirty && (
+                <Button
+                  onClick={() => form.reset()}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("actions.cancel")}
+                </Button>
+              )}
               <Button
                 disabled={
-                  !form.formState.isValid || form.formState.isSubmitting
+                  !(form.formState.isDirty && form.formState.isValid) ||
+                  form.formState.isSubmitting
                 }
                 size="sm"
                 type="submit"
@@ -147,7 +167,7 @@ export function UpdateWorkspaceBasicForm({
                 {form.formState.isSubmitting && (
                   <Loader2Icon className="animate-spin" />
                 )}
-                {t("actions.confirm")}
+                {t("actions.save")}
               </Button>
             </div>
           </form>

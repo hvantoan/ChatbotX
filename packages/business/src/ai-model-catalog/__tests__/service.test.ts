@@ -91,7 +91,7 @@ describe("AiModelCatalogService", () => {
     expect(mocks.assertPublicUrl).not.toHaveBeenCalled()
   })
 
-  test("Gemini drops models that cannot generate content", async () => {
+  test("Gemini includes embedding models tagged with role embedding", async () => {
     mocks.findGemini.mockResolvedValue({ auth: {}, encryptedAuth: null })
     request().mockResolvedValue(
       jsonResponse({
@@ -105,6 +105,10 @@ describe("AiModelCatalogService", () => {
             name: "models/text-embedding-004",
             supportedGenerationMethods: ["embedContent"],
           },
+          {
+            name: "models/unsupported-model",
+            supportedGenerationMethods: ["countTokens"],
+          },
         ],
       }),
     )
@@ -116,6 +120,11 @@ describe("AiModelCatalogService", () => {
 
     expect(result.models).toEqual([
       { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+      {
+        id: "text-embedding-004",
+        label: undefined,
+        capabilities: { role: "embedding" },
+      },
     ])
   })
 

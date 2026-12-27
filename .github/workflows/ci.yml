@@ -164,10 +164,10 @@ jobs:
           server-port: 0
 
       # Comment policy on just this pull request's added lines. The base is the
-      # PR's real target, not `origin/main` as in the local `pnpm lint` run.
+      # PR's real target, not `origin/beta` as in the local `pnpm lint` run.
       # Pull requests are the only event with a base: `workflow_call`
-      # (release.yml) and `workflow_dispatch` have none, and `pnpm lint`'s
-      # `--diff origin/main` is an empty diff for a tag cut from main.
+      # (release.yml) and `workflow_dispatch` have none; `pnpm lint` still runs
+      # its own `--diff origin/beta` check.
       - name: Check comment policy
         if: github.event_name == 'pull_request'
         env:

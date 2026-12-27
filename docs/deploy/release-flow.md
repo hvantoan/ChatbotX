@@ -1,9 +1,12 @@
-# Release flow: version bump, `stg`, production
+# Release flow: version bump, `beta`, `stg`, production
 
-A merge to `main` **is** a release. Nothing is tagged by hand, no one edits a
-version in a pull request, and `stg` is a real branch that always points at the
-newest release commit. Production never follows a branch: it pins an explicit
-`vX.Y.Z` image tag and a rollback is "name the previous tag".
+`beta` is the repository's default integration branch: feature and fix PRs
+target `beta`. Once a version is verified stable on `beta`, promote it with a
+PR from `beta` to `main`; a merge to `main` **is** a release. Nothing is tagged
+by hand, no one edits a version in a pull request, and `stg` is a real branch
+that always points at the newest release commit. Production never follows a
+branch: it pins an explicit `vX.Y.Z` image tag and a rollback is "name the
+previous tag".
 
 Workflow: [`.github/workflows/auto-release.yml`](../../.github/workflows/auto-release.yml).
 Resolver: [`scripts/release/lib.mjs`](../../scripts/release/lib.mjs) (pure
@@ -13,7 +16,11 @@ logic, unit-tested in `scripts/release/__tests__/`).
 
 ```mermaid
 flowchart TD
-  PR["PR to main<br/>ci.yml: lint, types, 8 test shards"] --> MERGE["merge to main"]
+  PRB["PR to beta (default branch)<br/>ci.yml: lint, types, 8 test shards"] --> MERGEB["merge to beta"]
+  MERGEB --> BETAIMG["release.yml<br/>:beta images + beta stack"]
+  BETAIMG --> STABLE{"verified stable on beta?"}
+  STABLE -- yes --> PR["promotion PR beta -> main"]
+  PR --> MERGE["merge to main"]
   MERGE --> GATE["auto-release.yml<br/>check job = ci.yml"]
   MERGE --> GUARD{"head commit says<br/>'chore(release):' or '[skip ci]'?"}
   GUARD -- yes --> STOPLOOP["stop (loop guard)"]
@@ -38,8 +45,8 @@ flowchart TD
   PROD -- "rollback" --> PINOLD["set the previous vX.Y.Z<br/>pull, up -d"]
 ```
 
-`release.yml` keeps its three entry points unchanged (`v*` tag → versioned
-image + `latest`, `main` → `:main`, `stg` → `:stg`). The release commit carries
+`release.yml` has four entry points (`v*` tag → versioned image + `latest`,
+`main` → `:main`, `stg` → `:stg`, `beta` → `:beta`). The release commit carries
 `[skip ci]`, so `:main` lags the tag by exactly that commit; `:main` is a
 convenience tag, never a deployment target.
 
@@ -134,6 +141,59 @@ STACK_IMAGE_TAG=stg ./scripts/stack-up.sh --stg
 preferred over `--build` because the four images need ~16 GB to compile. A
 staging deploy names no version: it follows `:stg`, which the release just
 moved.
+
+## `beta`: dev/test environment
+
+`beta` is the repository's default branch and a long-lived integration branch
+for the dev/test stack on server 96 (`192.168.1.96`, managed from the local
+Coolify at `http://localhost:8000`). Feature and fix PRs target `beta`; it is
+independent of `main`: merge PRs into `beta` to test code before a release, and
+nothing reaches production from it.
+
+1. A merge into `beta` runs `ci.yml` (quality gate) then `release.yml` builds
+   and pushes all six images as `:beta`.
+2. Coolify project `InboxOS Beta`, service `inboxos-beta` on server `runner96`
+   runs a copy of `infas/docker-compose.prod.yml` with the five app images
+   pinned to `ghcr.io/hvantoan/inboxos-*:beta`, a fresh database/volumes, and
+   its own `.env` (including `NEXT_PUBLIC_BUILDER_URL` and `BETTER_AUTH_URL` =
+   `http://inboxos-beta.192.168.1.96.sslip.io:3000`).
+3. That service includes a `watchtower` container with
+   `WATCHTOWER_LABEL_ENABLE=true` and `WATCHTOWER_SCOPE=inboxos-beta`. The five
+   app containers carry the matching watchtower labels, so Watchtower polls
+   GHCR every 60 seconds and restarts them when `:beta` changes.
+4. Entry point: nginx in the stack on port 3000 proxies `/` to `builder:3000`
+   and `/ws` to `realtime:1999`. It resolves those names through Docker's
+   embedded DNS with a 10-second cache, so Watchtower replacing a container
+   cannot leave nginx on a stale IP. RustFS is published on port 9200 for
+   browser uploads; `NEXT_PUBLIC_STORAGE_URL` is `http://192.168.1.96:9200/chatbotx`.
+5. The builder runs with `RUN_DB_MIGRATE=true`, so pending migrations apply on
+   every start. `inboxos-mcp:beta` is published by CI but is not part of this
+   stack.
+6. `builder` sets `HOSTNAME=0.0.0.0` so Next.js binds every interface.
+   Watchtower copies a container's environment when it recreates it, so Docker's
+   default `HOSTNAME` (the old container ID) would otherwise leave Next.js
+   listening on an address that no longer matches the replaced container.
+
+Rollback: revert the offending PR on `beta` and let the next merge publish a
+new `:beta` image, or pin the affected service to an earlier `:beta` digest in
+the service compose and redeploy; because `:beta` is a moving tag, production
+is never pointed at it.
+
+### Promote a stable beta to main
+
+`main` is release-only. After verifying the beta stack, open a PR from `beta`
+to `main` and merge it to cut the next release. Do not open feature PRs against
+`main` or promote unverified work.
+
+```bash
+gh pr create --base main --head beta \
+  --title 'chore(beta): promote stable beta to main' \
+  --body 'Promote verified stable beta to main.'
+```
+
+The promotion PR title must be conventional, must **not** start with
+`chore(release):`, and must not contain `[skip ci]` — those gate the
+auto-release loop guard.
 
 ## Production: pinned version tags
 

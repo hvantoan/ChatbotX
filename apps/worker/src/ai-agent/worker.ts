@@ -1,3 +1,4 @@
+import { masterAgentService } from "@inboxos.io/business"
 import { runWithWebhookExecutionContext } from "@inboxos.io/events/context"
 import {
   AIJobAction,
@@ -13,6 +14,7 @@ import {
 import type { Job } from "bullmq"
 import { normalizeError } from "universal-error-normalizer"
 import { z } from "zod"
+import { handleAiStyleLearnDraft } from "../ai-style/learn-draft"
 import { env } from "../env"
 import { processHandoffReentry } from "../integration/handlers/ai-agent-actions/handoff-reentry"
 import { processAutomatedResponse } from "../integration/handlers/automated-response"
@@ -142,6 +144,9 @@ function startAIAgentWorker() {
             case AIJobAction.processMasterAgent:
               await processMasterAgent(jobData.data)
               return
+            case AIJobAction.aiStyleLearnDraft:
+              await handleAiStyleLearnDraft(jobData.data)
+              return
             default: {
               const _exhaustive: never = jobData
               logger.warn(
@@ -213,6 +218,38 @@ function startAIAgentWorker() {
           workspaceId,
           error: err,
         })
+
+        if (
+          parsedJobData.data.type === AIJobAction.processMasterAgent &&
+          workspaceId
+        ) {
+          try {
+            await masterAgentService.completeTurn({
+              workspaceId,
+              messageId: parsedJobData.data.data.messageId,
+              content: "",
+              status: "failed",
+              trace: {
+                messages: [],
+                steps: [],
+                durationMs: job.timestamp
+                  ? Math.max(0, Date.now() - job.timestamp)
+                  : null,
+                errors: [{ message: normalizeError(err).message }],
+              },
+            })
+          } catch (markError) {
+            logger.error(
+              {
+                err: normalizeError(markError),
+                jobId: job.id,
+                messageId: parsedJobData.data.data.messageId,
+                workspaceId,
+              },
+              "Failed to mark master-agent turn as failed",
+            )
+          }
+        }
       },
     },
   )

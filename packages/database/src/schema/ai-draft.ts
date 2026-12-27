@@ -101,11 +101,16 @@ export const aiDraftModel = pgTable(
       table.conversationId,
       table.triggerMessageId,
     ),
-    // The conversation's pending drafts (inbox badge, suggestion list).
     index("AIDraft_workspaceId_conversationId_status_idx").on(
       table.workspaceId,
       table.conversationId,
       table.status,
+    ),
+    index("AIDraft_workspaceId_status_createdAt_idx").on(
+      table.workspaceId,
+      table.status,
+      table.createdAt.desc(),
+      table.id.desc(),
     ),
     // Conversation delete cascades look up children by `conversationId` alone;
     // neither index above leads with it.

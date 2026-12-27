@@ -4,6 +4,7 @@ import {
   db,
   eq,
   gt,
+  gte,
   inArray,
   lt,
   sql,
@@ -13,7 +14,11 @@ import type {
   AiDraftSkipReason,
   AiDraftStatus,
 } from "../../partials"
-import { aiDraftModel } from "../../schema"
+import {
+  aiDraftModel,
+  contactInboxModel,
+  conversationModel,
+} from "../../schema"
 import type { AiDraftModel } from "../../types"
 
 export type UpsertAiDraftInput = {
@@ -108,7 +113,18 @@ export const aiDraftRepository = {
     return row ?? null
   },
 
-  /** One pending draft, for an authorization check before resolving it. */
+  async findById(
+    input: { workspaceId: string; draftId: string },
+    tx: DatabaseClient = db,
+  ): Promise<AiDraftModel | null> {
+    const [row] = await tx
+      .select()
+      .from(aiDraftModel)
+      .where(draftScope(input))
+      .limit(1)
+    return row ?? null
+  },
+
   async findPendingById(
     input: { workspaceId: string; draftId: string },
     tx: DatabaseClient = db,
@@ -349,5 +365,193 @@ export const aiDraftRepository = {
       .orderBy(sql`${aiDraftModel.createdAt} DESC`)
       .limit(1)
     return row?.id ?? null
+  },
+
+  /**
+   * Cập nhật lại nội dung của một draft đang `pending` với optimistic concurrency
+   * (`expectedUpdatedAt`) để `regenerate` không bao giờ ghi đè bản trợ lý đang sửa hoặc vừa gửi.
+   */
+  async replacePendingContent(
+    input: {
+      workspaceId: string
+      draftId: string
+      content: string
+      aiAgentId?: string | null
+      expectedUpdatedAt?: Date
+    },
+    tx: DatabaseClient = db,
+  ): Promise<AiDraftModel | null> {
+    const [row] = await tx
+      .update(aiDraftModel)
+      .set({
+        content: input.content,
+        updatedAt: new Date(),
+        ...(input.aiAgentId === undefined
+          ? {}
+          : { aiAgentId: input.aiAgentId }),
+      })
+      .where(
+        and(
+          draftScope(input),
+          eq(aiDraftModel.status, "pending"),
+          input.expectedUpdatedAt
+            ? eq(aiDraftModel.updatedAt, input.expectedUpdatedAt)
+            : undefined,
+        ),
+      )
+      .returning()
+    return row ?? null
+  },
+
+  /**
+   * Danh sách draft toàn workspace (có thể lọc theo `status`, `inboxId`, `channelType`)
+   * dùng index `AIDraft_workspaceId_status_createdAt_idx`.
+   */
+  async listByWorkspace(
+    input: {
+      workspaceId: string
+      status?: AiDraftStatus
+      inboxId?: string
+      assignedUserId?: string
+      assignedInboxTeamIds?: string[]
+      restrictToAssigned?: boolean
+      limit?: number
+      offset?: number
+    },
+    tx: DatabaseClient = db,
+  ): Promise<
+    Array<{
+      draft: AiDraftModel
+      conversationId: string
+      contactInboxId: string
+      inboxId: string
+      assignedUserId: string | null
+      assignedInboxTeamId: string | null
+    }>
+  > {
+    const limit = Math.max(1, Math.min(input.limit ?? 30, 100))
+    const offset = Math.max(0, input.offset ?? 0)
+    const canonicalContactInbox = tx
+      .selectDistinctOn([contactInboxModel.contactId], {
+        id: contactInboxModel.id,
+        contactId: contactInboxModel.contactId,
+        inboxId: contactInboxModel.inboxId,
+      })
+      .from(contactInboxModel)
+      .orderBy(
+        contactInboxModel.contactId,
+        sql`${contactInboxModel.lastMessageAt} DESC NULLS LAST`,
+        sql`${contactInboxModel.id} DESC`,
+      )
+      .as("canonical_ci")
+
+    let scopeCond: ReturnType<typeof eq> | ReturnType<typeof sql> | undefined
+    if (input.restrictToAssigned && input.assignedUserId) {
+      scopeCond =
+        input.assignedInboxTeamIds && input.assignedInboxTeamIds.length > 0
+          ? sql`(${conversationModel.assignedUserId} = ${input.assignedUserId} OR ${inArray(conversationModel.assignedInboxTeamId, input.assignedInboxTeamIds)})`
+          : eq(conversationModel.assignedUserId, input.assignedUserId)
+    }
+
+    const rows = await tx
+      .select({
+        draft: aiDraftModel,
+        conversationId: conversationModel.id,
+        contactInboxId: canonicalContactInbox.id,
+        inboxId: canonicalContactInbox.inboxId,
+        assignedUserId: conversationModel.assignedUserId,
+        assignedInboxTeamId: conversationModel.assignedInboxTeamId,
+      })
+      .from(aiDraftModel)
+      .innerJoin(
+        conversationModel,
+        and(
+          eq(conversationModel.id, aiDraftModel.conversationId),
+          eq(conversationModel.workspaceId, input.workspaceId),
+        ),
+      )
+      .innerJoin(
+        canonicalContactInbox,
+        eq(canonicalContactInbox.contactId, conversationModel.contactId),
+      )
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          input.status ? eq(aiDraftModel.status, input.status) : undefined,
+          input.inboxId
+            ? eq(canonicalContactInbox.inboxId, input.inboxId)
+            : undefined,
+          scopeCond,
+        ),
+      )
+      .orderBy(
+        sql`${aiDraftModel.createdAt} DESC`,
+        sql`${aiDraftModel.id} DESC`,
+      )
+      .limit(limit)
+      .offset(offset)
+    return rows
+  },
+
+  /** Thống kê số lượng draft theo trạng thái cho workspace hoặc một `inboxId` trong khoảng ngày. */
+  async getApprovalStatsByInbox(
+    input: {
+      workspaceId: string
+      inboxId?: string | null
+      since: Date
+    },
+    tx: DatabaseClient = db,
+  ): Promise<{
+    pending: number
+    used: number
+    edited: number
+    skipped: number
+  }> {
+    const canonicalContactInbox = tx
+      .selectDistinctOn([contactInboxModel.contactId], {
+        contactId: contactInboxModel.contactId,
+        inboxId: contactInboxModel.inboxId,
+      })
+      .from(contactInboxModel)
+      .orderBy(
+        contactInboxModel.contactId,
+        sql`${contactInboxModel.lastMessageAt} DESC NULLS LAST`,
+        sql`${contactInboxModel.id} DESC`,
+      )
+      .as("canonical_ci")
+
+    const rows = await tx
+      .select({
+        status: aiDraftModel.status,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(aiDraftModel)
+      .innerJoin(
+        conversationModel,
+        and(
+          eq(conversationModel.id, aiDraftModel.conversationId),
+          eq(conversationModel.workspaceId, input.workspaceId),
+        ),
+      )
+      .innerJoin(
+        canonicalContactInbox,
+        eq(canonicalContactInbox.contactId, conversationModel.contactId),
+      )
+      .where(
+        and(
+          eq(aiDraftModel.workspaceId, input.workspaceId),
+          gte(aiDraftModel.createdAt, input.since),
+          input.inboxId
+            ? eq(canonicalContactInbox.inboxId, input.inboxId)
+            : undefined,
+        ),
+      )
+      .groupBy(aiDraftModel.status)
+
+    const counts = { pending: 0, used: 0, edited: 0, skipped: 0 }
+    for (const row of rows) {
+      counts[row.status] = Number(row.count)
+    }
+    return counts
   },
 }

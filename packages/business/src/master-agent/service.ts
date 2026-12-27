@@ -56,6 +56,7 @@ const SESSION_MESSAGE_LIMIT = 200
 const SESSION_PENDING_ACTION_LIMIT = 50
 const SESSION_LIST_DEFAULT_LIMIT = 20
 const SESSION_LIST_MAX_LIMIT = 50
+export const MASTER_AGENT_PENDING_TURN_TIMEOUT_MS = 180_000
 
 /** A pending action lives at most this long before it expires lazily. */
 export const MASTER_AGENT_PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000
@@ -472,6 +473,7 @@ class MasterAgentService {
     }
 
     await this.expireStalePendingActions(input.workspaceId)
+    await this.expireStalePendingTurns(input.workspaceId, input.sessionId, rows)
 
     const actionRows = await db.query.masterAgentPendingActionModel.findMany({
       where: {
@@ -1124,6 +1126,86 @@ class MasterAgentService {
           lt(masterAgentPendingActionModel.expiresAt, new Date()),
         ),
       )
+  }
+
+  /**
+   * Đánh dấu các lượt trả lời của assistant bị kẹt `pending` quá
+   * `MASTER_AGENT_PENDING_TURN_TIMEOUT_MS` sang `failed` để UI không poll vô hạn
+   * khi worker chết hoặc job bị stall.
+   */
+  private async expireStalePendingTurns(
+    workspaceId: string,
+    sessionId: string,
+    rows: Array<{
+      id: string
+      role: string
+      status: MasterAgentMessageStatus
+      createdAt: Date
+    }>,
+  ): Promise<void> {
+    const cutoff = new Date(Date.now() - MASTER_AGENT_PENDING_TURN_TIMEOUT_MS)
+    const staleIds = rows
+      .filter(
+        (row) =>
+          row.role === masterAgentMessageRoles.enum.assistant &&
+          row.status === masterAgentMessageStatuses.enum.pending &&
+          row.createdAt < cutoff,
+      )
+      .map((row) => row.id)
+
+    if (staleIds.length === 0) {
+      return
+    }
+
+    const updated = await db
+      .update(masterAgentMessageModel)
+      .set({ status: masterAgentMessageStatuses.enum.failed })
+      .where(
+        and(
+          eq(masterAgentMessageModel.workspaceId, workspaceId),
+          eq(masterAgentMessageModel.sessionId, sessionId),
+          eq(
+            masterAgentMessageModel.role,
+            masterAgentMessageRoles.enum.assistant,
+          ),
+          eq(
+            masterAgentMessageModel.status,
+            masterAgentMessageStatuses.enum.pending,
+          ),
+          lt(masterAgentMessageModel.createdAt, cutoff),
+        ),
+      )
+      .returning({ id: masterAgentMessageModel.id })
+
+    if (updated.length === 0) {
+      return
+    }
+
+    const timeoutTrace = buildMasterAgentTurnTrace({
+      messages: [],
+      steps: [],
+      errors: [{ message: "Turn timed out before completing." }],
+    })
+    await db
+      .insert(masterAgentTurnTraceModel)
+      .values(
+        updated.map((row) => ({
+          workspaceId,
+          sessionId,
+          messageId: row.id,
+          trace: timeoutTrace,
+        })),
+      )
+      .onConflictDoNothing({
+        target: masterAgentTurnTraceModel.messageId,
+      })
+
+    const updatedIds = new Set(updated.map((row) => row.id))
+    for (const row of rows) {
+      if (updatedIds.has(row.id)) {
+        row.status = masterAgentMessageStatuses.enum.failed
+      }
+    }
   }
 }
 

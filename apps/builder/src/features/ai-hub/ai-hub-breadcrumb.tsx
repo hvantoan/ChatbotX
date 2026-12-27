@@ -38,6 +38,11 @@ export function AITab() {
           href: `/space/${workspaceId}/ai-mcp-servers`,
           isActive: activeTab === "ai-mcp-servers",
         },
+        {
+          label: t("aiStyle.tabLabel"),
+          href: `/space/${workspaceId}/ai-style`,
+          isActive: activeTab === "ai-style",
+        },
       ]}
     />
   )

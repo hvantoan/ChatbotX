@@ -11,7 +11,9 @@ import { aiFunctionRelations } from "./ai-function"
 import { aiHandoverBulkRunRelations } from "./ai-handover-bulk-run"
 import { aiHandoverSettingsRelations } from "./ai-handover-settings"
 import { aiMCPServerRelations } from "./ai-mcp-server"
+import { aiMemoryEntryRelations } from "./ai-memory-entry"
 import { aiPauseSettingsRelations } from "./ai-pause-settings"
+import { aiStyleProfileRelations } from "./ai-style-profile"
 import {
   analyticsAgentResponseEventRelations,
   analyticsBotMessageEventRelations,
@@ -199,6 +201,7 @@ import { whatsappSignupSessionRelations } from "./whatsapp-signup-session"
 import { workingHoursRelations } from "./working-hours"
 import { workspaceRelations } from "./workspace"
 import { workspaceAiDefaultsRelations } from "./workspace-ai-defaults"
+import { workspaceAiModelRelations } from "./workspace-ai-model"
 import { workspaceApiTokenRelations } from "./workspace-api-token"
 import { workspaceBotMessageUsageRelations } from "./workspace-bot-message-usage"
 import { workspaceDeletionRecordRelations } from "./workspace-deletion-record"
@@ -228,6 +231,7 @@ export const relations = {
   ...userRelations,
   ...workspaceRelations,
   ...workspaceAiDefaultsRelations,
+  ...workspaceAiModelRelations,
   ...workspaceApiTokenRelations,
   ...workspaceBotMessageUsageRelations,
   ...workspaceDeletionRecordRelations,
@@ -277,7 +281,9 @@ export const relations = {
   ...aiHandoverBulkRunRelations,
   ...aiHandoverSettingsRelations,
   ...aiDraftRelations,
+  ...aiMemoryEntryRelations,
   ...aiPauseSettingsRelations,
+  ...aiStyleProfileRelations,
   ...messengerMessageTemplateRelations,
   ...integrationWebchatRelations,
   ...integrationZaloRelations,

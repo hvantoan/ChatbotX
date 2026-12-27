@@ -1,3 +1,4 @@
+import { buildRuntimeStyleContext } from "@inboxos.io/ai/style-learning"
 import {
   type AiPauseState,
   aiAgentService,
@@ -19,6 +20,7 @@ import { isBotMessageQuotaReached } from "../../../lib/is-bot-message-quota-reac
 import { logger } from "../../../lib/logger"
 import type { BeforeProviderRetryDecision } from "../shared/provider-retry"
 import { generateAIReplyText } from "./replies"
+import { containsBotSelfDisclosure } from "./sales-guard"
 import { resolveReplyTurnState } from "./turn-state"
 
 // Re-exported for the inbound path, which gates both AI call sites on one
@@ -149,6 +151,22 @@ export async function composePausedDraft(input: {
       override: aiAgentProviderModels.parse(aiAgent.models),
     })
     const context = await input.buildMessages(models)
+    const lastCustomerMessage = [...context.messages]
+      .reverse()
+      .find((m) => m.role === "user")
+    const lastCustomerText =
+      typeof lastCustomerMessage?.content === "string"
+        ? lastCustomerMessage.content
+        : ""
+    const styleContext = await buildRuntimeStyleContext({
+      workspaceId,
+      inboxId: input.contactInbox.inboxId,
+      lastCustomerText,
+    })
+    const untrustedReferenceMessages: ModelMessage[] =
+      styleContext.untrustedReferenceJson
+        ? [{ role: "user", content: styleContext.untrustedReferenceJson }]
+        : []
 
     const generated = await generateAIReplyText({
       conversation,
@@ -157,8 +175,8 @@ export async function composePausedDraft(input: {
       summary: context.summary,
       aiAgent,
       providers: models,
-      // A suggestion whose turn already got one (or whose bot was switched off)
-      // must not spend another 90s of retries on a stale question.
+      extraSystemPrompt: styleContext.extraSystemPrompt || undefined,
+      untrustedReferenceMessages,
       beforeProviderRetry: async () =>
         await resolveDraftRetryDecision({
           conversationId,
@@ -172,6 +190,12 @@ export async function composePausedDraft(input: {
         "[ai-pause] no suggestion composed: every provider returned no text",
       )
       return { status: "skipped", code: "empty_completion" }
+    }
+    if (containsBotSelfDisclosure(generated.text)) {
+      logger.warn(
+        { conversationId, workspaceId, triggerMessageId, reason },
+        "[ai-pause] draft flagged for bot self-disclosure",
+      )
     }
 
     // Only the latest customer turn keeps a pending suggestion. The check,

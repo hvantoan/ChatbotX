@@ -56,6 +56,11 @@ export function UpdateWorkspaceAdvancedForm({
       label: t(`fields.defaultReplyFrequency.options.${frequency}`),
     }),
   )
+  const countryOptions = allCountryOptions.map((option) =>
+    option.value === UNKNOWN_COUNTRY
+      ? { ...option, label: t("fields.targetCountry.unknown") }
+      : option,
+  )
 
   const { form, handleSubmitWithAction } = useHookFormAction(
     updateWorkspaceAdvancedAction.bind(null, workspace.id),
@@ -146,7 +151,7 @@ export function UpdateWorkspaceAdvancedForm({
               <ComboboxField
                 emptyText={t("actions.noRecordFound")}
                 name="targetCountry"
-                options={allCountryOptions}
+                options={countryOptions}
                 placeholder={t("actions.pleaseSelect")}
               />
             </SettingRow>
@@ -197,10 +202,21 @@ export function UpdateWorkspaceAdvancedForm({
               <SwitchField className="mt-1.5" name="capiLimitedDataUse" />
             </SettingRow>
 
-            <div className="mt-4 flex flex-start">
+            <div className="flex items-center justify-end gap-2 border-border border-t pt-4">
+              {form.formState.isDirty && (
+                <Button
+                  onClick={() => form.reset()}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("actions.cancel")}
+                </Button>
+              )}
               <Button
                 disabled={
-                  !form.formState.isValid || form.formState.isSubmitting
+                  !(form.formState.isDirty && form.formState.isValid) ||
+                  form.formState.isSubmitting
                 }
                 size="sm"
                 type="submit"
@@ -208,7 +224,7 @@ export function UpdateWorkspaceAdvancedForm({
                 {form.formState.isSubmitting && (
                   <Loader2Icon className="animate-spin" />
                 )}
-                {t("actions.confirm")}
+                {t("actions.save")}
               </Button>
             </div>
           </form>

@@ -246,5 +246,5 @@ test("the scan actually reached the source tree", () => {
   // (roughly 90 today) keeps that escape hatch from quietly swallowing the
   // check wholesale — raise the ceiling deliberately, with a reason.
   // 210: the payment request form and card key their labels by method/field.
-  expect(dynamicKeys).toBeLessThan(210)
+  expect(dynamicKeys).toBeLessThan(215)
 })

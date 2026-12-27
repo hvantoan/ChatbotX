@@ -144,6 +144,7 @@ describe("AiDraftPanel", () => {
     expect(onUse).toHaveBeenCalledWith(
       "Chào anh, em có thể giúp gì ạ?",
       "draft-1",
+      "Chào anh, em có thể giúp gì ạ?",
     )
     expect(clientMocks.markDraft).not.toHaveBeenCalled()
   })

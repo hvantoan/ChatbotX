@@ -11,19 +11,16 @@ type SettingRowProps = {
 export const SettingRow = (props: SettingRowProps) => {
   const { label, description, children } = props
   return (
-    // A four-column split is unreadable on a phone: label, control and
-    // description each end up a sliver wide. Stack them instead, and restore
-    // the desktop split from `md` up.
-    <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-4">
-      <div className="mt-2 flex flex-col gap-1.5">
+    <div className="grid grid-cols-1 items-start gap-3 py-3 md:grid-cols-12 md:gap-8">
+      <div className="flex flex-col gap-1 md:col-span-5">
         <Label>{label}</Label>
+        {description && (
+          <div className="wrap-break-words flex flex-col gap-1 text-muted-foreground text-xs leading-relaxed">
+            {description}
+          </div>
+        )}
       </div>
-      <div>{children}</div>
-      {description && (
-        <div className="wrap-break-words mt-1.5 flex flex-col gap-2 text-muted-foreground text-sm md:col-span-2">
-          {description}
-        </div>
-      )}
+      <div className="min-w-0 md:col-span-7">{children}</div>
     </div>
   )
 }

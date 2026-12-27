@@ -17,6 +17,8 @@ export type MasterAgentConfigModel =
   typeof schema.masterAgentConfigModel.$inferSelect
 export type WorkspaceAiDefaultsModel =
   typeof schema.workspaceAiDefaultsModel.$inferSelect
+export type WorkspaceAiModelModel =
+  typeof schema.workspaceAiModelModel.$inferSelect
 export type MasterAgentPendingActionModel =
   typeof schema.masterAgentPendingActionModel.$inferSelect
 export type MasterAgentMessageModel =
@@ -290,6 +292,8 @@ export type AiHandoverSettingsModel =
   typeof schema.aiHandoverSettingsModel.$inferSelect
 export type AiPauseSettingsModel =
   typeof schema.aiPauseSettingsModel.$inferSelect
+export type AiStyleProfileModel = typeof schema.aiStyleProfileModel.$inferSelect
+export type AiMemoryEntryModel = typeof schema.aiMemoryEntryModel.$inferSelect
 export type AiDraftModel = typeof schema.aiDraftModel.$inferSelect
 export type MessengerMessageTemplateModel =
   typeof schema.messengerMessageTemplateModel.$inferSelect

@@ -517,6 +517,10 @@ export type GenerateAIReplyProps = {
   beforeProviderRetry?: () => Promise<BeforeProviderRetryDecision>
   /** Test seam for CB-77's per-provider backoff; defaults to a real timer. */
   retrySleep?: (ms: number) => Promise<void>
+  /** Quy tắc phong cách L1/L2 tin cậy ghép vào system prompt trước policy chống injection. */
+  extraSystemPrompt?: string
+  /** Mẫu RAG không tin cậy bọc JSON envelope, chèn riêng dưới `role: "user"`. */
+  untrustedReferenceMessages?: ModelMessage[]
 }
 
 export type GeneratedAIReply = {
@@ -612,10 +616,18 @@ export async function generateAIReplyText(
         variables,
       })
     : ""
-  const systemPrompt = summary
-    ? `Conversation Context: ${summary}\n\n${baseSystemPrompt}`
+  const combinedSystemPrompt = props.extraSystemPrompt?.trim()
+    ? `${baseSystemPrompt}\n\n${props.extraSystemPrompt.trim()}`
     : baseSystemPrompt
+  const systemPrompt = summary
+    ? `Conversation Context: ${summary}\n\n${combinedSystemPrompt}`
+    : combinedSystemPrompt
   const guardedSystemPrompt = buildGenerateOnlyGuardedSystemPrompt(systemPrompt)
+  const effectiveMessages: ModelMessage[] =
+    props.untrustedReferenceMessages &&
+    props.untrustedReferenceMessages.length > 0
+      ? [...props.untrustedReferenceMessages, ...messages]
+      : messages
   const beforeProviderRetry = props.beforeProviderRetry
 
   for await (const attempt of attempts) {
@@ -643,7 +655,7 @@ export async function generateAIReplyText(
           const result = await streamText({
             model: modelConfig.model,
             instructions: guardedSystemPrompt,
-            messages,
+            messages: effectiveMessages,
             maxOutputTokens: aiAgent.maxOutputTokens,
             temperature: aiAgent.temperature,
             tools: {},

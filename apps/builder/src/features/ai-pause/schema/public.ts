@@ -356,6 +356,41 @@ export const listAiDraftsRequest = z.object({
     .describe("Maximum drafts to return. Defaults to 20, newest first."),
 })
 
+export const listAiDraftQueueRequest = z.object({
+  status: aiDraftStatuses
+    .optional()
+    .describe(
+      "Filter drafts by status (`pending`, `used`, `edited`, `skipped`).",
+    ),
+  inboxId: zodBigintAsString()
+    .optional()
+    .describe("Filter drafts by inbox id from `inboxes.list`."),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("Maximum number of drafts to return (1-100)."),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("Number of matching drafts to skip for pagination."),
+})
+
+export const aiDraftQueueItemSchema = z.object({
+  draft: aiDraftSchema,
+  conversationId: z.string(),
+  contactInboxId: z.string(),
+  inboxId: z.string(),
+})
+
+export const listAiDraftQueueResponse = z.object({
+  data: z.array(aiDraftQueueItemSchema),
+})
+
 export const listAiDraftsResponse = z.object({
   data: z.array(aiDraftSchema).describe("Pending drafts, newest first."),
 })

@@ -5,6 +5,7 @@ import { Button } from "@inboxos.io/ui/components/ui/button"
 import { Form } from "@inboxos.io/ui/components/ui/form"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon } from "lucide-react"
+import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { useEffect, useMemo, useRef } from "react"
 import { useForm } from "react-hook-form"
@@ -131,6 +132,22 @@ export function AiPauseWorkspaceSettingsCard({
             {settingsQuery.data?.isConfigured === false && (
               <> {t("notConfigured")}</>
             )}
+          </p>
+          <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
+            {t("copilotHint")}{" "}
+            <Link
+              className="font-medium text-primary hover:underline"
+              href={`/space/${workspaceId}/ai-style`}
+            >
+              {t("copilotStyleLink")}
+            </Link>
+            {" · "}
+            <Link
+              className="font-medium text-primary hover:underline"
+              href={`/space/${workspaceId}/inbox`}
+            >
+              {t("copilotInboxLink")}
+            </Link>
           </p>
         </div>
 

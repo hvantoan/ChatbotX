@@ -36,6 +36,7 @@ export const AIJobAction = {
   processStoryReplyAutomation: "processStoryReplyAutomation",
   processStoryMentionAutomation: "processStoryMentionAutomation",
   processMasterAgent: "processMasterAgent",
+  aiStyleLearnDraft: "aiStyleLearnDraft",
 } as const
 
 export const aiJobSummarizeConversationDataSchema = z.object({
@@ -192,6 +193,16 @@ const aiJobProcessMasterAgentSchema = z.object({
   }),
 })
 
+const aiJobStyleLearnDraftSchema = z.object({
+  type: z.literal(AIJobAction.aiStyleLearnDraft),
+  data: z.object({
+    workspaceId: z.string().min(1),
+    draftId: z.string().min(1),
+    resolution: z.enum(["used", "edited"]),
+    sentText: z.string().optional(),
+  }),
+})
+
 export const aiJobDataSchema = z.discriminatedUnion("type", [
   aiJobProcessFileSchema,
   aiJobProcessPendingEmbeddingSchema,
@@ -205,6 +216,7 @@ export const aiJobDataSchema = z.discriminatedUnion("type", [
   aiJobProcessStoryReplyAutomationSchema,
   aiJobProcessStoryMentionAutomationSchema,
   aiJobProcessMasterAgentSchema,
+  aiJobStyleLearnDraftSchema,
 ])
 
 export type AIJobData = z.infer<typeof aiJobDataSchema>
@@ -240,6 +252,9 @@ export type AIJobProcessStoryMentionAutomation = z.infer<
 export type AIJobProcessMasterAgent = z.infer<
   typeof aiJobProcessMasterAgentSchema
 >
+export type AIJobStyleLearnDraft = z.infer<typeof aiJobStyleLearnDraftSchema>
+
+export const AI_STYLE_LEARN_PRIORITY = AI_FILE_EMBEDDING_PRIORITY + 2
 
 export const aiAgentQueue = isNoRedisEnv()
   ? fakeQueue
