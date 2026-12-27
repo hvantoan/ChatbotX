@@ -15,6 +15,7 @@ import {
   type VirtuosoHandle,
 } from "react-virtuoso"
 import { toast } from "sonner"
+import { MediaLightboxDialog } from "../messages/components/media-lightbox-dialog"
 import { MessageBubble } from "../messages/components/message-bubble"
 import { MessageItem } from "../messages/components/message-item"
 import type { MessageResourceWithRelations } from "../messages/schema/resource"
@@ -103,6 +104,7 @@ export function WebchatMessageList() {
         }}
         ref={virtuosoRef}
       />
+      <MediaLightboxDialog />
     </div>
   )
 }

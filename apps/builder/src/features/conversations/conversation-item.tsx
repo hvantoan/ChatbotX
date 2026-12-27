@@ -296,7 +296,7 @@ export default function ConversationItem({
     <div className="relative w-full">
       <Button
         className={cn(
-          "h-auto w-full justify-center px-3 py-2 font-normal hover:bg-zinc-200 hover:text-foreground dark:hover:bg-muted",
+          "h-auto w-full justify-center px-2 py-2 font-normal hover:bg-zinc-200 hover:text-foreground dark:hover:bg-muted",
           isActive ? "bg-zinc-200 dark:bg-muted!" : "",
         )}
         onClick={() => {

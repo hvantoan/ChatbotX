@@ -81,14 +81,18 @@ export function ConversationListPane({
 
 export function MessageThreadPane({
   activeConversation,
+  isContactPanelOpen,
   isResolvingConversation,
   onBack,
   onOpenContact,
+  onToggleContactPanel,
   shouldShowEmptyState,
   workspaceId,
 }: PaneState & {
+  isContactPanelOpen?: boolean
   onBack?: () => void
   onOpenContact?: () => void
+  onToggleContactPanel?: () => void
   workspaceId: string
 }) {
   const t = useTranslations()
@@ -135,7 +139,12 @@ export function MessageThreadPane({
           className="flex h-full min-h-0 w-full flex-col"
           {...threadReadHandlers}
         >
-          <MessageHead onBack={onBack} onOpenContact={onOpenContact} />
+          <MessageHead
+            isContactPanelOpen={isContactPanelOpen}
+            onBack={onBack}
+            onOpenContact={onOpenContact}
+            onToggleContactPanel={onToggleContactPanel}
+          />
           {isConversationActive(activeConversation) && !isThreadOnStandby && (
             <Button
               className="shrink-0 rounded-none"
@@ -174,7 +183,9 @@ export function ContactDetailPane({
   isResolvingConversation,
   shouldShowEmptyState,
   workspaceId,
-}: PaneState & { workspaceId: string }) {
+}: PaneState & {
+  workspaceId: string
+}) {
   const t = useTranslations()
 
   return (

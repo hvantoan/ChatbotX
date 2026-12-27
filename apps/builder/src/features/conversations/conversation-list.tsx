@@ -124,7 +124,7 @@ export default function ConversationList({
   return (
     <Form {...form}>
       <form className="flex h-full min-h-0 flex-col">
-        <div className="mb-2 flex shrink-0 items-center gap-1">
+        <div className="mb-2 flex shrink-0 items-center gap-1 px-2 pt-2">
           <SelectField
             name="botCategory"
             options={[
@@ -172,7 +172,7 @@ export default function ConversationList({
             and overflow the pane by its own height. */}
         {showSearchInput && (
           <InputField
-            formItemClassName="mb-2 shrink-0"
+            formItemClassName="mb-2 shrink-0 px-2"
             name="keyword"
             placeholder={t("actions.search")}
             {...{
@@ -190,6 +190,7 @@ export default function ConversationList({
             the full list height. */}
         <div className="min-h-0 flex-1">
           <Virtuoso
+            className="scrollbar-thin-autohide"
             components={{
               List: ConversationListList,
               Footer: ConversationListFooter,
@@ -236,7 +237,10 @@ const ConversationListList: GridComponents["List"] = ({
   children,
   ...props
 }) => (
-  <div {...props} className="virtuoso-item-list flex flex-col gap-1">
+  <div
+    {...props}
+    className="virtuoso-item-list flex flex-col gap-1 px-1.5 pb-2"
+  >
     {children}
   </div>
 )

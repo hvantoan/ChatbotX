@@ -85,7 +85,7 @@ export default function DeleteContactDialog({
 
   return (
     <Dialog onOpenChange={setOpen} open={open}>
-      <DialogTrigger render={trigger} />
+      <DialogTrigger nativeButton={false} render={trigger} />
 
       <DialogContent className={"max-h-screen max-w-md"}>
         <DialogHeader>

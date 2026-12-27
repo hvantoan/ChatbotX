@@ -34,11 +34,15 @@ import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/call
  * than adjacent columns. On desktop both are omitted and nothing extra renders.
  */
 export default function MessageHead({
+  isContactPanelOpen,
   onBack,
   onOpenContact,
+  onToggleContactPanel,
 }: {
+  isContactPanelOpen?: boolean
   onBack?: () => void
   onOpenContact?: () => void
+  onToggleContactPanel?: () => void
 }) {
   const t = useTranslations()
   const workspaceId = useWorkspaceId()
@@ -181,7 +185,11 @@ export default function MessageHead({
           </Button>
         )}
         <ThreadControlPassButton conversation={activeConversation} />
-        <ConversationAction conversation={activeConversation} />
+        <ConversationAction
+          conversation={activeConversation}
+          isContactPanelOpen={isContactPanelOpen}
+          onToggleContactPanel={onToggleContactPanel}
+        />
       </div>
     )
   )

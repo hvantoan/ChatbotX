@@ -21,12 +21,16 @@ import UpdateContactSequenceField, {
 } from "../contact-sequences/update-contact-sequence-field"
 import { useThreadControl } from "../conversations/hooks/use-thread-control"
 import { ZaloPersonalMembersAccordionItem } from "../integration-zalo-personal/components/zalo-personal-group-members-panel"
+import {
+  fetchZaloPersonalGroupMembers,
+  zaloPersonalGroupMembersQueryKey,
+} from "../integration-zalo-personal/lib/group-members-query"
 import type { TagResource } from "../tags/schema/resource"
 import { ContactAdReferralsList } from "./components/contact-ad-referrals-list"
 import { ContactAppointmentsList } from "./components/contact-appointments-list"
 import { ContactThreadControlSection } from "./components/contact-thread-control-section"
 import UpdateContactTagField from "./components/update-contact-tag-field"
-import { ContactDetail } from "./contact-detail"
+import { ContactDetail, type ContactDetailGroupInfo } from "./contact-detail"
 import { useAutoRefreshContactProfile } from "./hooks/use-auto-refresh-contact-profile"
 import { contactDisplayName } from "./lib/contact-display-name"
 import type { GetContactResponse } from "./schema/query"
@@ -70,6 +74,8 @@ const SectionQueryState = ({
 
   return null
 }
+
+const ZALO_GROUP_MEMBERS_ACCORDION_KEY = "zaloGroupMembers"
 
 export const ContactInboxPanel = ({
   workspaceId,
@@ -128,6 +134,50 @@ export const ContactInboxPanel = ({
     setContactData,
     onProfileUpdated,
   })
+  const zaloGroupContactInbox = activeConversation?.contactInboxes?.find(
+    (contactInbox) =>
+      contactInbox.channel === "zalo_personal" &&
+      contactInbox.sourceId?.startsWith("group:"),
+  )
+  const zaloGroupId = zaloGroupContactInbox?.sourceId?.slice("group:".length)
+  const isZaloGroup = Boolean(zaloGroupContactInbox && zaloGroupId)
+
+  const groupMembersSummaryQuery = useQuery({
+    queryKey: zaloPersonalGroupMembersQueryKey(
+      workspaceId,
+      zaloGroupContactInbox?.inboxId ?? "",
+      zaloGroupId ?? "",
+    ),
+    queryFn: () =>
+      fetchZaloPersonalGroupMembers({
+        workspaceId,
+        inboxId: zaloGroupContactInbox?.inboxId ?? "",
+        groupId: zaloGroupId ?? "",
+        fallbackErrorMessage: t("fields.zalo_personal.groupMembers.loadError"),
+      }),
+    enabled: Boolean(activeConversationId && isZaloGroup),
+  })
+
+  let totalMember: number | null = null
+  if (groupMembersSummaryQuery.data) {
+    totalMember =
+      groupMembersSummaryQuery.data.group.totalMember > 0
+        ? groupMembersSummaryQuery.data.group.totalMember
+        : groupMembersSummaryQuery.data.members.length
+  }
+
+  const groupInfo: ContactDetailGroupInfo | undefined =
+    isZaloGroup && zaloGroupId
+      ? {
+          groupId: zaloGroupId,
+          totalMember,
+          membershipStatus:
+            groupMembersSummaryQuery.data?.membershipStatus ?? null,
+          syncedAt: groupMembersSummaryQuery.data?.syncedAt ?? null,
+          avatar: groupMembersSummaryQuery.data?.group.avatar ?? null,
+        }
+      : undefined
+
   const [openAccordionItems, setOpenAccordionItems] = useState<string[]>([])
 
   const threadControl = useThreadControl(activeConversation)
@@ -136,12 +186,18 @@ export const ContactInboxPanel = ({
   const isPartnerHandling = threadControl?.state === "standby"
   const isPartnerHandlingRef = useRef(isPartnerHandling)
   isPartnerHandlingRef.current = isPartnerHandling
+  const isZaloGroupRef = useRef(isZaloGroup)
+  isZaloGroupRef.current = isZaloGroup
 
   // On conversation switch, collapse every module — but auto-open the routing
   // section when a partner is already handling the thread, so the agent sees
   // why the composer is locked without hunting for it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: resets only on conversation switch; the current routing state is read via ref, not as a trigger
   useEffect(() => {
+    if (isZaloGroupRef.current) {
+      setOpenAccordionItems([ZALO_GROUP_MEMBERS_ACCORDION_KEY])
+      return
+    }
     setOpenAccordionItems(
       isPartnerHandlingRef.current ? [routingSectionKey] : [],
     )
@@ -161,6 +217,28 @@ export const ContactInboxPanel = ({
   const accordionModules: AccordionModule[] = useMemo(() => {
     if (!contactData) {
       return []
+    }
+
+    const tagsModule: AccordionModule = {
+      keyName: t("fields.tags.label"),
+      content: (
+        <UpdateContactTagField
+          contact={contactData}
+          onSuccess={(updatedTags: TagResource[]) => {
+            setContactData((previousContact) =>
+              previousContact
+                ? { ...previousContact, tags: updatedTags }
+                : null,
+            )
+          }}
+          tags={contactData.tags}
+          workspaceId={workspaceId}
+        />
+      ),
+    }
+
+    if (isZaloGroup) {
+      return [tagsModule]
     }
 
     // Conversation routing leads the list, and only exists once routing was
@@ -212,23 +290,7 @@ export const ContactInboxPanel = ({
           />
         ),
       },
-      {
-        keyName: t("fields.tags.label"),
-        content: (
-          <UpdateContactTagField
-            contact={contactData}
-            onSuccess={(updatedTags: TagResource[]) => {
-              setContactData((previousContact) =>
-                previousContact
-                  ? { ...previousContact, tags: updatedTags }
-                  : null,
-              )
-            }}
-            tags={contactData.tags}
-            workspaceId={workspaceId}
-          />
-        ),
-      },
+      tagsModule,
       {
         keyName: t("fields.pipelines.label"),
         content: (
@@ -261,14 +323,8 @@ export const ContactInboxPanel = ({
     setContactData,
     threadControl,
     activeConversationId,
+    isZaloGroup,
   ])
-
-  const zaloGroupContactInbox = activeConversation?.contactInboxes?.find(
-    (contactInbox) =>
-      contactInbox.channel === "zalo_personal" &&
-      contactInbox.sourceId?.startsWith("group:"),
-  )
-  const zaloGroupId = zaloGroupContactInbox?.sourceId?.slice("group:".length)
 
   if (!storeContact) {
     return null
@@ -279,6 +335,8 @@ export const ContactInboxPanel = ({
       <ContactDetail
         activeConversationId={activeConversationId}
         contact={contactData}
+        groupInfo={groupInfo}
+        isGroup={isZaloGroup}
         onCustomFieldsReset={() =>
           setContactData((previousContact) =>
             previousContact
@@ -287,6 +345,20 @@ export const ContactInboxPanel = ({
           )
         }
       />
+
+      {isZaloGroup && zaloGroupContactInbox && zaloGroupId ? (
+        <Accordion
+          className="w-full"
+          onValueChange={(value) => setOpenAccordionItems(value as string[])}
+          value={openAccordionItems}
+        >
+          <ZaloPersonalMembersAccordionItem
+            groupId={zaloGroupId}
+            inboxId={zaloGroupContactInbox.inboxId}
+            workspaceId={workspaceId}
+          />
+        </Accordion>
+      ) : null}
 
       {contactData?.id ? (
         <ContactNotesSection
@@ -307,7 +379,7 @@ export const ContactInboxPanel = ({
             value={module.keyName}
           >
             <AccordionTrigger
-              className={`rounded-none p-2 transition-all ${index === 0 ? "border-t" : ""}`}
+              className={`rounded-none p-2 transition-all ${!isZaloGroup && index === 0 ? "border-t" : ""}`}
             >
               <div className="flex items-center gap-2">{module.keyName}</div>
             </AccordionTrigger>
@@ -318,13 +390,6 @@ export const ContactInboxPanel = ({
             </AccordionContent>
           </AccordionItem>
         ))}
-        {zaloGroupContactInbox && zaloGroupId ? (
-          <ZaloPersonalMembersAccordionItem
-            groupId={zaloGroupId}
-            inboxId={zaloGroupContactInbox.inboxId}
-            workspaceId={workspaceId}
-          />
-        ) : null}
       </Accordion>
     </div>
   )

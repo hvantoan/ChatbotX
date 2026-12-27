@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import type { AttachmentResource } from "@/features/attachments/schema/resource"
 import { MessageItem } from "@/features/messages/components/message-item"
 import type { MessageResourceWithRelations } from "@/features/messages/schema/resource"
+import { useMediaLightboxStore } from "@/features/messages/store/media-lightbox-store"
 import { TenantProvider } from "@/features/tenant/tenant-settings-provider"
 
 /** Echoes the key back so assertions never depend on the English copy. */
@@ -93,6 +94,7 @@ afterEach(() => {
   container?.remove()
   container = null
   root = null
+  useMediaLightboxStore.setState({ items: [], activeIndex: 0, isOpen: false })
 })
 
 const makeMessage = (overrides: Partial<MessageResourceWithRelations> = {}) =>
@@ -187,9 +189,20 @@ describe("MessageItem attachment rendering — multiple images", () => {
     expect(el.querySelector("audio source")?.getAttribute("src")).toBe(
       audio.url,
     )
-    expect(
-      el.querySelector(`a[href="${file.url}"]`)?.getAttribute("href"),
-    ).toBe(file.url)
+    expect(el.querySelector(`a[href="${file.url}"]`)).toBeNull()
+    expect(el.textContent).toContain(file.name)
+    const fileButton = Array.from(el.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes(file.name ?? ""),
+    )
+    expect(fileButton).toBeDefined()
+    act(() => {
+      fileButton?.click()
+    })
+    expect(useMediaLightboxStore.getState()).toMatchObject({
+      isOpen: true,
+      activeIndex: 0,
+      items: [expect.objectContaining({ url: file.url, fileType: "file" })],
+    })
   })
 
   test("image-grid items render their absolute server URLs unchanged", () => {
@@ -435,7 +448,7 @@ describe("MessageItem attachment rendering — fallback on load failure", () => 
     expect(el.querySelector("video")?.hasAttribute("autoplay")).toBe(true)
   })
 
-  test("a file link downloads through the fallback URL and offers a reload from the channel", () => {
+  test("clicking a file opens the in-app lightbox with fallback URL and offers a non-prefetched reload link", () => {
     const attachment = {
       ...makeFileAttachment("file-1"),
       fallbackUrl,
@@ -444,63 +457,95 @@ describe("MessageItem attachment rendering — fallback on load failure", () => 
       <MessageItem message={makeMessage({ attachments: [attachment] })} />,
     )
 
-    // The fallback re-signs the stored key on every click, so a link kept open
-    // past the presign lifetime still downloads.
-    expect(el.querySelector(`a[href="${fallbackUrl}"]`)?.textContent).toBe(
-      attachment.url,
+    const fileButton = Array.from(el.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("file-1.pdf"),
     )
+    expect(fileButton).toBeDefined()
+    act(() => {
+      fileButton?.click()
+    })
+    expect(useMediaLightboxStore.getState()).toMatchObject({
+      isOpen: true,
+      activeIndex: 0,
+      items: [
+        expect.objectContaining({
+          url: attachment.url,
+          fallbackUrl,
+          retryUrl,
+          name: "file-1.pdf",
+        }),
+      ],
+    })
+
     const reload = el.querySelector(`a[href="${retryUrl}"]`)
     expect(reload?.getAttribute("aria-label")).toBe("reloadAttachment")
     expect(reload?.getAttribute("target")).toBe("_blank")
-    // Neither link may be prefetched: the reload would call the channel API
-    // and queue a restore just because the message scrolled into view.
-    expect(
-      el
-        .querySelector(`a[href="${fallbackUrl}"]`)
-        ?.getAttribute("data-prefetch"),
-    ).toBe("false")
     expect(reload?.getAttribute("data-prefetch")).toBe("false")
   })
 
-  test("image links never prefetch, since they can point at the media proxy", () => {
-    const single = { ...makeImageAttachment("img-1"), fallbackUrl }
-    const unsized = {
-      ...makeImageAttachment("img-2"),
-      width: null,
-      height: null,
-      fallbackUrl,
-    }
+  test("clicking images in a single view or grid opens the in-app lightbox instead of a new tab", () => {
     const grid = [makeImageAttachment("img-3"), makeImageAttachment("img-4")]
+    const el = renderComponent(
+      <MessageItem
+        message={makeMessage({
+          attachments: grid as unknown as AttachmentResource[],
+        })}
+      />,
+    )
 
-    for (const attachments of [[single], [unsized], grid]) {
-      const el = renderComponent(
-        <MessageItem
-          message={makeMessage({
-            attachments: attachments as unknown as AttachmentResource[],
-          })}
-        />,
-      )
-      const links = Array.from(el.querySelectorAll("a")).filter((link) =>
+    expect(
+      Array.from(el.querySelectorAll("a")).filter((link) =>
         link.querySelector("img"),
-      )
-      expect(links.length).toBeGreaterThan(0)
-      for (const link of links) {
-        expect(link.getAttribute("data-prefetch")).toBe("false")
-      }
-      act(() => root?.unmount())
-      root = null
-      container?.remove()
-    }
+      ),
+    ).toHaveLength(0)
+
+    const buttons = Array.from(el.querySelectorAll("button")).filter((btn) =>
+      btn.querySelector("img"),
+    )
+    expect(buttons).toHaveLength(2)
+    act(() => {
+      buttons[1]?.click()
+    })
+    expect(useMediaLightboxStore.getState()).toMatchObject({
+      isOpen: true,
+      activeIndex: 1,
+      items: [
+        expect.objectContaining({ id: "img-3", url: grid[0]?.url }),
+        expect.objectContaining({ id: "img-4", url: grid[1]?.url }),
+      ],
+    })
   })
 
-  test("a file link without a fallback URL keeps its stored URL and no reload action", () => {
+  test("a file attachment without a fallback URL opens preview in-app with no reload action", () => {
     const attachment = makeFileAttachment("file-1")
     const el = renderComponent(
       <MessageItem message={makeMessage({ attachments: [attachment] })} />,
     )
 
-    expect(el.querySelector(`a[href="${attachment.url}"]`)).not.toBeNull()
+    expect(el.querySelector(`a[href="${attachment.url}"]`)).toBeNull()
     expect(el.querySelector('a[aria-label="reloadAttachment"]')).toBeNull()
+    const fileButton = Array.from(el.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("file-1.pdf"),
+    )
+    expect(fileButton).toBeDefined()
+  })
+
+  test("clicking video expand button opens the video in the in-app lightbox", () => {
+    const attachment = makeProxyAttachment("vid-1", "video", "video/mp4")
+    const el = renderComponent(
+      <MessageItem message={makeMessage({ attachments: [attachment] })} />,
+    )
+
+    const expandButton = el.querySelector('button[aria-label="expandVideo"]')
+    expect(expandButton).not.toBeNull()
+    act(() => {
+      expandButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+    expect(useMediaLightboxStore.getState()).toMatchObject({
+      isOpen: true,
+      activeIndex: 0,
+      items: [expect.objectContaining({ id: "vid-1", fileType: "video" })],
+    })
   })
 
   test("an attachment without a fallback URL keeps its URL when loading fails", () => {
