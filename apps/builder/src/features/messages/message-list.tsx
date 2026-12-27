@@ -20,6 +20,7 @@ import { ConversationInfo } from "../conversations/components/conversation-info"
 import { changeMessageAttributesAction } from "./actions/change-message-attributes.action"
 import { deleteMessageAction } from "./actions/delete-message.action"
 import { editMessageAction } from "./actions/edit-message.action"
+import { MediaLightboxDialog } from "./components/media-lightbox-dialog"
 import { MessageItem } from "./components/message-item"
 import { ResendMessageButton } from "./components/resend-message-button"
 import { canPrivateReplyToComment } from "./lib/private-reply"
@@ -364,6 +365,7 @@ export function MessageList() {
           )}
         </Button>
       )}
+      <MediaLightboxDialog />
     </div>
   )
 }

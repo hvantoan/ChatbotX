@@ -43,6 +43,7 @@ import {
   ExternalLinkIcon,
   ImageIcon,
   LockIcon,
+  Maximize2Icon,
   PaperclipIcon,
   PhoneIcon,
   PhoneOffIcon,
@@ -57,8 +58,12 @@ import { useTranslations } from "next-intl"
 import { type ReactNode, useState } from "react"
 import { useCopyToClipboard } from "usehooks-ts"
 import type { AttachmentResource } from "@/features/attachments/schema/resource"
-import { useAttachmentSource } from "@/features/attachments/utils"
+import {
+  toAttachmentUrl,
+  useAttachmentSource,
+} from "@/features/attachments/utils"
 import { contactDisplayName } from "@/features/contacts/lib/contact-display-name"
+import { useTenantSettings } from "@/features/tenant"
 import { getAiFallbackActivity } from "../lib/ai-fallback-content"
 import {
   getSentPaymentRequests,
@@ -75,6 +80,10 @@ import {
   senderInitials,
 } from "../lib/zalo-group-content"
 import type { MessageResourceWithRelations } from "../schema/resource"
+import {
+  type MediaPreviewItem,
+  useMediaLightboxStore,
+} from "../store/media-lightbox-store"
 import { AiFallbackDivider } from "./ai-fallback-divider"
 import { InboundOrderBubble } from "./inbound-order-bubble"
 import { MessageActions, MessageActionsEditor } from "./message-actions"
@@ -549,20 +558,38 @@ const CommentText = (props: {
   return text
 }
 
+const toMediaPreviewItem = (
+  attachment: AttachmentResource,
+  url: string,
+  options?: { fallbackUrl?: string | null; retryUrl?: string | null },
+): MediaPreviewItem => ({
+  id: attachment.id,
+  url,
+  fallbackUrl: options?.fallbackUrl ?? attachment.fallbackUrl ?? null,
+  retryUrl: options?.retryUrl ?? null,
+  name: attachment.name || attachment.originPath || "Attachment",
+  mimeType: attachment.mimeType ?? "",
+  fileType: attachment.fileType,
+})
+
 const RenderAttachments = (props: {
   message: MessageResourceWithRelations
 }) => {
   const { message } = props
+  const { storageUrl } = useTenantSettings()
   const attachments = message.attachments ?? []
-  // Multiple images in one message render as a grid (album-style, matching
-  // how channels like Messenger/Instagram/Telegram deliver them); a single
-  // image keeps its own aspect-ratio-preserving layout. Non-image attachments
-  // (video/audio/file) are unaffected and keep stacking below.
   const imageAttachments = attachments.filter(
     (attachment) => attachment.fileType === "image",
   )
   const otherAttachments = attachments.filter(
     (attachment) => attachment.fileType !== "image",
+  )
+
+  const gridPreviewItems: MediaPreviewItem[] = imageAttachments.flatMap(
+    (attachment) => {
+      const resolvedUrl = toAttachmentUrl(attachment, storageUrl)
+      return resolvedUrl ? [toMediaPreviewItem(attachment, resolvedUrl)] : []
+    },
   )
 
   return (
@@ -571,14 +598,16 @@ const RenderAttachments = (props: {
         <div
           className={cn(
             "grid w-full max-w-80 gap-1",
-            // A 3-column grid with exactly 2 images leaves the last cell
-            // empty; 2 images look intentional as a 2-up grid instead.
             imageAttachments.length === 2 ? "grid-cols-2" : "grid-cols-3",
           )}
           data-slot="attachment-image-grid"
         >
           {imageAttachments.map((attachment) => (
-            <RenderImageGridItem attachment={attachment} key={attachment.id} />
+            <RenderImageGridItem
+              attachment={attachment}
+              gridPreviewItems={gridPreviewItems}
+              key={attachment.id}
+            />
           ))}
         </div>
       ) : (
@@ -593,16 +622,23 @@ const RenderAttachments = (props: {
   )
 }
 
-const RenderImageGridItem = (props: { attachment: AttachmentResource }) => {
-  const { attachment } = props
-  const { url: attachmentUrl, onError } = useAttachmentSource(attachment)
+const RenderImageGridItem = (props: {
+  attachment: AttachmentResource
+  gridPreviewItems: MediaPreviewItem[]
+}) => {
+  const { attachment, gridPreviewItems } = props
+  const t = useTranslations("messages")
+  const openLightbox = useMediaLightboxStore((state) => state.open)
+  const {
+    url: attachmentUrl,
+    onError,
+    fallbackUrl,
+    retryUrl,
+  } = useAttachmentSource(attachment)
   const attachmentLabel =
     attachment.name || attachment.originPath || "Attachment"
 
   if (!attachmentUrl) {
-    // A chat bubble sizes to its own content, so with nothing else to size
-    // from (no image yet), this needs an explicit box — `aspect-square`
-    // alone has no width to derive a height from here and collapses to 0×0.
     return (
       <div className="flex size-24 items-center justify-center overflow-hidden rounded-lg bg-secondary">
         <PaperclipIcon className="size-5 text-muted-foreground" />
@@ -610,56 +646,102 @@ const RenderImageGridItem = (props: { attachment: AttachmentResource }) => {
     )
   }
 
+  const handleOpen = () => {
+    const activeItem = toMediaPreviewItem(attachment, attachmentUrl, {
+      fallbackUrl,
+      retryUrl,
+    })
+    const existingIndex = gridPreviewItems.findIndex(
+      (item) => item.id === attachment.id,
+    )
+    if (existingIndex >= 0) {
+      const nextItems = gridPreviewItems.map((item, idx) =>
+        idx === existingIndex ? activeItem : item,
+      )
+      openLightbox(nextItems, existingIndex)
+      return
+    }
+    openLightbox([activeItem], 0)
+  }
+
   return (
-    <Link href={attachmentUrl} prefetch={false} target="_blank">
-      <div className="relative aspect-square overflow-hidden rounded-lg">
-        <Image
-          alt={attachmentLabel}
-          className="h-full w-full object-cover"
-          height={120}
-          onError={onError}
-          src={attachmentUrl}
-          unoptimized
-          width={120}
-        />
-      </div>
-    </Link>
+    <button
+      aria-label={t("previewMedia", { name: attachmentLabel })}
+      className="group/media relative aspect-square cursor-pointer overflow-hidden rounded-lg border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={handleOpen}
+      type="button"
+    >
+      <Image
+        alt={attachmentLabel}
+        className="h-full w-full object-cover transition-transform duration-150 ease-out group-hover/media:scale-[1.03]"
+        height={120}
+        onError={onError}
+        src={attachmentUrl}
+        unoptimized
+        width={120}
+      />
+    </button>
   )
 }
 
-// `unoptimized` keeps the original bytes, so an animated GIF/WebP still plays.
 const RenderImageAttachment = (props: {
   attachment: AttachmentResource
   attachmentUrl: string
   attachmentLabel: string
+  fallbackUrl: string | undefined
+  retryUrl: string | undefined
   onError: () => void
 }) => {
-  const { attachment, attachmentUrl, attachmentLabel, onError } = props
+  const {
+    attachment,
+    attachmentUrl,
+    attachmentLabel,
+    fallbackUrl,
+    retryUrl,
+    onError,
+  } = props
+  const t = useTranslations("messages")
+  const openLightbox = useMediaLightboxStore((state) => state.open)
+
+  const handleOpen = () => {
+    openLightbox(
+      [
+        toMediaPreviewItem(attachment, attachmentUrl, {
+          fallbackUrl,
+          retryUrl,
+        }),
+      ],
+      0,
+    )
+  }
 
   if (!(attachment.width && attachment.height)) {
-    // No stored dimensions (e.g. a media-library send): the bubble sizes to its
-    // content, so the frame needs an explicit width — max-width plus an aspect
-    // ratio alone collapses to 0×0 and the message looks missing.
     return (
-      <Link href={attachmentUrl} prefetch={false} target="_blank">
-        <div
-          className="relative w-80 max-w-full overflow-hidden rounded-xl"
-          style={{ aspectRatio: "4/3" }}
-        >
-          <Image
-            alt={attachmentLabel}
-            className="object-contain"
-            fill
-            onError={onError}
-            src={attachmentUrl}
-            unoptimized
-          />
-        </div>
-      </Link>
+      <button
+        aria-label={t("previewMedia", { name: attachmentLabel })}
+        className="relative w-80 max-w-full cursor-pointer overflow-hidden rounded-xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={handleOpen}
+        style={{ aspectRatio: "4/3" }}
+        type="button"
+      >
+        <Image
+          alt={attachmentLabel}
+          className="object-contain"
+          fill
+          onError={onError}
+          src={attachmentUrl}
+          unoptimized
+        />
+      </button>
     )
   }
   return (
-    <Link href={attachmentUrl} prefetch={false} target="_blank">
+    <button
+      aria-label={t("previewMedia", { name: attachmentLabel })}
+      className="cursor-pointer overflow-hidden rounded-xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={handleOpen}
+      type="button"
+    >
       <Image
         alt={attachmentLabel}
         className="max-w-full rounded-xl sm:max-w-80"
@@ -669,13 +751,14 @@ const RenderImageAttachment = (props: {
         unoptimized
         width={attachment.width}
       />
-    </Link>
+    </button>
   )
 }
 
 const RenderAttachmentItem = (props: { attachment: AttachmentResource }) => {
   const { attachment } = props
   const t = useTranslations("messages")
+  const openLightbox = useMediaLightboxStore((state) => state.open)
   const {
     url: attachmentUrl,
     onError,
@@ -695,6 +778,18 @@ const RenderAttachmentItem = (props: { attachment: AttachmentResource }) => {
     )
   }
 
+  const handleOpenPreview = () => {
+    openLightbox(
+      [
+        toMediaPreviewItem(attachment, attachmentUrl, {
+          fallbackUrl,
+          retryUrl,
+        }),
+      ],
+      0,
+    )
+  }
+
   switch (attachment.fileType) {
     case "image":
       return (
@@ -702,22 +797,67 @@ const RenderAttachmentItem = (props: { attachment: AttachmentResource }) => {
           attachment={attachment}
           attachmentLabel={attachmentLabel}
           attachmentUrl={attachmentUrl}
+          fallbackUrl={fallbackUrl}
           onError={onError}
+          retryUrl={retryUrl}
         />
       )
     case "gif":
-      // A GIF delivered as a video clip (Telegram animations, video stickers)
-      // plays the way the GIF would: muted, looping, without controls.
       if (attachment.mimeType.startsWith("video/")) {
         return (
+          <div className="group/media relative max-w-full overflow-hidden rounded-xl sm:max-w-80">
+            <video
+              autoPlay
+              className="max-w-full rounded-xl sm:max-w-80"
+              key={attachmentUrl}
+              loop
+              muted
+              onError={onError}
+              playsInline
+            >
+              <track default kind="captions" />
+              <source
+                onError={onError}
+                src={attachmentUrl}
+                type={attachment.mimeType}
+              />
+            </video>
+            <Button
+              aria-label={t("expandVideo")}
+              className="absolute end-2 top-2 size-7 rounded-full bg-black/55 text-white opacity-0 transition-opacity hover:bg-black/75 hover:text-white focus-visible:opacity-100 group-hover/media:opacity-100"
+              onClick={handleOpenPreview}
+              size="icon"
+              title={t("expandVideo")}
+              type="button"
+              variant="ghost"
+            >
+              <Maximize2Icon className="size-3.5" />
+            </Button>
+          </div>
+        )
+      }
+      return (
+        <RenderImageAttachment
+          attachment={attachment}
+          attachmentLabel={attachmentLabel}
+          attachmentUrl={attachmentUrl}
+          fallbackUrl={fallbackUrl}
+          onError={onError}
+          retryUrl={retryUrl}
+        />
+      )
+    case "video":
+      return (
+        <div className="group/media relative inline-block max-w-full overflow-hidden rounded-xl">
           <video
-            autoPlay
-            className="max-w-full rounded-xl sm:max-w-80"
+            autoPlay={isRecovering}
+            className="rounded-xl"
+            controls
+            height="240"
             key={attachmentUrl}
-            loop
-            muted
             onError={onError}
-            playsInline
+            preload={isRecovering ? "auto" : "none"}
+            width="320"
           >
             <track default kind="captions" />
             <source
@@ -726,44 +866,21 @@ const RenderAttachmentItem = (props: { attachment: AttachmentResource }) => {
               type={attachment.mimeType}
             />
           </video>
-        )
-      }
-      return (
-        <RenderImageAttachment
-          attachment={attachment}
-          attachmentLabel={attachmentLabel}
-          attachmentUrl={attachmentUrl}
-          onError={onError}
-        />
-      )
-    case "video":
-      return (
-        // Keyed by URL: a media element ignores a swapped <source>, so the
-        // fallback URL only takes effect on a fresh element. With
-        // `preload="none"` a load failure only surfaces after the user pressed
-        // Play, so the recovering element loads and plays on its own rather
-        // than waiting for another click.
-        <video
-          autoPlay={isRecovering}
-          controls
-          height="240"
-          key={attachmentUrl}
-          onError={onError}
-          preload={isRecovering ? "auto" : "none"}
-          width="320"
-        >
-          <track default kind="captions" />
-          <source
-            onError={onError}
-            src={attachmentUrl}
-            type={attachment.mimeType}
-          />
-        </video>
+          <Button
+            aria-label={t("expandVideo")}
+            className="absolute end-2 top-2 size-7 rounded-full bg-black/55 text-white opacity-0 transition-opacity hover:bg-black/75 hover:text-white focus-visible:opacity-100 group-hover/media:opacity-100"
+            onClick={handleOpenPreview}
+            size="icon"
+            title={t("expandVideo")}
+            type="button"
+            variant="ghost"
+          >
+            <Maximize2Icon className="size-3.5" />
+          </Button>
+        </div>
       )
     case "audio":
       return (
-        // `preload="metadata"` (not "none") so the player shows the clip's
-        // total duration at rest instead of 0:00 / 0:00.
         <audio
           controls
           key={attachmentUrl}
@@ -780,19 +897,16 @@ const RenderAttachmentItem = (props: { attachment: AttachmentResource }) => {
       )
     default:
       return (
-        // A download link fires no load error, so it can't walk the fallback
-        // chain on its own: it always goes through the re-signing fallback,
-        // and the reload action re-fetches a file gone from storage. Links that
-        // can reach the media proxy never prefetch — a prefetch would run it.
         <div className="flex items-center gap-2 overflow-hidden rounded-xl bg-secondary p-3 text-sm">
           <PaperclipIcon className="size-5 flex-none" />
-          <Link
-            className="truncate"
-            href={fallbackUrl ?? attachmentUrl}
-            prefetch={false}
+          <button
+            aria-label={t("previewMedia", { name: attachmentLabel })}
+            className="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent p-0 text-start hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={handleOpenPreview}
+            type="button"
           >
-            {attachmentUrl}
-          </Link>
+            {attachmentLabel}
+          </button>
           {retryUrl ? (
             <Link
               aria-label={t("reloadAttachment")}
