@@ -55,7 +55,7 @@ function AccordionContent({
   return (
     <AccordionPrimitive.Panel
       data-slot="accordion-content"
-      className="data-starting-style:h-0 data-ending-style:h-0 overflow-hidden text-sm transition-[height] h-(--accordion-panel-height)"
+      className="data-starting-style:h-0 data-ending-style:h-0 data-starting-style:opacity-0 data-ending-style:opacity-0 overflow-hidden text-sm transition-[height,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] h-(--accordion-panel-height) motion-reduce:transition-none"
       {...props}
     >
       <div className={cn("pt-0 pb-4", className)}>{children}</div>

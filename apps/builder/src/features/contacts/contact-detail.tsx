@@ -10,6 +10,7 @@ import type {
   ChannelType,
   CustomFieldType,
   FillableContactKey,
+  ZaloPersonalGroupMembershipStatus,
 } from "@inboxos.io/database/partials"
 import {
   channelTypes,
@@ -21,7 +22,13 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@inboxos.io/ui/components/ui/avatar"
+import { Badge } from "@inboxos.io/ui/components/ui/badge"
 import { Button } from "@inboxos.io/ui/components/ui/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@inboxos.io/ui/components/ui/collapsible"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +43,9 @@ import {
 } from "@inboxos.io/utils/datetime"
 import {
   AtSignIcon,
+  ChevronDownIcon,
   ClockIcon,
+  CopyIcon,
   FingerprintIcon,
   IdCardIcon,
   LanguagesIcon,
@@ -45,6 +54,7 @@ import {
   PhoneIcon,
   TextIcon,
   UserRoundIcon,
+  UsersIcon,
 } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -74,13 +84,78 @@ const READ_ONLY_VALUE_CLASS =
 
 // Read-only field value: an external link when the field carries an `href`
 // (e.g. the ad source URL), otherwise plain muted text.
+const GROUP_STATUS_KEY: Record<ZaloPersonalGroupMembershipStatus, string> = {
+  active: "fields.zalo_personal.groupInfo.statusActive",
+  left: "fields.zalo_personal.groupInfo.statusLeft",
+  not_found: "fields.zalo_personal.groupInfo.statusNotFound",
+}
+
+const GROUP_STATUS_VARIANT: Record<
+  ZaloPersonalGroupMembershipStatus,
+  "default" | "secondary" | "destructive"
+> = {
+  active: "default",
+  left: "secondary",
+  not_found: "destructive",
+}
+
+const COPYABLE_READ_ONLY_KEYS = new Set([
+  "contactId",
+  "sourceId",
+  "sourceUserId",
+  "sourceUsername",
+  "groupId",
+])
+
+export type ContactDetailGroupInfo = {
+  groupId: string
+  totalMember?: number | null
+  membershipStatus?: ZaloPersonalGroupMembershipStatus | null
+  syncedAt?: Date | string | null
+  avatar?: string | null
+}
+
+function formatSyncedAtValue(
+  syncedAt: Date | string | null | undefined,
+): string | null {
+  if (!syncedAt) {
+    return null
+  }
+  const date = syncedAt instanceof Date ? syncedAt : new Date(syncedAt)
+  if (Number.isNaN(date.getTime())) {
+    return null
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date)
+}
+
 function ReadOnlyFieldValue({
+  copyLabel,
   href,
+  valueToCopy,
   children,
 }: {
+  copyLabel?: string
   href?: string | null
+  valueToCopy?: string | null
   children: React.ReactNode
 }) {
+  const t = useTranslations()
+
+  const handleCopy = () => {
+    if (!valueToCopy) {
+      return
+    }
+    navigator.clipboard
+      ?.writeText(valueToCopy)
+      .then(() => {
+        toast.success(t("messages.copiedToClipboard"))
+      })
+      .catch(() => undefined)
+  }
+
   if (href) {
     return (
       <a
@@ -94,8 +169,23 @@ function ReadOnlyFieldValue({
     )
   }
   return (
-    <div className={`${READ_ONLY_VALUE_CLASS} text-muted-foreground`}>
-      {children}
+    <div
+      className={`${READ_ONLY_VALUE_CLASS} group/readonly justify-between gap-1 pe-1 text-muted-foreground`}
+    >
+      <div className="min-w-0 truncate">{children}</div>
+      {copyLabel && valueToCopy ? (
+        <Button
+          aria-label={t("messages.copyFieldValue", { label: copyLabel })}
+          className="size-6 shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/readonly:opacity-100"
+          onClick={handleCopy}
+          size="icon"
+          title={t("messages.copyFieldValue", { label: copyLabel })}
+          type="button"
+          variant="ghost"
+        >
+          <CopyIcon className="size-3" />
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -389,10 +479,14 @@ function ContactPanelCallEntry({
 export const ContactDetail = ({
   activeConversationId,
   contact,
+  groupInfo,
+  isGroup = false,
   onCustomFieldsReset = () => undefined,
 }: {
   activeConversationId: string | null
   contact: GetContactResponse | null
+  groupInfo?: ContactDetailGroupInfo
+  isGroup?: boolean
   onCustomFieldsReset?: () => void
 }) => {
   const t = useTranslations()
@@ -401,6 +495,7 @@ export const ContactDetail = ({
   const { conversations, updateContact } = useChatStore((state) => state)
   const avatarUrl = useAvatarUrl(contact)
   const [timezone, setTimezone] = useState("UTC")
+  const [isDetailsOpen, setIsDetailsOpen] = useState(true)
 
   // The contact panel's call control: every contactInbox of this conversation's
   // contact on a channel that can carry calls, in list order. 0 → no control; 1
@@ -717,30 +812,159 @@ export const ContactDetail = ({
     t,
   ])
 
+  const groupFields = useMemo<ContactEditableField[]>(() => {
+    if (!(isGroup && contact && groupInfo)) {
+      return []
+    }
+    const formattedSyncedAt = formatSyncedAtValue(groupInfo.syncedAt)
+    const rows: ContactEditableField[] = [
+      {
+        key: "groupId",
+        icon: UsersIcon,
+        label: t("fields.zalo_personal.groupInfo.groupId"),
+        value: groupInfo.groupId,
+        type: "shortText",
+        readOnly: true,
+      },
+      {
+        key: "contactId",
+        icon: IdCardIcon,
+        label: t("fields.zalo_personal.groupInfo.conversationId"),
+        value: contact.id,
+        type: "shortText",
+        readOnly: true,
+      },
+    ]
+    if (groupInfo.totalMember != null && groupInfo.totalMember >= 0) {
+      rows.push({
+        key: "memberCount",
+        icon: UsersIcon,
+        label: t("fields.zalo_personal.groupInfo.memberCount"),
+        value: t("fields.zalo_personal.groupInfo.memberCountValue", {
+          count: groupInfo.totalMember,
+        }),
+        type: "shortText",
+        readOnly: true,
+      })
+    }
+    if (groupInfo.membershipStatus) {
+      rows.push({
+        key: "membershipStatus",
+        icon: FingerprintIcon,
+        label: t("fields.zalo_personal.groupInfo.status"),
+        value: t(GROUP_STATUS_KEY[groupInfo.membershipStatus]),
+        type: "shortText",
+        readOnly: true,
+      })
+    }
+    rows.push({
+      key: "syncedAt",
+      icon: ClockIcon,
+      label: t("fields.zalo_personal.groupInfo.syncedAt"),
+      value:
+        formattedSyncedAt ?? t("fields.zalo_personal.groupMembers.neverSynced"),
+      type: "shortText",
+      readOnly: true,
+    })
+    return rows
+  }, [isGroup, contact, groupInfo, t])
+
+  const displayedFields = isGroup ? groupFields : contactFields
+  const displayAvatarUrl = isGroup
+    ? (groupInfo?.avatar ?? avatarUrl)
+    : avatarUrl
+  const displayName = contact ? contactDisplayName(contact) : null
+  const primaryCopyId = isGroup
+    ? (groupInfo?.groupId ?? contact?.id)
+    : contact?.id
+  const primaryCopyLabel = isGroup
+    ? t("fields.zalo_personal.groupInfo.groupId")
+    : t("fields.contactId.label")
+
   return contact ? (
-    <div className="flex flex-col">
-      <div className="my-5 flex flex-col items-center gap-2">
-        <Avatar className="size-24">
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3 py-2">
+        <Avatar
+          className={isGroup ? "size-14 rounded-lg" : "size-14 rounded-full"}
+        >
           <AvatarImage
-            alt={contact.firstName ?? ""}
+            alt={displayName ?? contact.firstName ?? ""}
             className="object-cover"
-            src={avatarUrl}
+            src={displayAvatarUrl}
           />
-          <AvatarFallback>NA</AvatarFallback>
+          <AvatarFallback className={isGroup ? "rounded-lg" : undefined}>
+            {isGroup ? (
+              <UsersIcon className="size-5 text-muted-foreground" />
+            ) : (
+              "NA"
+            )}
+          </AvatarFallback>
         </Avatar>
-        {instagramUsername && (
-          <a
-            className="mt-1 text-muted-foreground text-sm hover:text-foreground hover:underline"
-            href={`https://www.instagram.com/${encodeURIComponent(instagramUsername)}`}
-            rel="noopener noreferrer"
-            target="_blank"
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="truncate font-semibold text-sm">
+            {displayName ?? contact.id}
+          </div>
+          {isGroup ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {groupInfo?.membershipStatus ? (
+                <Badge
+                  className="px-1.5 py-0 text-[10px]"
+                  variant={GROUP_STATUS_VARIANT[groupInfo.membershipStatus]}
+                >
+                  {t(GROUP_STATUS_KEY[groupInfo.membershipStatus])}
+                </Badge>
+              ) : null}
+              {groupInfo?.totalMember != null && groupInfo.totalMember > 0 ? (
+                <span className="text-muted-foreground text-xs">
+                  {t("fields.zalo_personal.groupInfo.memberCountValue", {
+                    count: groupInfo.totalMember,
+                  })}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
+              {instagramUsername && (
+                <a
+                  className="hover:text-foreground hover:underline"
+                  href={`https://www.instagram.com/${encodeURIComponent(instagramUsername)}`}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  @{instagramUsername}
+                </a>
+              )}
+              {!instagramUsername && contact.phoneNumber ? (
+                <span className="truncate">{contact.phoneNumber}</span>
+              ) : null}
+            </div>
+          )}
+        </div>
+        {primaryCopyId ? (
+          <Button
+            aria-label={t("messages.copyFieldValue", {
+              label: primaryCopyLabel,
+            })}
+            className="size-7 shrink-0"
+            onClick={() => {
+              navigator.clipboard
+                ?.writeText(primaryCopyId)
+                .then(() => {
+                  toast.success(t("messages.copiedToClipboard"))
+                })
+                .catch(() => undefined)
+            }}
+            size="icon"
+            title={t("messages.copyFieldValue", { label: primaryCopyLabel })}
+            type="button"
+            variant="ghost"
           >
-            @{instagramUsername}
-          </a>
-        )}
+            <CopyIcon className="size-3.5" />
+          </Button>
+        ) : null}
       </div>
-      {activeConversationForCall && soleCallableContactInbox && (
-        <div className="mb-3 flex justify-center">
+      {!isGroup && activeConversationForCall && soleCallableContactInbox && (
+        <div className="mb-1 flex justify-center">
           <ContactPanelCallEntry
             contactInboxId={soleCallableContactInbox.id}
             contactName={contactDisplayName(contact)}
@@ -749,109 +973,142 @@ export const ContactDetail = ({
           />
         </div>
       )}
-      {activeConversationForCall && callableContactInboxes.length > 1 && (
-        <div className="mb-3 flex justify-center">
-          {/* A pure selector — it renders no starter/dialogs of its own,
-           * so base-ui's close-on-click + portal-unmount can never tear
-           * one down mid-click (HIGH-2). Picking a row only commits a
-           * selection; `ContactPanelCallEntry` below (mounted OUTSIDE
-           * this popup, keyed by the selection) owns dialing it. */}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  aria-label={t("whatsapp.calls.startCall")}
-                  size="icon"
-                  type="button"
-                  variant="ghost"
-                >
-                  <PhoneIcon aria-hidden />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="center">
-              {callableContactInboxes.map((contactInbox) => (
-                <DropdownMenuItem
-                  key={contactInbox.id}
-                  onClick={() =>
-                    setCallSelection((previous) => ({
-                      contactInboxId: contactInbox.id,
-                      inboxId: contactInbox.inboxId,
-                      token: (previous?.token ?? 0) + 1,
-                    }))
-                  }
-                >
-                  <PhoneIcon aria-hidden className="size-3.5" />
-                  {contactInbox.inbox.name}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {callSelection && (
-            <ContactPanelCallEntry
-              autoTrigger
-              contactInboxId={callSelection.contactInboxId}
-              contactName={contactDisplayName(contact)}
-              conversationId={activeConversationForCall.id}
-              inboxId={callSelection.inboxId}
-              key={`${callSelection.contactInboxId}-${callSelection.token}`}
-            />
-          )}
-        </div>
-      )}
-      <div className="flex flex-col gap-1 font-medium text-[12px] text-gray-600">
-        {contactFields.map((editable) => {
-          const fieldValue =
-            editable.value && editable.value.length > 0 ? (
-              <span className="truncate dark:text-white">{editable.value}</span>
-            ) : (
-              <span className="italic">
-                {editable.readOnly ? "--" : `-- ${t("actions.clickToEdit")} --`}
-              </span>
-            )
+      {!isGroup &&
+        activeConversationForCall &&
+        callableContactInboxes.length > 1 && (
+          <div className="mb-1 flex justify-center">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    aria-label={t("whatsapp.calls.startCall")}
+                    size="icon"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <PhoneIcon aria-hidden />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="center">
+                {callableContactInboxes.map((contactInbox) => (
+                  <DropdownMenuItem
+                    key={contactInbox.id}
+                    onClick={() =>
+                      setCallSelection((previous) => ({
+                        contactInboxId: contactInbox.id,
+                        inboxId: contactInbox.inboxId,
+                        token: (previous?.token ?? 0) + 1,
+                      }))
+                    }
+                  >
+                    <PhoneIcon aria-hidden className="size-3.5" />
+                    {contactInbox.inbox.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {callSelection && (
+              <ContactPanelCallEntry
+                autoTrigger
+                contactInboxId={callSelection.contactInboxId}
+                contactName={contactDisplayName(contact)}
+                conversationId={activeConversationForCall.id}
+                inboxId={callSelection.inboxId}
+                key={`${callSelection.contactInboxId}-${callSelection.token}`}
+              />
+            )}
+          </div>
+        )}
+      <Collapsible
+        className="border-t pt-1"
+        onOpenChange={setIsDetailsOpen}
+        open={isDetailsOpen}
+      >
+        <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-none p-2 font-medium text-sm transition-colors hover:bg-muted/50">
+          <span>
+            {isGroup
+              ? t("messages.groupDetailsSection")
+              : t("messages.contactDetailsSection")}
+          </span>
+          <ChevronDownIcon
+            className={`size-4 shrink-0 text-muted-foreground transition-transform duration-150 ${
+              isDetailsOpen ? "rotate-180" : ""
+            }`}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="pb-2">
+          <div className="flex flex-col gap-1 font-medium text-[12px] text-gray-600">
+            {displayedFields.map((editable) => {
+              const fieldValue =
+                editable.value && editable.value.length > 0 ? (
+                  <span className="truncate dark:text-white">
+                    {editable.value}
+                  </span>
+                ) : (
+                  <span className="truncate italic">
+                    {editable.readOnly
+                      ? "--"
+                      : `-- ${t("actions.clickToEdit")} --`}
+                  </span>
+                )
 
-          return (
-            <div className="flex w-full items-center gap-1" key={editable.key}>
-              <div className="flex basis-1/3 flex-wrap items-center gap-1 truncate">
-                <editable.icon className="size-4" />
-                <div className="flex-1 truncate dark:text-gray-400">
-                  {editable.label}
+              const isCopyable =
+                editable.readOnly && COPYABLE_READ_ONLY_KEYS.has(editable.key)
+
+              return (
+                <div
+                  className="flex w-full items-center gap-2"
+                  key={editable.key}
+                >
+                  <div className="flex w-28 shrink-0 items-center gap-1.5 truncate">
+                    <editable.icon className="size-4 shrink-0" />
+                    <div className="flex-1 truncate dark:text-gray-400">
+                      {editable.label}
+                    </div>
+                  </div>
+
+                  {editable.readOnly ? (
+                    <ReadOnlyFieldValue
+                      copyLabel={isCopyable ? editable.label : undefined}
+                      href={editable.href}
+                      valueToCopy={isCopyable ? editable.value : undefined}
+                    >
+                      {fieldValue}
+                    </ReadOnlyFieldValue>
+                  ) : (
+                    <Button
+                      className="min-w-0 flex-1 justify-start overflow-hidden text-[12px]"
+                      onClick={(event) =>
+                        openFieldEditor(editable, event.currentTarget)
+                      }
+                      size="sm"
+                      variant="ghost"
+                    >
+                      {fieldValue}
+                    </Button>
+                  )}
                 </div>
+              )
+            })}
+            {!isGroup && (
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-2">
+                <ContactCustomFieldManage
+                  disabledIds={contactFields.map((field) => field.key)}
+                  onChooseCustomField={handleChooseCustomField}
+                  workspaceId={workspaceId}
+                />
+                <ResetContactCustomFieldsDialog
+                  contactId={contact.id}
+                  disabled={!contactFields.some((field) => field.isCustomField)}
+                  onSuccess={handleCustomFieldsReset}
+                  workspaceId={workspaceId}
+                />
               </div>
-
-              {editable.readOnly ? (
-                <ReadOnlyFieldValue href={editable.href}>
-                  {fieldValue}
-                </ReadOnlyFieldValue>
-              ) : (
-                <Button
-                  className="flex-1 justify-start truncate text-[12px]"
-                  onClick={(event) =>
-                    openFieldEditor(editable, event.currentTarget)
-                  }
-                  size="sm"
-                  variant="ghost"
-                >
-                  {fieldValue}
-                </Button>
-              )}
-            </div>
-          )
-        })}
-        <div className="flex items-center justify-between gap-6">
-          <ContactCustomFieldManage
-            disabledIds={contactFields.map((field) => field.key)}
-            onChooseCustomField={handleChooseCustomField}
-            workspaceId={workspaceId}
-          />
-          <ResetContactCustomFieldsDialog
-            contactId={contact.id}
-            disabled={!contactFields.some((field) => field.isCustomField)}
-            onSuccess={handleCustomFieldsReset}
-            workspaceId={workspaceId}
-          />
-        </div>
-      </div>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
 
       <EditContactField
         anchor={selectedFieldAnchor}

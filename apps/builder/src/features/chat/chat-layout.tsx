@@ -1,10 +1,12 @@
 "use client"
 
 import type { ConversationAttributes } from "@inboxos.io/database/partials"
+import { Button } from "@inboxos.io/ui/components/ui/button"
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
+  usePanelRef,
 } from "@inboxos.io/ui/components/ui/resizable"
 import {
   Sheet,
@@ -13,10 +15,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@inboxos.io/ui/components/ui/sheet"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inboxos.io/ui/components/ui/tooltip"
 import { useIsMobileState } from "@inboxos.io/ui/hooks/use-mobile"
-import { Loader2Icon } from "lucide-react"
+import { Loader2Icon, PanelRightOpenIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { AiKillSwitchBanner } from "@/features/ai-pause/components/ai-kill-switch-banner"
 import { SendQueueRunner } from "@/features/messages/components/send-queue-runner"
 import { useConversationIdParam } from "../conversations/hooks/use-conversation-id-param"
@@ -30,6 +37,10 @@ import {
 } from "./chat-panes"
 import { ChatRealtime } from "./chat-realtime"
 import { useChatStore } from "./store/chat-store-provider"
+
+const CONTACT_PANEL_COLLAPSED_STORAGE_KEY =
+  "inboxos:inbox-contact-panel-collapsed"
+const PANEL_TOGGLE_ANIMATION_MS = 320
 
 type ChatLayoutProps = {
   canViewEmailAndPhone?: boolean
@@ -94,6 +105,74 @@ export const ChatLayout = (props: ChatLayoutProps) => {
   // JS — and rendering waits for the first measurement rather than guessing
   // desktop and remounting everything a frame later.
   const isMobile = useIsMobileState()
+  const contactPanelRef = usePanelRef()
+  const [isContactPanelCollapsed, setIsContactPanelCollapsed] = useState(false)
+  const [isAnimatingContactPanel, setIsAnimatingContactPanel] = useState(false)
+  const panelAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  )
+
+  useEffect(
+    () => () => {
+      if (panelAnimationTimerRef.current) {
+        clearTimeout(panelAnimationTimerRef.current)
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (isMobile !== false) {
+      return
+    }
+    try {
+      const savedCollapsed =
+        window.localStorage.getItem(CONTACT_PANEL_COLLAPSED_STORAGE_KEY) ===
+        "true"
+      if (savedCollapsed) {
+        contactPanelRef.current?.collapse()
+        setIsContactPanelCollapsed(true)
+      }
+    } catch {
+      return
+    }
+  }, [isMobile, contactPanelRef])
+
+  const handleToggleContactPanel = useCallback(() => {
+    const panel = contactPanelRef.current
+    if (!panel) {
+      return
+    }
+    if (panelAnimationTimerRef.current) {
+      clearTimeout(panelAnimationTimerRef.current)
+    }
+    setIsAnimatingContactPanel(true)
+    if (panel.isCollapsed()) {
+      panel.expand()
+    } else {
+      panel.collapse()
+    }
+    panelAnimationTimerRef.current = setTimeout(() => {
+      setIsAnimatingContactPanel(false)
+      panelAnimationTimerRef.current = null
+    }, PANEL_TOGGLE_ANIMATION_MS)
+  }, [contactPanelRef])
+
+  const handleContactPanelResize = useCallback(
+    (panelSize: { asPercentage: number }) => {
+      const nextCollapsed = panelSize.asPercentage === 0
+      setIsContactPanelCollapsed(nextCollapsed)
+      try {
+        window.localStorage.setItem(
+          CONTACT_PANEL_COLLAPSED_STORAGE_KEY,
+          String(nextCollapsed),
+        )
+      } catch {
+        return
+      }
+    },
+    [],
+  )
 
   const isResolvingConversation =
     (isFirstLoadConversation && isLoadingConversation) ||
@@ -174,7 +253,7 @@ export const ChatLayout = (props: ChatLayoutProps) => {
               workspaceId={workspaceId}
             />
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="min-h-0 flex-1 overflow-hidden">
               <ConversationListPane
                 canViewEmailAndPhone={canViewEmailAndPhone}
                 workspaceId={workspaceId}
@@ -206,44 +285,102 @@ export const ChatLayout = (props: ChatLayoutProps) => {
         </div>
       )}
       {isMobile === false && (
-        // Height comes from `flex-1`, never a `height` class: `PanelGroup`
-        // hard-codes an inline `height: 100%`, which beats any stylesheet rule,
-        // so `h-[100dvh]`/`h-full` here are silently dead and the group
-        // collapses to its panes' content height — a short inbox with dead
-        // space under it on a tall viewport.
-        <ResizablePanelGroup className="min-h-0 flex-1 items-stretch">
-          {/* CONVERSATION LIST */}
-          <ResizablePanel
-            className="p-3"
-            defaultSize={`${layout[0] ?? 25}%`}
-            maxSize={"30%"}
-            minSize={"20%"}
-          >
-            <ConversationListPane
-              canViewEmailAndPhone={canViewEmailAndPhone}
-              workspaceId={workspaceId}
+        <div className="relative flex min-h-0 flex-1 items-stretch overflow-hidden">
+          <ResizablePanelGroup className="min-h-0 flex-1 items-stretch">
+            <ResizablePanel
+              defaultSize={`${layout[0] ?? 25}%`}
+              maxSize={"30%"}
+              minSize={"20%"}
+            >
+              <ConversationListPane
+                canViewEmailAndPhone={canViewEmailAndPhone}
+                workspaceId={workspaceId}
+              />
+            </ResizablePanel>
+
+            <ResizableHandle withHandle />
+
+            <ResizablePanel
+              className={
+                isAnimatingContactPanel
+                  ? "pt-3 transition-[flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                  : "pt-3"
+              }
+              defaultSize={`${layout[1] ?? 50}%`}
+            >
+              <MessageThreadPane
+                {...paneState}
+                isContactPanelOpen={!isContactPanelCollapsed}
+                onToggleContactPanel={handleToggleContactPanel}
+                workspaceId={workspaceId}
+              />
+            </ResizablePanel>
+
+            <ResizableHandle
+              className={
+                isContactPanelCollapsed
+                  ? "pointer-events-none opacity-0 transition-opacity duration-200 ease-out motion-reduce:transition-none"
+                  : "opacity-100 transition-opacity duration-200 ease-out motion-reduce:transition-none"
+              }
+              withHandle
             />
-          </ResizablePanel>
 
-          <ResizableHandle withHandle />
+            <ResizablePanel
+              className={[
+                "h-full min-h-0 overflow-hidden",
+                isAnimatingContactPanel
+                  ? "transition-[flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+                  : "",
+              ].join(" ")}
+              collapsedSize="0%"
+              collapsible
+              defaultSize={`${layout[2] ?? 25}%`}
+              maxSize={"30%"}
+              minSize={"20%"}
+              onResize={handleContactPanelResize}
+              panelRef={contactPanelRef}
+            >
+              <div
+                className={[
+                  "scrollbar-thin-autohide h-full min-h-0 overflow-y-auto overflow-x-hidden px-2.5 py-2 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                  isContactPanelCollapsed
+                    ? "pointer-events-none opacity-0 ltr:translate-x-3 rtl:-translate-x-3"
+                    : "translate-x-0 opacity-100",
+                ].join(" ")}
+              >
+                <ContactDetailPane {...paneState} workspaceId={workspaceId} />
+              </div>
+            </ResizablePanel>
+          </ResizablePanelGroup>
 
-          {/* MESSAGE LIST */}
-          <ResizablePanel className="pt-3" defaultSize={`${layout[1] ?? 50}%`}>
-            <MessageThreadPane {...paneState} workspaceId={workspaceId} />
-          </ResizablePanel>
-
-          <ResizableHandle withHandle />
-
-          {/* CONTACT DETAIL */}
-          <ResizablePanel
-            className="overflow-y-auto! h-full min-h-0 px-4 py-3"
-            defaultSize={`${layout[2] ?? 25}%`}
-            maxSize={"30%"}
-            minSize={"20%"}
-          >
-            <ContactDetailPane {...paneState} workspaceId={workspaceId} />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-expanded={!isContactPanelCollapsed}
+                  aria-hidden={!isContactPanelCollapsed}
+                  aria-label={t("messages.showContactPanel")}
+                  className={[
+                    "absolute end-0 top-1/2 z-20 h-11 w-6 -translate-y-1/2 rounded-s-md rounded-e-none border border-e-0 bg-background/95 p-0 text-muted-foreground transition-[width,transform,opacity,background-color,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:w-7 hover:bg-muted hover:text-foreground motion-reduce:transition-none",
+                    isContactPanelCollapsed
+                      ? "translate-x-0 opacity-100 delay-150"
+                      : "pointer-events-none opacity-0 ltr:translate-x-full rtl:-translate-x-full",
+                  ].join(" ")}
+                  onClick={handleToggleContactPanel}
+                  size="icon"
+                  tabIndex={isContactPanelCollapsed ? 0 : -1}
+                  type="button"
+                  variant="ghost"
+                >
+                  <PanelRightOpenIcon className="size-3.5" />
+                </Button>
+              }
+            />
+            <TooltipContent side="left">
+              <p>{t("messages.showContactPanel")}</p>
+            </TooltipContent>
+          </Tooltip>
+        </div>
       )}
     </>
   )

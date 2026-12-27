@@ -590,7 +590,6 @@ const handleZaloPersonalWebhook = async (req: NextRequest) => {
     const config: ZaloPersonalConfig = {
       zaloUid: row.zaloUid,
       webhookSecret: auth.webhookSecret,
-      groupReplyConfig: row.groupReplyConfig ?? undefined,
     }
     const result = await integration.handleRequest({
       config,

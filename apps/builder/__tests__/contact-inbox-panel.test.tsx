@@ -118,10 +118,21 @@ vi.mock("@/features/contacts/hooks/use-auto-refresh-contact-profile", () => ({
 vi.mock("@/features/contacts/contact-detail", () => ({
   ContactDetail: ({
     contact,
+    isGroup,
+    groupInfo,
   }: {
     contact: { firstName?: string | null } | null
+    isGroup?: boolean
+    groupInfo?: { groupId: string; totalMember?: number | null }
   }) => (
-    <div data-testid="contact-detail">{contact?.firstName ?? "no-name"}</div>
+    <div
+      data-group-id={groupInfo?.groupId ?? ""}
+      data-is-group={isGroup ? "true" : "false"}
+      data-member-count={groupInfo?.totalMember ?? ""}
+      data-testid="contact-detail"
+    >
+      {contact?.firstName ?? "no-name"}
+    </div>
   ),
 }))
 
@@ -155,28 +166,48 @@ vi.mock("@/features/contacts/components/update-contact-tag-field", () => ({
   default: () => null,
 }))
 
+const fetchGroupMembersMock = vi.fn().mockResolvedValue(null)
 vi.mock(
   "@/features/integration-zalo-personal/components/zalo-personal-group-members-panel",
   () => ({
-    ZaloPersonalMembersAccordionItem: () => null,
+    ZaloPersonalMembersAccordionItem: ({ groupId }: { groupId: string }) => (
+      <div data-testid="zalo-group-members">{groupId}</div>
+    ),
   }),
 )
+
+vi.mock("@/features/integration-zalo-personal/lib/group-members-query", () => ({
+  zaloPersonalGroupMembersQueryKey: (
+    workspaceId: string,
+    inboxId: string,
+    groupId: string,
+  ) => ["zalo-personal-group-members", workspaceId, inboxId, groupId],
+  fetchZaloPersonalGroupMembers: (args: {
+    workspaceId: string
+    inboxId: string
+    groupId: string
+  }) => fetchGroupMembersMock(args),
+}))
 
 vi.mock("@/features/contact-sequences/update-contact-sequence-field", () => ({
   default: () => null,
 }))
 
 let latestAccordionOnValueChange: ((value: string[]) => void) | undefined
+let latestAccordionValue: string[] | undefined
 
 vi.mock("@inboxos.io/ui/components/ui/accordion", () => ({
   Accordion: ({
     children,
     onValueChange,
+    value,
   }: {
     children: React.ReactNode
     onValueChange: (value: string[]) => void
+    value?: string[]
   }) => {
     latestAccordionOnValueChange = onValueChange
+    latestAccordionValue = value
     return <div>{children}</div>
   },
   AccordionItem: ({ children }: { children: React.ReactNode }) => (
@@ -270,7 +301,9 @@ describe("ContactInboxPanel", () => {
     couponsMock.mockClear()
     appointmentsMock.mockClear()
     sequencesMock.mockClear()
+    fetchGroupMembersMock.mockClear()
     latestAccordionOnValueChange = undefined
+    latestAccordionValue = undefined
     threadControlView.current = null
     seededContact = undefined
     latestConversations = [firstConversation, secondConversation]
@@ -664,5 +697,62 @@ describe("ContactInboxPanel", () => {
     expect(
       container.querySelector('[data-testid="routing-section"]'),
     ).not.toBeNull()
+  })
+
+  test("renders minimal group view, fetches summary once, and auto-opens members", async () => {
+    seededContact = makeContact("contact-group", "Nhóm K1")
+    latestConversations = [
+      {
+        id: "conv-group",
+        contactId: "contact-group",
+        contact: { id: "contact-group", firstName: "Nhóm K1", lastName: null },
+        contactInboxes: [
+          {
+            id: "ci-group",
+            inboxId: "inbox-zalo",
+            channel: "zalo_personal",
+            sourceId: "group:6702401504620226819",
+          },
+        ],
+      },
+    ]
+    fetchGroupMembersMock.mockResolvedValueOnce({
+      group: {
+        groupId: "6702401504620226819",
+        name: "Nhóm K1",
+        avatar: null,
+        totalMember: 48,
+        returnedCount: 48,
+        isTruncated: false,
+        creatorId: null,
+        adminIds: [],
+      },
+      members: [],
+      syncedAt: new Date("2026-12-27T12:00:00Z"),
+      isStale: false,
+      membershipStatus: "active",
+    })
+
+    render("conv-group")
+
+    const detail = container.querySelector('[data-testid="contact-detail"]')
+    expect(detail?.getAttribute("data-is-group")).toBe("true")
+    expect(detail?.getAttribute("data-group-id")).toBe("6702401504620226819")
+    expect(latestAccordionValue).toEqual(["zaloGroupMembers"])
+    expect(
+      container.querySelector('[data-testid="zalo-group-members"]')
+        ?.textContent,
+    ).toBe("6702401504620226819")
+
+    await vi.waitFor(() => {
+      expect(detail?.getAttribute("data-member-count")).toBe("48")
+    })
+    expect(fetchGroupMembersMock).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain("fields.tags.label")
+    expect(container.textContent).not.toContain("coupons.title")
+    expect(container.textContent).not.toContain("contactAdReferrals.title")
+    expect(container.textContent).not.toContain("appointments.title")
+    expect(container.textContent).not.toContain("fields.pipelines.label")
+    expect(container.textContent).not.toContain("sequences.title")
   })
 })

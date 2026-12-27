@@ -84,6 +84,12 @@ export type ReceivedMessageResult = {
    * an import it is still evidence of staff activity happening now.
    */
   isHistoryIngest?: boolean
+  /**
+   * Lưu tin nhắn live và phát realtime vào Inbox nhưng giữ yên lặng: không bắn
+   * thông báo đẩy/trong app, không mở cửa sổ chờ phản hồi SLA, không phát
+   * `message:received` (MAC / analytics) và không kích hoạt tự động trả lời.
+   */
+  isQuietDelivery?: boolean
 }
 
 /**

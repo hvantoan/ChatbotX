@@ -32,6 +32,29 @@ export function resolveUnknownGroupIds(
   return allowedGroupIds.filter((id) => !selectableIds.has(id))
 }
 
+export const GROUP_REPLY_MODE_LABEL_KEYS = {
+  all: "fields.zalo_personal.groupReplyModeAll",
+  mentions: "fields.zalo_personal.groupReplyModeMentions",
+  allowlist: "fields.zalo_personal.groupReplyModeAllowlist",
+  disabled: "fields.zalo_personal.groupReplyModeDisabled",
+} as const satisfies Record<ZaloPersonalGroupReplyConfig["mode"], string>
+
+export function isGroupReplyMode(
+  value: unknown,
+): value is ZaloPersonalGroupReplyConfig["mode"] {
+  return (
+    typeof value === "string" &&
+    Object.hasOwn(GROUP_REPLY_MODE_LABEL_KEYS, value)
+  )
+}
+
+export function resolveGroupReplyModeLabelKey(mode?: string | null) {
+  if (isGroupReplyMode(mode)) {
+    return GROUP_REPLY_MODE_LABEL_KEYS[mode]
+  }
+  return GROUP_REPLY_MODE_LABEL_KEYS.all
+}
+
 export function buildGroupReplyConfigPayload(
   mode: ZaloPersonalGroupReplyConfig["mode"],
   allowedGroupIds: string[],
