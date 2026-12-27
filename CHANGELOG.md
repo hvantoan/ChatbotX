@@ -12,6 +12,28 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-27
+
+### Added
+
+- **ai**: add incremental RAG L1/L2 style learning and inbox copilot (#89) ([`ac9145f`](https://github.com/hvantoan/ChatbotX/commit/ac9145f))
+- **ai-providers**: add unified model catalog and redesign workspace defaults (#87) ([`cd0db24`](https://github.com/hvantoan/ChatbotX/commit/cd0db24))
+
+### Changed
+
+- Merge pull request #90 from hvantoan/beta ([`82c9a8d`](https://github.com/hvantoan/ChatbotX/commit/82c9a8d))
+- Merge pull request #86 from hvantoan/docs/beta-default-flow ([`623c186`](https://github.com/hvantoan/ChatbotX/commit/623c186))
+- **deploy**: make beta the default branch and document stable releases ([`2d65b67`](https://github.com/hvantoan/ChatbotX/commit/2d65b67))
+- Merge pull request #85 from hvantoan/docs/beta-builder-hostname ([`0123be3`](https://github.com/hvantoan/ChatbotX/commit/0123be3))
+- **release**: record beta builder hostname setting ([`8fd54db`](https://github.com/hvantoan/ChatbotX/commit/8fd54db))
+- Merge pull request #83 from hvantoan/docs/beta-nginx-dns ([`b37b93d`](https://github.com/hvantoan/ChatbotX/commit/b37b93d))
+- **release**: note beta nginx re-resolves upstreams ([`cea127a`](https://github.com/hvantoan/ChatbotX/commit/cea127a))
+- Merge pull request #82 from hvantoan/docs/beta-env-notes ([`db1d790`](https://github.com/hvantoan/ChatbotX/commit/db1d790))
+- **release**: clarify beta migrations and rollback ([`ee74cc7`](https://github.com/hvantoan/ChatbotX/commit/ee74cc7))
+- Merge pull request #81 from hvantoan/ci/beta-release ([`a6e8b82`](https://github.com/hvantoan/ChatbotX/commit/a6e8b82))
+- **release**: sync agent instructions for beta rules ([`2e22ae0`](https://github.com/hvantoan/ChatbotX/commit/2e22ae0))
+- **release**: publish beta images on merge to beta ([`2880c8c`](https://github.com/hvantoan/ChatbotX/commit/2880c8c))
+
 ## [2.11.2] - 2026-12-25
 
 ### Fixed
