@@ -21,7 +21,7 @@ const baseURLSchema = z
 
 export const connectOpenaiCompatibleSchema = z.object({
   apiKey: z.string().trim().min(1),
-  autoReply: z.boolean().default(false),
+  autoReply: z.boolean().default(true),
   baseURL: baseURLSchema,
   defaultModel: defaultModelSchema.optional(),
   enabled: z.boolean().default(true),

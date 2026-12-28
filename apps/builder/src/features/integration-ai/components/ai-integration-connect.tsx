@@ -1,7 +1,5 @@
 "use client"
 
-import { Switch } from "@inboxos.io/ui/components/ui/switch"
-import { Loader2Icon } from "lucide-react"
 import type { ReactElement } from "react"
 import { SettingRow } from "@/components/setting-row"
 
@@ -19,18 +17,11 @@ type AiIntegrationConnectProps = {
 }
 
 /**
- * Shared settings view for an AI provider integration: a connect/disconnect row
- * plus an auto-reply toggle once connected.
+ * Giao diện cài đặt chung cho provider AI (chỉ giữ thao tác kết nối / ngắt kết nối).
  */
 export function AiIntegrationConnect({
   connectLabel,
   connectDescription,
-  autoReplyLabel,
-  autoReplyDescription,
-  isConnected,
-  autoReply,
-  isToggling,
-  onToggleAutoReply,
   actionSlot,
 }: AiIntegrationConnectProps) {
   return (
@@ -38,19 +29,6 @@ export function AiIntegrationConnect({
       <SettingRow description={connectDescription} label={connectLabel}>
         {actionSlot}
       </SettingRow>
-
-      {isConnected ? (
-        <SettingRow description={autoReplyDescription} label={autoReplyLabel}>
-          <div className="flex gap-2">
-            <Switch
-              checked={autoReply}
-              disabled={isToggling}
-              onCheckedChange={onToggleAutoReply}
-            />
-            {isToggling && <Loader2Icon className="size-4 animate-spin" />}
-          </div>
-        </SettingRow>
-      ) : null}
     </div>
   )
 }

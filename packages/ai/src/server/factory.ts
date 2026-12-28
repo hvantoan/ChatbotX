@@ -110,7 +110,6 @@ export async function getOpenaiCompatibleAutoReplyIntegrationInDB(props: {
 }) {
   const row = await db.query.integrationOpenaiCompatibleModel.findFirst({
     where: {
-      autoReply: true,
       enabled: true,
       workspaceId: props.workspaceId,
     },

@@ -55,7 +55,6 @@ export async function summarizeConversation(props: {
       const integration = await getCachedAIIntegration({
         workspaceId,
         provider,
-        autoReply: true,
       })
       if (!integration) {
         throw new Error(`no integration for ${provider}`)
@@ -179,7 +178,6 @@ async function resolvePreferredProviderResult(props: {
       const integration = await getOpenaiCompatibleIntegrationInDB({
         workspaceId,
         id: preferredModel.integrationId,
-        autoReply: true,
       })
       if (integration?.enabled) {
         return {
@@ -195,7 +193,6 @@ async function resolvePreferredProviderResult(props: {
     const integration = await getCachedAIIntegration({
       workspaceId,
       provider: preferredModel.provider,
-      autoReply: true,
     })
     if (integration) {
       return {

@@ -363,7 +363,7 @@ async function dispatchConnectAction(input: {
         baseURL: input.baseURL,
         defaultModel: input.defaultModel,
         preset: "custom",
-        autoReply: false,
+        autoReply: true,
         enabled: true,
       })
     default: {

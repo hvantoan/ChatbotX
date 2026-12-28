@@ -151,12 +151,6 @@ export function OpenaiCompatibleEditDialog({
             />
             <SwitchField
               formItemClassName="flex flex-row items-center justify-start gap-3 space-y-0"
-              label={t("openaiCompatible.autoReply.label")}
-              name="autoReply"
-              required
-            />
-            <SwitchField
-              formItemClassName="flex flex-row items-center justify-start gap-3 space-y-0"
               label={t("openaiCompatible.fields.enabled")}
               name="enabled"
               required
