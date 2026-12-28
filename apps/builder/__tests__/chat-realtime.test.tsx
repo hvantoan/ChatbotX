@@ -33,6 +33,7 @@ const chatStoreState = {
   patchContactInboxThreadControl: vi.fn(),
   resumeConversationHeadRefresh: vi.fn(),
   scheduleConversationHeadRefresh: vi.fn(),
+  setAiTurnStatus: vi.fn(),
 }
 const wholeStoreSelectionMock = vi.fn()
 vi.mock("@/features/chat/store/chat-store-provider", () => ({
@@ -118,10 +119,11 @@ describe("ChatRealtime — chat event parity", () => {
     expect(wholeStoreSelectionMock).not.toHaveBeenCalled()
   })
 
-  test("registers exactly the eleven chat events, no more, no fewer", async () => {
+  test("registers exactly the twelve chat events, no more, no fewer", async () => {
     await render()
     expect(Object.keys(capturedHandlers ?? {}).sort()).toEqual(
       [
+        "aiTurnStatus",
         "contactBlocked",
         "contactInboxThreadControlUpdated",
         "contactUnblocked",
