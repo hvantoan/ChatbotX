@@ -5201,7 +5201,25 @@
   },
   "messages": {
     "aiFallbackActivity": {
-      "aiError": "AI hit an error, so this conversation was handed to your team"
+      "aiError": "AI hit an error, so this conversation was handed to your team",
+      "noAiAgent": "No default AI agent is configured for this workspace",
+      "unsupportedMessage": "This message type is not supported by AI yet",
+      "stoppedMidRetry": "AI stopped mid-retry because this conversation changed hands",
+      "generateDraft": "Generate AI draft",
+      "draftQueued": "Generating an AI draft…",
+      "draftCooldown": "A draft was just requested. Please wait {seconds}s.",
+      "draftFailed": "Could not start AI draft generation. Please try again."
+    },
+    "aiTurnStatus": {
+      "replying": "AI is replying…",
+      "thinking": "AI is drafting a reply…"
+    },
+    "botStatus": {
+      "replying": "AI is replying…",
+      "active": "Bot is active",
+      "off": "Bot is off",
+      "retryDraft": "Retry (Generate AI draft)",
+      "enableBot": "Turn bot back on"
     },
     "timeAgo": {
       "now": "now",
@@ -12584,7 +12602,8 @@
       "blockedBySchedule": "A working-hours schedule is pausing the AI, so a conversation setting cannot resume it. Change the schedule in settings to change this.",
       "noPermission": "You do not have permission to pause the AI in this conversation.",
       "overrideChannelDefault": "This channel keeps the AI paused by default — resuming starts it for this conversation only.",
-      "overrideWorkspaceDefault": "This workspace keeps the AI paused by default — resuming starts it for this conversation only."
+      "overrideWorkspaceDefault": "This workspace keeps the AI paused by default — resuming starts it for this conversation only.",
+      "noUnrepliedCustomerMessage": "Bot is on. There is no unanswered customer message to reply to right now."
     },
     "customDuration": {
       "title": "Pause the AI for…",

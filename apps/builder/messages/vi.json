@@ -4561,7 +4561,25 @@
   },
   "messages": {
     "aiFallbackActivity": {
-      "aiError": "AI gặp lỗi nên đã chuyển hội thoại cho nhân viên"
+      "aiError": "AI gặp lỗi nên đã chuyển hội thoại cho nhân viên",
+      "noAiAgent": "Chưa có trợ lý AI mặc định được cấu hình cho workspace này",
+      "unsupportedMessage": "AI chưa hỗ trợ xử lý loại tin nhắn này",
+      "stoppedMidRetry": "AI đã dừng giữa chừng do hội thoại đã được tiếp nhận hoặc thay đổi trạng thái",
+      "generateDraft": "Tạo nháp AI",
+      "draftQueued": "Đang tạo nháp AI…",
+      "draftCooldown": "Vừa có yêu cầu tạo nháp. Vui lòng đợi {seconds} giây.",
+      "draftFailed": "Không thể tạo nháp AI. Vui lòng thử lại."
+    },
+    "aiTurnStatus": {
+      "replying": "AI đang trả lời…",
+      "thinking": "AI đang soạn câu trả lời…"
+    },
+    "botStatus": {
+      "replying": "AI đang trả lời…",
+      "active": "Bot đang hoạt động",
+      "off": "Bot đang tắt",
+      "retryDraft": "Thử lại (Tạo nháp AI)",
+      "enableBot": "Bật lại bot"
     },
     "timeAgo": {
       "now": "Vừa xong",
@@ -12584,7 +12602,8 @@
       "blockedBySchedule": "Lịch làm việc đang tạm dừng AI nên cài đặt của hội thoại không thể bật lại. Thay đổi lịch trong phần cài đặt.",
       "noPermission": "Bạn không có quyền tạm dừng AI trong hội thoại này.",
       "overrideChannelDefault": "Kênh này mặc định tạm dừng AI — bật lại chỉ áp dụng cho hội thoại này.",
-      "overrideWorkspaceDefault": "Workspace này mặc định tạm dừng AI — bật lại chỉ áp dụng cho hội thoại này."
+      "overrideWorkspaceDefault": "Workspace này mặc định tạm dừng AI — bật lại chỉ áp dụng cho hội thoại này.",
+      "noUnrepliedCustomerMessage": "Đã bật bot. Hiện không có tin nhắn khách chưa trả lời để phản hồi ngay."
     },
     "customDuration": {
       "title": "Tạm dừng AI trong…",

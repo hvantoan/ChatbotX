@@ -19,6 +19,8 @@ const loadMoreMessagesMock = vi.fn()
 
 const chatStoreState = {
   activeConversationId: "conversation-1" as string | null,
+  aiTurnStatuses: {} as Record<string, { startedAt: number }>,
+  clearExpiredAiTurnStatuses: vi.fn(),
   conversations: [
     {
       id: "conversation-1",

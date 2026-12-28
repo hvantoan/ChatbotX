@@ -40,7 +40,12 @@ export const AI_FALLBACK_ACTIVITY_TYPE = "aiFallbackActivity"
  * Why the AI handed over. A code (not free text) is stored so a later ticket
  * (CB-86) can extend the reasons without rewriting existing rows.
  */
-export const aiFallbackReasonCodes = ["ai_error"] as const
+export const aiFallbackReasonCodes = [
+  "ai_error",
+  "no_ai_agent",
+  "unsupported_message",
+  "stopped_mid_retry",
+] as const
 export type AiFallbackReasonCode = (typeof aiFallbackReasonCodes)[number]
 
 /** Handoff reason recorded in the conversation transfer analytics. */
@@ -58,9 +63,23 @@ const AI_FALLBACK_CUSTOMER_MESSAGES = {
 
 /** The internal timeline notice; only ever rendered in the Inbox. */
 const AI_FALLBACK_ACTIVITY_TEXTS = {
-  en: "AI hit an error, so this conversation was handed to your team",
-  vi: "AI gặp lỗi nên đã chuyển hội thoại cho nhân viên",
-} as const
+  ai_error: {
+    en: "AI hit an error, so this conversation was handed to your team",
+    vi: "AI gặp lỗi nên đã chuyển hội thoại cho nhân viên",
+  },
+  no_ai_agent: {
+    en: "No default AI agent is configured for this workspace",
+    vi: "Chưa có trợ lý AI mặc định được cấu hình cho workspace này",
+  },
+  unsupported_message: {
+    en: "This message type is not supported by AI yet",
+    vi: "AI chưa hỗ trợ xử lý loại tin nhắn này",
+  },
+  stopped_mid_retry: {
+    en: "AI stopped mid-retry because this conversation changed hands",
+    vi: "AI đã dừng giữa chừng do hội thoại đã được tiếp nhận hoặc thay đổi trạng thái",
+  },
+} as const satisfies Record<AiFallbackReasonCode, Record<"en" | "vi", string>>
 
 type AiFallbackLocale = keyof typeof AI_FALLBACK_CUSTOMER_MESSAGES
 
@@ -95,8 +114,11 @@ export function resolveAiFallbackCustomerMessage(input: {
 
 export function resolveAiFallbackActivityText(
   language: string | null | undefined,
+  reasonCode: AiFallbackReasonCode = "ai_error",
 ): string {
-  return AI_FALLBACK_ACTIVITY_TEXTS[resolveAiFallbackLocale(language)]
+  return AI_FALLBACK_ACTIVITY_TEXTS[reasonCode][
+    resolveAiFallbackLocale(language)
+  ]
 }
 
 /**
@@ -342,7 +364,7 @@ async function sendFallbackCustomerMessage(input: {
  * The row is `senderType: "system"`/`messageType: "activity"`, which no channel
  * sender ever picks up, and the client hides it from the guest Webchat widget.
  */
-async function recordAiFallbackActivity(input: {
+export async function recordAiFallbackActivity(input: {
   conversation: ConversationModel
   contactInbox: ContactInboxModel
   language?: string | null
@@ -365,7 +387,7 @@ async function recordAiFallbackActivity(input: {
     senderId: null,
     senderType: "system",
     sourceId: input.sourceId,
-    text: resolveAiFallbackActivityText(input.language),
+    text: resolveAiFallbackActivityText(input.language, input.reasonCode),
     workspaceId: conversation.workspaceId,
   })
 

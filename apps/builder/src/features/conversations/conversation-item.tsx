@@ -35,6 +35,7 @@ import { useAvatarUrl } from "../contacts/utils"
 import { InboxIcon } from "../inboxes/components/inbox-icon"
 import { useWhatsappVoipCallStore } from "../integration-whatsapp/calling/voip/voip-call-store"
 import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-context"
+import { BotStatusIcon } from "../messages/components/bot-status-icon"
 import { useTenantSettings } from "../tenant/tenant-settings-provider"
 import { SlaPill } from "./components/sla-pill"
 import { ThreadControlPill } from "./components/thread-control-pill"
@@ -351,16 +352,19 @@ export default function ConversationItem({
 
         <div className="flex-1 overflow-hidden">
           <div className="flex items-center justify-between gap-1">
-            <span
-              className={cn(
-                "truncate text-start",
-                isUnread
-                  ? "font-semibold text-foreground"
-                  : "font-medium text-zinc-600 dark:text-muted-foreground",
-              )}
-            >
-              {contactName}
-            </span>
+            <div className="flex min-w-0 items-center gap-1">
+              <span
+                className={cn(
+                  "truncate text-start",
+                  isUnread
+                    ? "font-semibold text-foreground"
+                    : "font-medium text-zinc-600 dark:text-muted-foreground",
+                )}
+              >
+                {contactName}
+              </span>
+              <BotStatusIcon conversation={conversation} />
+            </div>
             <Tooltip>
               <TooltipTrigger
                 render={

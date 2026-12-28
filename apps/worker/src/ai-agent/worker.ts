@@ -18,6 +18,7 @@ import { handleAiStyleLearnDraft } from "../ai-style/learn-draft"
 import { env } from "../env"
 import { processHandoffReentry } from "../integration/handlers/ai-agent-actions/handoff-reentry"
 import { processAutomatedResponse } from "../integration/handlers/automated-response"
+import { generateAiDraft } from "../integration/handlers/automated-response/generate-draft"
 import { replyIfUnreplied } from "../integration/handlers/automated-response/reply-if-unreplied"
 import { processCommentAIReply } from "../integration/handlers/comment-automation/ai-reply"
 import { processCommentModeration } from "../integration/handlers/comment-automation/moderation"
@@ -153,6 +154,11 @@ function startAIAgentWorker() {
                 runInboundAIJob(AIJobAction.replyIfUnreplied, () =>
                   replyIfUnreplied(jobData.data),
                 ),
+              )
+              return
+            case AIJobAction.generateAiDraft:
+              await runInboundAIJob(AIJobAction.generateAiDraft, () =>
+                generateAiDraft(jobData.data),
               )
               return
             default: {

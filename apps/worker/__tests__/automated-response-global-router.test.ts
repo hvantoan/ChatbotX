@@ -126,7 +126,10 @@ vi.mock(
 )
 vi.mock(
   "../src/integration/handlers/automated-response/fallback-handoff",
-  () => ({ handleExhaustedAiTurn: mockHandleExhaustedAiTurn }),
+  () => ({
+    handleExhaustedAiTurn: mockHandleExhaustedAiTurn,
+    recordAiFallbackActivity: vi.fn(),
+  }),
 )
 
 const { runAgentReply } = await import(

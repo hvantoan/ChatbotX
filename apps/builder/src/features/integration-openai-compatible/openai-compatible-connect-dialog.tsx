@@ -95,7 +95,7 @@ export function OpenaiCompatibleConnectDialog({
         mode: "onChange",
         defaultValues: {
           apiKey: "",
-          autoReply: false,
+          autoReply: true,
           baseURL: "",
           defaultModel: "",
           enabled: true,
@@ -184,12 +184,6 @@ export function OpenaiCompatibleConnectDialog({
               name="apiKey"
               required
               type="password"
-            />
-            <SwitchField
-              formItemClassName="flex flex-row items-center justify-start gap-3 space-y-0"
-              label={t("openaiCompatible.autoReply.label")}
-              name="autoReply"
-              required
             />
             <SwitchField
               formItemClassName="flex flex-row items-center justify-start gap-3 space-y-0"

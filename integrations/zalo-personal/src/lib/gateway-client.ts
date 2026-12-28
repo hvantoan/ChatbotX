@@ -161,6 +161,17 @@ export const gatewayClient = {
       z.object({ messageIds: z.array(z.string()) }),
     ),
 
+  sendTyping: (input: {
+    zaloUid: string
+    threadId: string
+    threadType: "user" | "group"
+  }) =>
+    gatewayFetch(
+      "/messages/typing",
+      { method: "POST", body: input },
+      z.object({ ok: z.boolean() }),
+    ),
+
   getAccountStatus: (zaloUid: string) =>
     gatewayFetch(
       `/accounts/${encodeURIComponent(zaloUid)}/status`,

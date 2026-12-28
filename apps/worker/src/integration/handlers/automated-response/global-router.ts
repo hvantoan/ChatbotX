@@ -27,7 +27,10 @@ import {
 import { normalizeError } from "universal-error-normalizer"
 import { logger } from "../../../lib/logger"
 import { handoffExecutorService } from "../../../trigger/services/handoff-executor.service"
-import { handleExhaustedAiTurn } from "./fallback-handoff"
+import {
+  handleExhaustedAiTurn,
+  recordAiFallbackActivity,
+} from "./fallback-handoff"
 import { runAgentReply } from "./run-agent-reply"
 
 type RouterInput = {
@@ -280,6 +283,13 @@ async function dispatchDestination(input: {
         },
         "Global Router agent reply stopped because the AI no longer owns the turn",
       )
+      await recordAiFallbackActivity({
+        conversation: router.conversation,
+        contactInbox: router.contactInbox,
+        language: router.workspace.language,
+        reasonCode: "stopped_mid_retry",
+        sourceId: `ai-fallback-stopped:${router.messageId}`,
+      })
       return { status: "terminal" }
     }
     if (turn.outcome === "sideEffectStopped") {

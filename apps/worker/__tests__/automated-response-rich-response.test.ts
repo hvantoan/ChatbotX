@@ -788,12 +788,39 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
     )
   })
 
-  test("skips OpenAI-compatible provider when auto reply is disabled and falls back to native provider", async () => {
-    state.aiResponseText = "Hello from native"
+  test("uses OpenAI-compatible provider even when autoReply is false as long as it is enabled", async () => {
+    state.aiResponseText = "Hello from OpenAI-compatible"
     findOpenaiCompatibleMock.mockResolvedValueOnce({
       id: "dynamic-1",
       autoReply: false,
       enabled: true,
+    })
+
+    const turn = await replyByAI({
+      ...baseProps,
+      aiAgent: makeAIAgent({
+        isRichResponse: false,
+        models: [
+          {
+            kind: "openaiCompatible",
+            integrationId: "dynamic-1",
+            model: "local-model",
+          },
+          { provider: "openai", model: "gpt-4o" },
+        ] as AIAgentModel["models"],
+      }),
+    })
+
+    expect(turn.result?.provider).toBe("openaiCompatible")
+    expect(createOpenaiCompatibleModelInstanceMock).toHaveBeenCalledTimes(1)
+  })
+
+  test("skips OpenAI-compatible provider when disabled and falls back to native provider", async () => {
+    state.aiResponseText = "Hello from native"
+    findOpenaiCompatibleMock.mockResolvedValueOnce({
+      id: "dynamic-1",
+      autoReply: true,
+      enabled: false,
     })
 
     const turn = await replyByAI({
@@ -816,7 +843,6 @@ describe("replyByAI — OpenAI-compatible provider routing", () => {
     expect(getAIIntegrationInDBMock).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       provider: "openai",
-      autoReply: true,
     })
     expect(createAIProviderInstanceMock).toHaveBeenCalled()
   })

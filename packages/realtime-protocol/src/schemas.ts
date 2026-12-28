@@ -20,6 +20,7 @@ export const RealtimeEventType = {
   whatsappCallPermissionUpdated: "whatsappCallPermissionUpdated",
   contactInboxThreadControlUpdated: "contactInboxThreadControlUpdated",
   pipelineItemChanged: "pipelineItemChanged",
+  aiTurnStatus: "aiTurnStatus",
 } as const
 
 type RealtimeEventTypeValue =
@@ -47,6 +48,7 @@ export const EVENT_DELIVERY = {
   [RealtimeEventType.whatsappCallPermissionUpdated]: "conversation",
   [RealtimeEventType.contactInboxThreadControlUpdated]: "workspace",
   [RealtimeEventType.pipelineItemChanged]: "workspace",
+  [RealtimeEventType.aiTurnStatus]: "workspace",
 } as const satisfies Record<RealtimeEventTypeValue, RealtimeEventDelivery>
 
 const guestRealtimeEventTypes = new Set<RealtimeEventTypeValue>([
@@ -521,6 +523,20 @@ export type RealtimeEventPipelineItemChanged = {
   data: PipelineItemChangedData
 }
 
+export const aiTurnStatusSchema = z.object({
+  conversationId: z.string(),
+  status: z.enum(["started", "finished"]),
+  triggerMessageId: z.string().optional(),
+  agentId: z.string().optional(),
+  startedAt: z.string(),
+})
+export type AiTurnStatusData = z.infer<typeof aiTurnStatusSchema>
+
+export type RealtimeEventAiTurnStatus = {
+  eventType: typeof RealtimeEventType.aiTurnStatus
+  data: AiTurnStatusData
+}
+
 type AllRealtimeEventData =
   | RealtimeEventCreateMessage
   | RealtimeEventMessageDeleted
@@ -540,6 +556,7 @@ type AllRealtimeEventData =
   | RealtimeEventWhatsappCallPermissionUpdated
   | RealtimeEventContactInboxThreadControlUpdated
   | RealtimeEventPipelineItemChanged
+  | RealtimeEventAiTurnStatus
 
 type RealtimeConversationScopedEventData = Extract<
   AllRealtimeEventData,

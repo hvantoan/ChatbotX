@@ -1187,7 +1187,13 @@ const RenderContentAttributes = (
 
   const aiFallbackActivity = getAiFallbackActivity(message.contentAttributes)
   if (aiFallbackActivity) {
-    return <AiFallbackDivider activity={aiFallbackActivity} />
+    return (
+      <AiFallbackDivider
+        activity={aiFallbackActivity}
+        conversationId={message.conversationId}
+        workspaceId={message.workspaceId}
+      />
+    )
   }
 
   const threadControlContext = getThreadControlContextCard(

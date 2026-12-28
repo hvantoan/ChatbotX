@@ -7,6 +7,7 @@ import type {
 import { aiDraftRepository } from "@inboxos.io/database/repositories"
 import type { AiDraftModel } from "@inboxos.io/database/types"
 import logger from "@inboxos.io/logger"
+import { distributedStore } from "@inboxos.io/redis"
 import {
   AI_STYLE_LEARN_PRIORITY,
   AIJobAction,
@@ -41,6 +42,13 @@ export type MarkAiDraftInput = {
 }
 
 const DEFAULT_PENDING_LIMIT = 20
+const GENERATE_DRAFT_COOLDOWN_SECONDS = 15
+
+export type RequestGenerateAiDraftResult = {
+  queued: boolean
+  deduplicated: boolean
+  cooldownSeconds: number
+}
 
 export type RecordLatestAiDraftResult =
   | { status: "recorded"; draft: AiDraftModel; superseded: number }
@@ -354,6 +362,83 @@ class AiDraftService extends BaseService {
         })
     }
     return row
+  }
+
+  /** Đưa job tạo nháp AI vào hàng đợi với cooldown ngắn theo hội thoại để tránh tốn token do bấm lặp. */
+  async requestDraftGeneration(input: {
+    workspaceId: string
+    conversationId: string
+    triggerMessageId?: string
+    accessScope?: ConversationMemberScope
+  }): Promise<RequestGenerateAiDraftResult> {
+    const [conversation] = await conversationService.findManyByIds({
+      workspaceId: input.workspaceId,
+      ids: [input.conversationId],
+    })
+    if (
+      !conversation ||
+      (input.accessScope &&
+        !allowsConversationMemberScope(input.accessScope, conversation))
+    ) {
+      throw notFoundException("Conversation not found")
+    }
+
+    const cooldownKey = `ai-draft-generate-cooldown:${input.workspaceId}:${input.conversationId}`
+    let acquired = true
+    try {
+      acquired = await distributedStore.setNumberIfNotExists(
+        cooldownKey,
+        1,
+        GENERATE_DRAFT_COOLDOWN_SECONDS,
+      )
+    } catch (err) {
+      logger.warn(
+        {
+          err,
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+        },
+        "[ai-draft] cooldown check failed; falling back to job dedup",
+      )
+    }
+
+    if (!acquired) {
+      return {
+        queued: false,
+        deduplicated: true,
+        cooldownSeconds: GENERATE_DRAFT_COOLDOWN_SECONDS,
+      }
+    }
+
+    const bucket = Math.floor(
+      Date.now() / (GENERATE_DRAFT_COOLDOWN_SECONDS * 1000),
+    )
+    const jobId = `ai-draft-generate-${input.workspaceId}-${input.conversationId}-${bucket}`
+
+    await aiAgentQueue.add(
+      AIJobAction.generateAiDraft,
+      {
+        type: AIJobAction.generateAiDraft,
+        data: {
+          workspaceId: input.workspaceId,
+          conversationId: input.conversationId,
+          ...(input.triggerMessageId
+            ? { triggerMessageId: input.triggerMessageId }
+            : {}),
+        },
+      },
+      {
+        jobId,
+        removeOnComplete: { age: 60, count: 100 },
+        removeOnFail: { age: 60, count: 100 },
+      },
+    )
+
+    return {
+      queued: true,
+      deduplicated: false,
+      cooldownSeconds: GENERATE_DRAFT_COOLDOWN_SECONDS,
+    }
   }
 
   private async requireConversation(input: {

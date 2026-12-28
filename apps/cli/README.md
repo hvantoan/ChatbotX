@@ -1186,6 +1186,7 @@ inboxos ai-pause kill-switch-disable
 # Drafts the AI produced while it was not allowed to reply (scope inbox)
 inboxos ai-drafts list --conversationId <id> [--limit 20]    # pending only, newest first
 inboxos ai-drafts latest --conversationId <id>
+inboxos ai-drafts generate --conversationId <id> [--triggerMessageId <messageId>]
 inboxos ai-drafts update <draftId> --status used --sentMessageId <messageId>
 inboxos ai-drafts update <draftId> --status edited --sentMessageId <messageId>
 inboxos ai-drafts update <draftId> --status skipped --skipReason dismissed

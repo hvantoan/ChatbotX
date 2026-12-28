@@ -27,6 +27,8 @@ import { findContactInboxByChannel } from "../conversations/utils/contact-inbox"
 import { useOutboundCallMode } from "../integration-whatsapp/calling/voip/use-outbound-call-mode"
 import { WhatsappVoipCallButton } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-button"
 import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-context"
+import { AiTurnStatusChip } from "../messages/components/ai-turn-status-indicator"
+import { BotStatusIcon } from "../messages/components/bot-status-icon"
 
 /**
  * `onBack` and `onOpenContact` are supplied only by the mobile inbox layout,
@@ -83,7 +85,7 @@ export default function MessageHead({
   const { execute: enableBot, isExecuting: isEnablingBot } = useAction(
     enableBotAction.bind(null, workspaceId),
     {
-      onSuccess: () => {
+      onSuccess: ({ data }) => {
         if (activeConversation) {
           updateConversation(activeConversation.id, {
             botEnabled: true,
@@ -105,6 +107,9 @@ export default function MessageHead({
               },
             }).queryKey,
           })
+        }
+        if (data?.hasUnrepliedCustomerMessage === false) {
+          toast.info(t("aiPause.menu.noUnrepliedCustomerMessage"))
         }
       },
       onError: ({ error }) => {
@@ -130,18 +135,31 @@ export default function MessageHead({
           </Button>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="truncate font-medium text-semibold">
-            {contactDisplayName(activeConversation?.contact)}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-semibold">
+              {contactDisplayName(activeConversation?.contact)}
+            </span>
+            <BotStatusIcon
+              className="size-4"
+              conversation={activeConversation}
+              interactive
+              isEnablingBot={isEnablingBot}
+              onEnableBot={() => {
+                enableBot({ ids: [activeConversation.id] })
+              }}
+              workspaceId={workspaceId}
+            />
           </div>
           <UpdateConversationAssignee
             conversation={activeConversation}
             onChange={setAssignee}
           />
-          <div className="mt-0.5 flex min-w-0">
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
             <AiPauseBadge
               conversationId={activeConversation.id}
               workspaceId={workspaceId}
             />
+            <AiTurnStatusChip conversationId={activeConversation.id} />
           </div>
         </div>
         {whatsappContactInbox && (
@@ -158,6 +176,7 @@ export default function MessageHead({
             <TooltipTrigger
               render={
                 <Button
+                  aria-label={t("actions.transferConversationToBot")}
                   disabled={isEnablingBot}
                   onClick={() => {
                     enableBot({ ids: [activeConversation.id] })

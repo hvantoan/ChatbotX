@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import {
+  aiTurnStatusSchema,
   EVENT_DELIVERY,
   pipelineItemChangedSchema,
   RealtimeEventType,
@@ -10,6 +11,7 @@ import {
   realtimeCallTransportOutboundStatusVoipSchema,
   realtimeEventEnvelopeSchema,
   realtimeGuestBatchEnvelopeSchema,
+  realtimeGuestEventEnvelopeSchema,
   realtimeMemberBatchEnvelopeSchema,
   realtimeWorkspaceEventEnvelopeSchema,
   routeForAssignment,
@@ -305,6 +307,46 @@ describe("pipelineItemChanged event", () => {
     ).toBe(false)
     expect(
       pipelineItemChangedSchema.safeParse({ change: "moved" }).success,
+    ).toBe(false)
+  })
+})
+
+describe("aiTurnStatus event", () => {
+  test("is workspace-broadcast only and rejected for guests", () => {
+    const envelope = {
+      eventType: RealtimeEventType.aiTurnStatus,
+      data: {
+        conversationId: "conv-1",
+        status: "started",
+        startedAt: "2026-12-28T14:00:00.000Z",
+      },
+    }
+
+    expect(
+      realtimeWorkspaceEventEnvelopeSchema.safeParse(envelope).success,
+    ).toBe(true)
+    expect(realtimeGuestEventEnvelopeSchema.safeParse(envelope).success).toBe(
+      false,
+    )
+    expect(EVENT_DELIVERY[RealtimeEventType.aiTurnStatus]).toBe("workspace")
+  })
+
+  test("validates started and finished statuses", () => {
+    expect(
+      aiTurnStatusSchema.safeParse({
+        conversationId: "conv-1",
+        status: "finished",
+        startedAt: "2026-12-28T14:00:00.000Z",
+        triggerMessageId: "msg-1",
+        agentId: "agent-1",
+      }).success,
+    ).toBe(true)
+    expect(
+      aiTurnStatusSchema.safeParse({
+        conversationId: "conv-1",
+        status: "unknown",
+        startedAt: "2026-12-28T14:00:00.000Z",
+      }).success,
     ).toBe(false)
   })
 })
