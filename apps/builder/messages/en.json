@@ -12595,7 +12595,8 @@
       "blockedBySchedule": "A working-hours schedule is pausing the AI, so a conversation setting cannot resume it. Change the schedule in settings to change this.",
       "noPermission": "You do not have permission to pause the AI in this conversation.",
       "overrideChannelDefault": "This channel keeps the AI paused by default — resuming starts it for this conversation only.",
-      "overrideWorkspaceDefault": "This workspace keeps the AI paused by default — resuming starts it for this conversation only."
+      "overrideWorkspaceDefault": "This workspace keeps the AI paused by default — resuming starts it for this conversation only.",
+      "noUnrepliedCustomerMessage": "Bot is on. There is no unanswered customer message to reply to right now."
     },
     "customDuration": {
       "title": "Pause the AI for…",

@@ -53,6 +53,7 @@ export async function transferConversationsToBot(props: {
           workspaceId,
           conversationId,
           pausedByUserId: userId ?? null,
+          skipReplyIfUnreplied: true,
         })
       }
     }
