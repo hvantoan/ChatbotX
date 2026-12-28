@@ -16,6 +16,7 @@ import type {
   ConversationModel,
 } from "@inboxos.io/database/types"
 import { withCache } from "@inboxos.io/redis"
+import { AIJobAction, aiAgentQueue } from "@inboxos.io/worker-config"
 import { BaseService } from "../base.service"
 import { pickMostRecentContactInbox } from "../contact-inbox/service"
 import {
@@ -583,20 +584,20 @@ class AiPauseService extends BaseService {
   }
 
   /**
-   * A human resumed the agent on this conversation: `running_override` wins over
-   * the channel/workspace defaults (never over the kill switch or a schedule).
-   * The conversation's pending drafts are skipped with `ai_resumed` — they
-   * answer a turn the AI is allowed to answer again, so offering them would
-   * suggest a reply that is already obsolete.
+   * Tiếp tục chạy AI cho hội thoại (`running_override`), bỏ qua các bản nháp
+   * đang chờ với lý do `ai_resumed`, và đẩy job kiểm tra tin nhắn khách chưa
+   * trả lời trừ khi caller tự đẩy job hoặc AI vẫn đang bị chặn bởi kill switch/lịch.
    */
   async resumeConversation(input: {
     workspaceId: string
     conversationId: string
     pausedByUserId?: string | null
     at?: Date
+    skipReplyIfUnreplied?: boolean
   }): Promise<AiPauseConversationResolution> {
+    const { skipReplyIfUnreplied = false, ...pauseInput } = input
     const resolution = await this.setConversationPause({
-      ...input,
+      ...pauseInput,
       mode: "running_override",
     })
     await aiDraftRepository.markPendingSkipped({
@@ -605,6 +606,34 @@ class AiPauseService extends BaseService {
       skipReason: "ai_resumed",
       resolvedAt: input.at ?? new Date(),
     })
+    if (!(skipReplyIfUnreplied || resolution.paused)) {
+      try {
+        await aiAgentQueue.add(
+          AIJobAction.replyIfUnreplied,
+          {
+            type: AIJobAction.replyIfUnreplied,
+            data: {
+              workspaceId: input.workspaceId,
+              conversationId: input.conversationId,
+            },
+          },
+          {
+            jobId: `reply-if-unreplied-${input.conversationId}`,
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        )
+      } catch (err) {
+        logger.error(
+          {
+            err,
+            workspaceId: input.workspaceId,
+            conversationId: input.conversationId,
+          },
+          "aiPauseService.resumeConversation: failed to enqueue replyIfUnreplied",
+        )
+      }
+    }
     return resolution
   }
 

@@ -1,6 +1,9 @@
 "use server"
 
-import { transferConversationsToBot } from "@inboxos.io/business"
+import {
+  autoReplyUnrepliedService,
+  transferConversationsToBot,
+} from "@inboxos.io/business"
 import type { UserModel } from "@inboxos.io/database/types"
 import {
   type BulkUpdateIdsRequest,
@@ -22,7 +25,7 @@ export const enableBotAction = workspaceActionClient
       bindArgsParsedInputs: WorkspaceIdRequestParams
       parsedInput: BulkUpdateIdsRequest
       ctx: { user: UserModel }
-    }) => {
+    }): Promise<{ hasUnrepliedCustomerMessage: boolean | null }> => {
       await transferConversationsToBot({
         workspaceId,
         ids: parsedInput.ids,
@@ -33,5 +36,27 @@ export const enableBotAction = workspaceActionClient
           triggerType: "conversation_transferred_to_bot",
         },
       })
+
+      if (parsedInput.ids.length !== 1) {
+        return { hasUnrepliedCustomerMessage: null }
+      }
+
+      const conversationId = parsedInput.ids[0]
+      if (!conversationId) {
+        return { hasUnrepliedCustomerMessage: null }
+      }
+
+      try {
+        const candidate =
+          await autoReplyUnrepliedService.findLatestUnrepliedForConversation({
+            workspaceId,
+            conversationId,
+          })
+        return {
+          hasUnrepliedCustomerMessage: Boolean(candidate?.hasAnswerableContent),
+        }
+      } catch {
+        return { hasUnrepliedCustomerMessage: null }
+      }
     },
   )

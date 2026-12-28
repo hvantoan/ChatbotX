@@ -108,6 +108,7 @@ describe("transferConversationsToBot", () => {
       workspaceId: "ws-1",
       conversationId: "c-1",
       pausedByUserId: "u-1",
+      skipReplyIfUnreplied: true,
     })
     expect(mocks.queueAdd).toHaveBeenCalledTimes(4)
     for (const id of ["c-1", "c-2", "c-3", "c-4"]) {

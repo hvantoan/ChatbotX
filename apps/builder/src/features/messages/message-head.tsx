@@ -84,7 +84,7 @@ export default function MessageHead({
   const { execute: enableBot, isExecuting: isEnablingBot } = useAction(
     enableBotAction.bind(null, workspaceId),
     {
-      onSuccess: () => {
+      onSuccess: ({ data }) => {
         if (activeConversation) {
           updateConversation(activeConversation.id, {
             botEnabled: true,
@@ -106,6 +106,9 @@ export default function MessageHead({
               },
             }).queryKey,
           })
+        }
+        if (data?.hasUnrepliedCustomerMessage === false) {
+          toast.info(t("aiPause.menu.noUnrepliedCustomerMessage"))
         }
       },
       onError: ({ error }) => {
@@ -160,6 +163,7 @@ export default function MessageHead({
             <TooltipTrigger
               render={
                 <Button
+                  aria-label={t("actions.transferConversationToBot")}
                   disabled={isEnablingBot}
                   onClick={() => {
                     enableBot({ ids: [activeConversation.id] })

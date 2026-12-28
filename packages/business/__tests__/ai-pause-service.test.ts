@@ -25,6 +25,12 @@ const mocks = vi.hoisted(() => ({
   findInbox: vi.fn(),
   invalidateCacheByTags: vi.fn(),
   dispatchAuditRecord: vi.fn(),
+  queueAdd: vi.fn(),
+}))
+
+vi.mock("@inboxos.io/worker-config", () => ({
+  AIJobAction: { replyIfUnreplied: "replyIfUnreplied" },
+  aiAgentQueue: { add: mocks.queueAdd },
 }))
 
 vi.mock("@inboxos.io/database/repositories", () => ({
@@ -791,11 +797,12 @@ describe("conversation state", () => {
     ).rejects.toThrowError(CONVERSATION_NOT_FOUND)
   })
 
-  test("resuming writes running_override and skips the pending drafts", async () => {
+  test("resuming writes running_override, skips the pending drafts, and enqueues replyIfUnreplied", async () => {
     mocks.setPause.mockResolvedValue({ id: "conv-1" })
     mocks.findConversationsByIds.mockResolvedValue([
       conversationRow({ id: "conv-1", aiPauseMode: "running_override" }),
     ])
+    mocks.queueAdd.mockResolvedValue(undefined)
 
     await aiPauseService.resumeConversation({
       workspaceId: WORKSPACE_ID,
@@ -819,5 +826,61 @@ describe("conversation state", () => {
       skipReason: "ai_resumed",
       resolvedAt: NOW,
     })
+    expect(mocks.queueAdd).toHaveBeenCalledWith(
+      "replyIfUnreplied",
+      {
+        type: "replyIfUnreplied",
+        data: { workspaceId: WORKSPACE_ID, conversationId: "conv-1" },
+      },
+      {
+        jobId: "reply-if-unreplied-conv-1",
+        removeOnComplete: true,
+        removeOnFail: true,
+      },
+    )
+  })
+
+  test("resuming skips replyIfUnreplied when caller opts out or kill switch keeps AI paused", async () => {
+    mocks.setPause.mockResolvedValue({ id: "conv-1" })
+    mocks.findConversationsByIds.mockResolvedValue([
+      conversationRow({ id: "conv-1", aiPauseMode: "running_override" }),
+    ])
+
+    await aiPauseService.resumeConversation({
+      workspaceId: WORKSPACE_ID,
+      conversationId: "conv-1",
+      pausedByUserId: "user-1",
+      at: NOW,
+      skipReplyIfUnreplied: true,
+    })
+    expect(mocks.queueAdd).not.toHaveBeenCalled()
+
+    mocks.findWorkspaceSettings.mockResolvedValue(
+      settingsRow({ killSwitchEnabled: true }),
+    )
+    await aiPauseService.resumeConversation({
+      workspaceId: WORKSPACE_ID,
+      conversationId: "conv-1",
+      pausedByUserId: "user-1",
+      at: NOW,
+    })
+    expect(mocks.queueAdd).not.toHaveBeenCalled()
+  })
+
+  test("resuming still succeeds when enqueueing replyIfUnreplied fails", async () => {
+    mocks.setPause.mockResolvedValue({ id: "conv-1" })
+    mocks.findConversationsByIds.mockResolvedValue([
+      conversationRow({ id: "conv-1", aiPauseMode: "running_override" }),
+    ])
+    mocks.queueAdd.mockRejectedValueOnce(new Error("redis down"))
+
+    await expect(
+      aiPauseService.resumeConversation({
+        workspaceId: WORKSPACE_ID,
+        conversationId: "conv-1",
+        pausedByUserId: "user-1",
+        at: NOW,
+      }),
+    ).resolves.toMatchObject({ paused: false })
   })
 })
