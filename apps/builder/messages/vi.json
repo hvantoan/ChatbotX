@@ -4577,7 +4577,9 @@
     "botStatus": {
       "replying": "AI đang trả lời…",
       "active": "Bot đang hoạt động",
-      "off": "Bot đang tắt"
+      "off": "Bot đang tắt",
+      "retryDraft": "Thử lại (Tạo nháp AI)",
+      "enableBot": "Bật lại bot"
     },
     "timeAgo": {
       "now": "Vừa xong",

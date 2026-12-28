@@ -5217,7 +5217,9 @@
     "botStatus": {
       "replying": "AI is replying…",
       "active": "Bot is active",
-      "off": "Bot is off"
+      "off": "Bot is off",
+      "retryDraft": "Retry (Generate AI draft)",
+      "enableBot": "Turn bot back on"
     },
     "timeAgo": {
       "now": "now",

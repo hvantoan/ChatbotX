@@ -142,6 +142,12 @@ export default function MessageHead({
             <BotStatusIcon
               className="size-4"
               conversation={activeConversation}
+              interactive
+              isEnablingBot={isEnablingBot}
+              onEnableBot={() => {
+                enableBot({ ids: [activeConversation.id] })
+              }}
+              workspaceId={workspaceId}
             />
           </div>
           <UpdateConversationAssignee

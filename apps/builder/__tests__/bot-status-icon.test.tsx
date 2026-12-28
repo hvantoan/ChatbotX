@@ -184,4 +184,33 @@ describe("BotStatusIcon", () => {
     const indicator = dom.querySelector('[role="img"]')
     expect(indicator?.getAttribute("data-bot-status")).toBe("off")
   })
+
+  test("renders interactive button trigger for error state when interactive is enabled", () => {
+    const dom = renderIntoDom(
+      <BotStatusIcon
+        conversation={{
+          id: "conv-1",
+          botEnabled: false,
+          botResumeAt: null,
+          messages: [
+            {
+              contentAttributes: {
+                type: "aiFallbackActivity",
+                reasonCode: "ai_error",
+              },
+            },
+          ] as never,
+        }}
+        interactive
+        onEnableBot={vi.fn()}
+        workspaceId="ws-1"
+      />,
+    )
+
+    const trigger = dom.querySelector("button")
+    expect(trigger?.getAttribute("data-bot-status")).toBe("error")
+    expect(trigger?.getAttribute("aria-label")).toBe(
+      "messages.aiFallbackActivity.aiError",
+    )
+  })
 })
