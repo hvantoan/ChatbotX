@@ -147,4 +147,31 @@ describe("an AI fallback activity row in the inbox", () => {
       "conversationRouting.divider.takenOver",
     )
   })
+
+  test("renders CB-86 reason codes and generate draft button in inbox", () => {
+    const cases = [
+      ["no_ai_agent", "messages.aiFallbackActivity.noAiAgent"],
+      ["unsupported_message", "messages.aiFallbackActivity.unsupportedMessage"],
+      ["stopped_mid_retry", "messages.aiFallbackActivity.stoppedMidRetry"],
+    ] as const
+
+    for (const [reasonCode, expectedKey] of cases) {
+      const view = renderItem(
+        aiFallbackActivityMessage({
+          contentAttributes: {
+            type: "aiFallbackActivity",
+            reasonCode,
+          },
+        }),
+      )
+      expect(activityLabel(view)?.textContent).toBe(expectedKey)
+      expect(view.textContent).toContain(
+        "messages.aiFallbackActivity.generateDraft",
+      )
+      act(() => root?.unmount())
+      container?.remove()
+      container = null
+      root = null
+    }
+  })
 })

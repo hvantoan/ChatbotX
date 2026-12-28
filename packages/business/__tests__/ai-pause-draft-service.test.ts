@@ -18,6 +18,22 @@ const mocks = vi.hoisted(() => ({
   hasNewerThan: vi.fn(),
   markPendingSkippedExcept: vi.fn(),
   upsert: vi.fn(),
+  setNumberIfNotExists: vi.fn(),
+  aiAgentQueueAdd: vi.fn(),
+}))
+
+vi.mock("@inboxos.io/redis", () => ({
+  distributedStore: {
+    setNumberIfNotExists: mocks.setNumberIfNotExists,
+  },
+}))
+vi.mock("@inboxos.io/worker-config", () => ({
+  AI_STYLE_LEARN_PRIORITY: 7,
+  AIJobAction: {
+    aiStyleLearnDraft: "aiStyleLearnDraft",
+    generateAiDraft: "generateAiDraft",
+  },
+  aiAgentQueue: { add: mocks.aiAgentQueueAdd },
 }))
 
 vi.mock("@inboxos.io/database/client", () => ({
@@ -77,6 +93,8 @@ beforeEach(() => {
   mocks.hasNewerThan.mockResolvedValue(false)
   mocks.markPendingSkippedExcept.mockResolvedValue(0)
   mocks.upsert.mockResolvedValue(draftRow())
+  mocks.aiAgentQueueAdd.mockResolvedValue(undefined)
+  mocks.setNumberIfNotExists.mockResolvedValue(true)
 })
 
 describe("listPending", () => {
@@ -362,5 +380,59 @@ describe("recordLatest", () => {
 
     expect(mocks.hasNewerThan).not.toHaveBeenCalled()
     expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+})
+
+describe("aiDraftService.requestDraftGeneration", () => {
+  beforeEach(() => {
+    mocks.findConversationsByIds.mockResolvedValue([
+      { id: CONVERSATION_ID, workspaceId: WORKSPACE_ID },
+    ])
+    mocks.setNumberIfNotExists.mockResolvedValue(true)
+    mocks.aiAgentQueueAdd.mockResolvedValue(undefined)
+  })
+
+  test("enqueues generateAiDraft with a colon-free jobId when cooldown is acquired", async () => {
+    const result = await aiDraftService.requestDraftGeneration({
+      workspaceId: WORKSPACE_ID,
+      conversationId: CONVERSATION_ID,
+      triggerMessageId: "msg-99",
+    })
+
+    expect(result).toEqual({
+      queued: true,
+      deduplicated: false,
+      cooldownSeconds: 15,
+    })
+    expect(mocks.aiAgentQueueAdd).toHaveBeenCalledWith(
+      "generateAiDraft",
+      {
+        type: "generateAiDraft",
+        data: {
+          workspaceId: WORKSPACE_ID,
+          conversationId: CONVERSATION_ID,
+          triggerMessageId: "msg-99",
+        },
+      },
+      expect.objectContaining({
+        jobId: expect.not.stringContaining(":"),
+      }),
+    )
+  })
+
+  test("deduplicates repeated clicks while cooldown is active", async () => {
+    mocks.setNumberIfNotExists.mockResolvedValueOnce(false)
+
+    const result = await aiDraftService.requestDraftGeneration({
+      workspaceId: WORKSPACE_ID,
+      conversationId: CONVERSATION_ID,
+    })
+
+    expect(result).toEqual({
+      queued: false,
+      deduplicated: true,
+      cooldownSeconds: 15,
+    })
+    expect(mocks.aiAgentQueueAdd).not.toHaveBeenCalled()
   })
 })

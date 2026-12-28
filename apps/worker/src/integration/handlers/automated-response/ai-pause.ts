@@ -58,6 +58,7 @@ async function resolveDraftRetryDecision(input: {
   conversationId: string
   triggerMessageId: string
   workspaceId: string
+  isManualDraft?: boolean
 }): Promise<BeforeProviderRetryDecision> {
   const [turnState, existing] = await Promise.all([
     resolveReplyTurnState(input),
@@ -70,8 +71,7 @@ async function resolveDraftRetryDecision(input: {
   if (existing) {
     return { abort: "paused", detail: "already_drafted" }
   }
-  if (!turnState.aborted) {
-    // The AI may answer again, so a silent suggestion for this turn is stale.
+  if (!(input.isManualDraft || turnState.aborted)) {
     return { abort: "paused", detail: "ai_resumed" }
   }
   return { continue: true }
@@ -108,6 +108,8 @@ export async function composePausedDraft(input: {
   ) => Promise<{ messages: ModelMessage[]; summary?: string }>
   /** True for a turn a suggestion may answer at all (customer message with content). */
   draftable: boolean
+  /** Khi tạo nháp thủ công thì vẫn retry ngay cả khi AI không ở trạng thái tạm dừng. */
+  isManualDraft?: boolean
 }): Promise<PausedDraftOutcome> {
   const { conversation, reason, triggerMessageId } = input
   const workspaceId = conversation.workspaceId
@@ -182,6 +184,7 @@ export async function composePausedDraft(input: {
           conversationId,
           triggerMessageId,
           workspaceId,
+          isManualDraft: input.isManualDraft,
         }),
     })
     if (!generated) {

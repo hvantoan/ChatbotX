@@ -38,7 +38,15 @@ import { logger } from "@/lib/log"
 import { client } from "@/lib/orpc/orpc"
 export const INBOX_CONVERSATIONS_PER_PAGE = 20
 export const INBOX_MESSAGES_PER_PAGE = 20
+export const AI_TURN_STATUS_TTL_MS = 60_000
 const CONVERSATION_HEAD_REFRESH_THROTTLE_MS = 5000
+
+export type AiTurnStatusEntry = {
+  status: "started"
+  startedAt: number
+  triggerMessageId?: string
+  agentId?: string
+}
 
 /**
  * The later of two timestamps — tolerates the string a realtime payload
@@ -195,6 +203,8 @@ export type ChatState = {
   // Per-conversation composer send queue. Deliberately outside the message
   // thread state: switching conversations must not lose queued messages.
   sendQueues: Record<string, SendQueue<CreateMessageWithRoutingBypassRequest>>
+
+  aiTurnStatuses: Record<string, AiTurnStatusEntry>
 }
 // `messages`/`nextCursorMessage`/`hasNextMessagePage`/`messagesConversationId`
 // must be seeded together or not at all: a `messages` seed without its
@@ -363,6 +373,17 @@ export type ChatActions = {
 
   // Contact actions
   updateContact: (contactId: string, data: Partial<ContactResource>) => void
+
+  setAiTurnStatus: (
+    conversationId: string,
+    payload: {
+      status: "started" | "finished"
+      startedAt: string
+      triggerMessageId?: string
+      agentId?: string
+    },
+  ) => void
+  clearExpiredAiTurnStatuses: (nowMs?: number) => void
 }
 
 export type ChatStore = ChatState & ChatActions
@@ -647,6 +668,7 @@ export const createChatStore = (initialState: ChatStoreInitialState = {}) => {
       filters: {},
       ...messageThreadDefaults(),
       sendQueues: {},
+      aiTurnStatuses: {},
 
       ...restInitialState,
       ...messagesSeed,
@@ -1672,6 +1694,49 @@ export const createChatStore = (initialState: ChatStoreInitialState = {}) => {
                 }
               : conversation,
           ),
+        })
+      },
+
+      setAiTurnStatus: (conversationId, payload) => {
+        set((state) => {
+          if (payload.status === "finished") {
+            if (!(conversationId in state.aiTurnStatuses)) {
+              return state
+            }
+            const next = { ...state.aiTurnStatuses }
+            delete next[conversationId]
+            return { aiTurnStatuses: next }
+          }
+          return {
+            aiTurnStatuses: {
+              ...state.aiTurnStatuses,
+              [conversationId]: {
+                status: "started",
+                startedAt: Date.now(),
+                ...(payload.triggerMessageId
+                  ? { triggerMessageId: payload.triggerMessageId }
+                  : {}),
+                ...(payload.agentId ? { agentId: payload.agentId } : {}),
+              },
+            },
+          }
+        })
+      },
+
+      clearExpiredAiTurnStatuses: (nowMs = Date.now()) => {
+        set((state) => {
+          let changed = false
+          const next: Record<string, AiTurnStatusEntry> = {}
+          for (const [conversationId, entry] of Object.entries(
+            state.aiTurnStatuses,
+          )) {
+            if (nowMs - entry.startedAt < AI_TURN_STATUS_TTL_MS) {
+              next[conversationId] = entry
+            } else {
+              changed = true
+            }
+          }
+          return changed ? { aiTurnStatuses: next } : state
         })
       },
     }

@@ -24,6 +24,8 @@ import {
   aiPauseKillSwitchResponse,
   conversationAiPauseIdParam,
   enableAiPauseKillSwitchRequest,
+  generateAiDraftRequest,
+  generateAiDraftResponse,
   latestAiDraftResponse,
   listAiDraftQueueRequest,
   listAiDraftQueueResponse,
@@ -386,6 +388,26 @@ export const aiPausePublicRouter = {
       })
       return toAiDraftResource(row)
     }),
+
+  generateDraft: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/ai-drafts/generate",
+      summary: "Generate AI reply draft",
+      description:
+        "Enqueues a background job to compose a pending AI draft for the conversation without sending anything to the channel. Uses a short per-conversation cooldown to avoid duplicate token spend; poll `aiPause.getLatestDraft` to read the result.",
+      tags: ["AI Pause"],
+    })
+    .input(generateAiDraftRequest)
+    .output(generateAiDraftResponse)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) =>
+      aiDraftService.requestDraftGeneration({
+        workspaceId: context.workspace.id,
+        conversationId: input.conversationId,
+        triggerMessageId: input.triggerMessageId,
+      }),
+    ),
 }
 
 /** Resolves the end instant a `timed` pause requested, refusing a past one. */

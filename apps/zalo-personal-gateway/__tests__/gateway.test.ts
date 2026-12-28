@@ -360,6 +360,7 @@ describe("createGatewayServer", () => {
           displayName: "Zalo User",
         }),
         sendMessage: vi.fn().mockResolvedValue({ messageIds: ["m-10"] }),
+        sendTyping: vi.fn().mockResolvedValue({ ok: true }),
       },
     })
 
@@ -565,6 +566,7 @@ describe("createGatewayServer", () => {
           .mockRejectedValue(new GroupNotFoundError("uid-1", "g-404")),
         verifyCredentials: vi.fn(),
         sendMessage: vi.fn(),
+        sendTyping: vi.fn(),
       },
     })
     await new Promise<void>((resolve) =>
@@ -602,6 +604,7 @@ describe("createGatewayServer", () => {
           .mockRejectedValue(new RefreshCooldownError(30, cooldownUntil)),
         verifyCredentials: vi.fn(),
         sendMessage: vi.fn(),
+        sendTyping: vi.fn(),
       },
     })
     await new Promise<void>((resolve) =>

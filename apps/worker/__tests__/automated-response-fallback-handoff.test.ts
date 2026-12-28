@@ -92,6 +92,8 @@ vi.mock("../src/trigger/services/handoff-executor.service", () => ({
 
 const {
   AI_FALLBACK_ACTIVITY_TYPE,
+  aiFallbackReasonCodes,
+  resolveAiFallbackActivityText,
   resolveAiFallbackCustomerMessage,
   handleExhaustedAiTurn,
 } = await import(
@@ -422,5 +424,25 @@ describe("handleExhaustedAiTurn", () => {
     await handleExhaustedAiTurn(baseInput())
 
     expect(mockQueueMessageCreatedEvent).not.toHaveBeenCalled()
+  })
+
+  test("supports all CB-86 reason codes with en/vi copy", () => {
+    expect(aiFallbackReasonCodes).toEqual([
+      "ai_error",
+      "no_ai_agent",
+      "unsupported_message",
+      "stopped_mid_retry",
+    ])
+    for (const code of aiFallbackReasonCodes) {
+      expect(resolveAiFallbackActivityText("en", code).length).toBeGreaterThan(
+        10,
+      )
+      expect(resolveAiFallbackActivityText("vi", code).length).toBeGreaterThan(
+        10,
+      )
+    }
+    expect(resolveAiFallbackActivityText("en")).toBe(
+      "AI hit an error, so this conversation was handed to your team",
+    )
   })
 })

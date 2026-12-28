@@ -32,6 +32,8 @@ import {
   aiPauseEffectiveSettingsSchema,
   aiPauseKillSwitchResponse,
   aiPauseStateSchema,
+  generateAiDraftRequest,
+  generateAiDraftResponse,
   latestAiDraftResponse,
   listAiDraftQueueRequest,
   listAiDraftQueueResponse,
@@ -450,5 +452,34 @@ export const aiPauseAuthenticatedAPI = {
           accessScope,
         }),
       )
+    }),
+
+  generateDraft: authorizedAPI
+    .route({
+      method: "POST",
+      path: "/workspaces/{workspaceId}/conversations/{conversationId}/ai-draft/generate",
+      summary: "Generate AI draft for conversation",
+      tags: ["AI Pause"],
+    })
+    .input(
+      generateAiDraftRequest.and(
+        z.object({ workspaceId: zodBigintAsString() }),
+      ),
+    )
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(generateAiDraftResponse)
+    .handler(async ({ input, context }) => {
+      await assertConversationReplyAccess(context, input.conversationId)
+      const accessScope = await conversationMemberScope.resolve({
+        workspaceId: input.workspaceId,
+        userId: context.workspaceMember.userId,
+        permissions: context.workspaceMember.permissions,
+      })
+      return aiDraftService.requestDraftGeneration({
+        workspaceId: input.workspaceId,
+        conversationId: input.conversationId,
+        triggerMessageId: input.triggerMessageId,
+        accessScope,
+      })
     }),
 }

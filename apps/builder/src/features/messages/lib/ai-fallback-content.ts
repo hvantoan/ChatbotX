@@ -13,7 +13,12 @@ import { z } from "zod"
 
 const aiFallbackActivitySchema = z.object({
   type: z.literal("aiFallbackActivity"),
-  reasonCode: z.enum(["ai_error"]),
+  reasonCode: z.enum([
+    "ai_error",
+    "no_ai_agent",
+    "unsupported_message",
+    "stopped_mid_retry",
+  ]),
 })
 export type AiFallbackActivity = z.infer<typeof aiFallbackActivitySchema>
 
@@ -29,6 +34,9 @@ export const getAiFallbackActivity = (
  */
 const FALLBACK_KEYS = {
   ai_error: "messages.aiFallbackActivity.aiError",
+  no_ai_agent: "messages.aiFallbackActivity.noAiAgent",
+  unsupported_message: "messages.aiFallbackActivity.unsupportedMessage",
+  stopped_mid_retry: "messages.aiFallbackActivity.stoppedMidRetry",
 } as const satisfies Record<AiFallbackActivity["reasonCode"], string>
 
 export function formatAiFallbackActivity(

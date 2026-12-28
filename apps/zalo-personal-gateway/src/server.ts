@@ -68,6 +68,12 @@ const sendMessageSchema = z.object({
     .optional(),
 })
 
+const sendTypingSchema = z.object({
+  zaloUid: z.string().min(1),
+  threadId: z.string().min(1),
+  threadType: z.enum(["user", "group"]),
+})
+
 function sendJson(
   res: ServerResponse,
   statusCode: number,
@@ -130,6 +136,7 @@ export type GatewayServerDeps = {
     | "listGroupMembers"
     | "verifyCredentials"
     | "sendMessage"
+    | "sendTyping"
   >
 }
 
@@ -263,6 +270,13 @@ export function createGatewayServer(deps: GatewayServerDeps): http.Server {
       if (req.method === "POST" && pathname === "/messages/send") {
         const body = sendMessageSchema.parse(await readJsonBody(req))
         const result = await deps.sessionManager.sendMessage(body)
+        sendJson(res, 200, result)
+        return
+      }
+
+      if (req.method === "POST" && pathname === "/messages/typing") {
+        const body = sendTypingSchema.parse(await readJsonBody(req))
+        const result = await deps.sessionManager.sendTyping(body)
         sendJson(res, 200, result)
         return
       }

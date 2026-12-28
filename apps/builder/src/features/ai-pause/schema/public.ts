@@ -403,6 +403,33 @@ export const latestAiDraftResponse = z.object({
     ),
 })
 
+export const generateAiDraftRequest = z.object({
+  conversationId: zodBigintAsString().describe(
+    "Conversation id. Get it from `conversations.list`.",
+  ),
+  triggerMessageId: zodBigintAsString()
+    .optional()
+    .describe(
+      "Optional incoming contact message id to draft a reply for. Defaults to the latest incoming contact message in the conversation.",
+    ),
+})
+
+export const generateAiDraftResponse = z.object({
+  queued: z
+    .boolean()
+    .describe("True when a background AI draft generation job was enqueued."),
+  deduplicated: z
+    .boolean()
+    .describe(
+      "True when a recent request for the same conversation is still within cooldown.",
+    ),
+  cooldownSeconds: z
+    .number()
+    .int()
+    .positive()
+    .describe("Cooldown window in seconds before another request is enqueued."),
+})
+
 export const markAiDraftRequest = z
   .object({
     draftId: zodBigintAsString().describe(
