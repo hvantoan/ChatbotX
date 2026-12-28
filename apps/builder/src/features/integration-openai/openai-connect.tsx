@@ -8,7 +8,6 @@ import { toast } from "sonner"
 import { SettingRow } from "@/components/setting-row"
 import { DisconnectIntegrationDialog } from "@/features/common/components/disconnect-integration-dialog"
 import { disconnectOpenAIAction } from "./actions/disconnect.action"
-import ChangeAutoReply from "./components/change-auto-reply"
 import { OpenAIConnectDialog } from "./openai-connect-dialog"
 import type { findIntegrationOpenAI } from "./queries"
 
@@ -39,36 +38,23 @@ export const OpenAIConnect = (props: OpenAIConnectProps) => {
     })
 
   return (
-    <>
-      <SettingRow
-        description={t("openai.connect.description")}
-        label={t("actions.connectFeature", {
-          feature: t("fields.openai.label"),
-        })}
-      >
-        {integrationOpenAI ? (
-          <DisconnectIntegrationDialog
-            featureLabel={t("fields.openai.label")}
-            isPending={isPendingDisconnect}
-            onConfirm={onDisconnect}
-            onOpenChange={setDisconnectOpen}
-            open={disconnectOpen}
-          />
-        ) : (
-          <OpenAIConnectDialog workspaceId={workspaceId} />
-        )}
-      </SettingRow>
-
-      {integrationOpenAI && (
-        <div className="mt-4 flex flex-col gap-4">
-          <SettingRow
-            description={t("automatedResponse.setting.description")}
-            label={t("automatedResponse.setting.label")}
-          >
-            <ChangeAutoReply integrationOpenAI={integrationOpenAI} />
-          </SettingRow>
-        </div>
+    <SettingRow
+      description={t("openai.connect.description")}
+      label={t("actions.connectFeature", {
+        feature: t("fields.openai.label"),
+      })}
+    >
+      {integrationOpenAI ? (
+        <DisconnectIntegrationDialog
+          featureLabel={t("fields.openai.label")}
+          isPending={isPendingDisconnect}
+          onConfirm={onDisconnect}
+          onOpenChange={setDisconnectOpen}
+          open={disconnectOpen}
+        />
+      ) : (
+        <OpenAIConnectDialog workspaceId={workspaceId} />
       )}
-    </>
+    </SettingRow>
   )
 }
