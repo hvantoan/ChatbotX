@@ -41,6 +41,7 @@ export function ChatRealtime() {
     patchContactInboxThreadControl,
     resumeConversationHeadRefresh,
     scheduleConversationHeadRefresh,
+    setAiTurnStatus,
     settleSendResult,
     updateContact,
     updateConversations,
@@ -58,6 +59,7 @@ export function ChatRealtime() {
       patchContactInboxThreadControl: state.patchContactInboxThreadControl,
       resumeConversationHeadRefresh: state.resumeConversationHeadRefresh,
       scheduleConversationHeadRefresh: state.scheduleConversationHeadRefresh,
+      setAiTurnStatus: state.setAiTurnStatus,
       settleSendResult: state.settleSendResult,
       updateContact: state.updateContact,
       updateConversations: state.updateConversations,
@@ -287,6 +289,9 @@ export function ChatRealtime() {
         return
       }
       applyAgentLastReadAt(conversationIds, agentLastReadAt)
+    },
+    aiTurnStatus: (event) => {
+      setAiTurnStatus(event.data.conversationId, event.data)
     },
   }
 

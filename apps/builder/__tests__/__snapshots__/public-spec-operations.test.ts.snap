@@ -373,6 +373,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-pause/kill-switch/enable",
   },
   {
+    "method": "POST",
+    "operationId": "aiPause.generateDraft",
+    "path": "/v1/ai-drafts/generate",
+  },
+  {
     "method": "GET",
     "operationId": "aiPause.getChannelSettings",
     "path": "/v1/inboxes/{inboxId}/ai-pause",

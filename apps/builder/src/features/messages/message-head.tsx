@@ -27,6 +27,7 @@ import { findContactInboxByChannel } from "../conversations/utils/contact-inbox"
 import { useOutboundCallMode } from "../integration-whatsapp/calling/voip/use-outbound-call-mode"
 import { WhatsappVoipCallButton } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-button"
 import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-context"
+import { AiTurnStatusChip } from "../messages/components/ai-turn-status-indicator"
 
 /**
  * `onBack` and `onOpenContact` are supplied only by the mobile inbox layout,
@@ -137,11 +138,12 @@ export default function MessageHead({
             conversation={activeConversation}
             onChange={setAssignee}
           />
-          <div className="mt-0.5 flex min-w-0">
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
             <AiPauseBadge
               conversationId={activeConversation.id}
               workspaceId={workspaceId}
             />
+            <AiTurnStatusChip conversationId={activeConversation.id} />
           </div>
         </div>
         {whatsappContactInbox && (

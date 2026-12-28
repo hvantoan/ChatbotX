@@ -38,6 +38,7 @@ export const AIJobAction = {
   processMasterAgent: "processMasterAgent",
   aiStyleLearnDraft: "aiStyleLearnDraft",
   replyIfUnreplied: "replyIfUnreplied",
+  generateAiDraft: "generateAiDraft",
 } as const
 
 export const aiJobSummarizeConversationDataSchema = z.object({
@@ -212,6 +213,15 @@ const aiJobReplyIfUnrepliedSchema = z.object({
   }),
 })
 
+const aiJobGenerateAiDraftSchema = z.object({
+  type: z.literal(AIJobAction.generateAiDraft),
+  data: z.object({
+    workspaceId: z.string().min(1),
+    conversationId: z.string().min(1),
+    triggerMessageId: z.string().min(1).optional(),
+  }),
+})
+
 export const aiJobDataSchema = z.discriminatedUnion("type", [
   aiJobProcessFileSchema,
   aiJobProcessPendingEmbeddingSchema,
@@ -227,6 +237,7 @@ export const aiJobDataSchema = z.discriminatedUnion("type", [
   aiJobProcessMasterAgentSchema,
   aiJobStyleLearnDraftSchema,
   aiJobReplyIfUnrepliedSchema,
+  aiJobGenerateAiDraftSchema,
 ])
 
 export type AIJobData = z.infer<typeof aiJobDataSchema>
@@ -264,6 +275,7 @@ export type AIJobProcessMasterAgent = z.infer<
 >
 export type AIJobStyleLearnDraft = z.infer<typeof aiJobStyleLearnDraftSchema>
 export type AIJobReplyIfUnreplied = z.infer<typeof aiJobReplyIfUnrepliedSchema>
+export type AIJobGenerateAiDraft = z.infer<typeof aiJobGenerateAiDraftSchema>
 
 export const AI_STYLE_LEARN_PRIORITY = AI_FILE_EMBEDDING_PRIORITY + 2
 

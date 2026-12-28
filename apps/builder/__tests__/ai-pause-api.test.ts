@@ -81,6 +81,7 @@ const aiDraftService = {
   listPending: vi.fn(),
   findLatestPending: vi.fn(),
   mark: vi.fn(),
+  requestDraftGeneration: vi.fn(),
 }
 const conversationService = { findByOrFail: vi.fn() }
 const conversationMemberScope = { resolve: vi.fn(), allows: vi.fn() }
@@ -211,6 +212,11 @@ beforeEach(() => {
     ...draft,
     status: "used",
     sentMessageId: "12",
+  })
+  aiDraftService.requestDraftGeneration.mockResolvedValue({
+    queued: true,
+    deduplicated: false,
+    cooldownSeconds: 15,
   })
 })
 
@@ -516,6 +522,7 @@ describe("public procedures", () => {
     ["GET", "/v1/ai-drafts/latest"],
     ["GET", "/v1/ai-drafts/queue"],
     ["PUT", "/v1/ai-drafts/{draftId}"],
+    ["POST", "/v1/ai-drafts/generate"],
   ] as const
 
   test("every required operation is mounted on a public path", () => {
@@ -625,5 +632,24 @@ describe("public procedures", () => {
         { workspace: { id: WORKSPACE_ID } },
       ),
     ).rejects.toMatchObject({ code: "notFound" })
+  })
+
+  test("generateDraft delegates to requestDraftGeneration", async () => {
+    const result = await call(
+      aiPausePublicRouter.generateDraft,
+      { conversationId: "5", triggerMessageId: "42" },
+      { workspace: { id: WORKSPACE_ID } },
+    )
+
+    expect(aiDraftService.requestDraftGeneration).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      conversationId: "5",
+      triggerMessageId: "42",
+    })
+    expect(result).toEqual({
+      queued: true,
+      deduplicated: false,
+      cooldownSeconds: 15,
+    })
   })
 })

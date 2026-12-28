@@ -1,4 +1,5 @@
 import {
+  aiTurnStatusSchema,
   contactInboxThreadControlUpdatedSchema,
   pipelineItemChangedSchema,
   RealtimeEventType,
@@ -37,4 +38,5 @@ export const REALTIME_EVENT_SCHEMAS: {
   [RealtimeEventType.contactInboxThreadControlUpdated]:
     contactInboxThreadControlUpdatedSchema,
   [RealtimeEventType.pipelineItemChanged]: pipelineItemChangedSchema,
+  [RealtimeEventType.aiTurnStatus]: aiTurnStatusSchema,
 }

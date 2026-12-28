@@ -177,6 +177,12 @@ export type SendMessageInput = {
   }>
 }
 
+export type SendTypingInput = {
+  zaloUid: string
+  threadId: string
+  threadType: "user" | "group"
+}
+
 const BASE_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 60_000
 const LOCK_RENEW_INTERVAL_MS = 10_000
@@ -1698,6 +1704,19 @@ export class ZaloSessionManager {
       }
     }
     return { messageIds }
+  }
+
+  async sendTyping(input: SendTypingInput): Promise<{ ok: true }> {
+    const session = this.sessions.get(input.zaloUid)
+    if (!session?.api || session.state !== "connected") {
+      throw new SessionNotConnectedError(input.zaloUid)
+    }
+
+    const threadType =
+      input.threadType === "group" ? ThreadType.Group : ThreadType.User
+
+    await session.api.sendTypingEvent(input.threadId, threadType)
+    return { ok: true }
   }
 
   /**

@@ -5201,7 +5201,18 @@
   },
   "messages": {
     "aiFallbackActivity": {
-      "aiError": "AI hit an error, so this conversation was handed to your team"
+      "aiError": "AI hit an error, so this conversation was handed to your team",
+      "noAiAgent": "No default AI agent is configured for this workspace",
+      "unsupportedMessage": "This message type is not supported by AI yet",
+      "stoppedMidRetry": "AI stopped mid-retry because this conversation changed hands",
+      "generateDraft": "Generate AI draft",
+      "draftQueued": "Generating an AI draft…",
+      "draftCooldown": "A draft was just requested. Please wait {seconds}s.",
+      "draftFailed": "Could not start AI draft generation. Please try again."
+    },
+    "aiTurnStatus": {
+      "replying": "AI is replying…",
+      "thinking": "AI is drafting a reply…"
     },
     "timeAgo": {
       "now": "now",
