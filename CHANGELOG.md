@@ -12,6 +12,22 @@ hand — the generator owns it, and a re-run rewrites the same version in place.
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-28
+
+### Added
+
+- **inbox**: add bot status icon next to contact name (#102) ([`5367139`](https://github.com/hvantoan/ChatbotX/commit/5367139))
+- **ai-turn**: add typing status, fallback reasons, and draft retry (#99) ([`d2b5b9d`](https://github.com/hvantoan/ChatbotX/commit/d2b5b9d))
+
+### Changed
+
+- Merge pull request #103 from hvantoan/beta ([`f1de7e5`](https://github.com/hvantoan/ChatbotX/commit/f1de7e5))
+
+### Fixed
+
+- **ai-providers**: remove redundant autoReply gate from runtime and UI (#101) ([`f5c9d34`](https://github.com/hvantoan/ChatbotX/commit/f5c9d34))
+- **ai-pause**: reply on resume and show feedback when no unreplied message (#100) ([`f515beb`](https://github.com/hvantoan/ChatbotX/commit/f515beb))
+
 ## [2.13.0] - 2026-12-27
 
 ### Added
