@@ -28,6 +28,7 @@ import { useOutboundCallMode } from "../integration-whatsapp/calling/voip/use-ou
 import { WhatsappVoipCallButton } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-button"
 import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-context"
 import { AiTurnStatusChip } from "../messages/components/ai-turn-status-indicator"
+import { BotStatusIcon } from "../messages/components/bot-status-icon"
 
 /**
  * `onBack` and `onOpenContact` are supplied only by the mobile inbox layout,
@@ -134,8 +135,14 @@ export default function MessageHead({
           </Button>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="truncate font-medium text-semibold">
-            {contactDisplayName(activeConversation?.contact)}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-semibold">
+              {contactDisplayName(activeConversation?.contact)}
+            </span>
+            <BotStatusIcon
+              className="size-4"
+              conversation={activeConversation}
+            />
           </div>
           <UpdateConversationAssignee
             conversation={activeConversation}

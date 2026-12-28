@@ -4574,6 +4574,11 @@
       "replying": "AI đang trả lời…",
       "thinking": "AI đang soạn câu trả lời…"
     },
+    "botStatus": {
+      "replying": "AI đang trả lời…",
+      "active": "Bot đang hoạt động",
+      "off": "Bot đang tắt"
+    },
     "timeAgo": {
       "now": "Vừa xong",
       "minutes": "{count} phút",

@@ -5214,6 +5214,11 @@
       "replying": "AI is replying…",
       "thinking": "AI is drafting a reply…"
     },
+    "botStatus": {
+      "replying": "AI is replying…",
+      "active": "Bot is active",
+      "off": "Bot is off"
+    },
     "timeAgo": {
       "now": "now",
       "minutes": "{count}m",
