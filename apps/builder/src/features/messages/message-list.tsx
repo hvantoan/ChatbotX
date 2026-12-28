@@ -392,9 +392,10 @@ const MessageComponentFooter: GridComponents["Footer"] = () => {
   )
 
   return (
-    <div className="pb-3">
+    <>
       <AiTurnTypingBubble conversationId={activeConversationId} />
-    </div>
+      <div className="h-3" />
+    </>
   )
 }
 
