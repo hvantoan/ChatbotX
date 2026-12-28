@@ -4574,6 +4574,13 @@
       "replying": "AI đang trả lời…",
       "thinking": "AI đang soạn câu trả lời…"
     },
+    "botStatus": {
+      "replying": "AI đang trả lời…",
+      "active": "Bot đang hoạt động",
+      "off": "Bot đang tắt",
+      "retryDraft": "Thử lại (Tạo nháp AI)",
+      "enableBot": "Bật lại bot"
+    },
     "timeAgo": {
       "now": "Vừa xong",
       "minutes": "{count} phút",

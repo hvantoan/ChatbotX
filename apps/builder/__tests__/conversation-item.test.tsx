@@ -50,8 +50,11 @@ vi.mock("@/features/conversations/utils/ad-badge", () => ({
 
 const storeState = {
   activeConversationId: null as string | null,
+  aiTurnStatuses: {} as Record<string, { startedAt: number }>,
   applyAgentLastReadAt: vi.fn(),
+  clearExpiredAiTurnStatuses: vi.fn(),
   clearManuallyUnread: vi.fn(),
+  messages: [] as Array<{ contentAttributes?: unknown }>,
 }
 vi.mock("@/features/chat/store/chat-store-provider", () => ({
   useChatStore: (selector: (state: typeof storeState) => unknown) =>
