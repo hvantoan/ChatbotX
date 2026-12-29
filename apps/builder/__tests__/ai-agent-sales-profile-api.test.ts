@@ -89,6 +89,22 @@ vi.mock("@inboxos.io/business", () => ({
   aiAgentSalesProfileService,
   aiAgentSalesProfileProposalService,
 }))
+vi.mock("@inboxos.io/business/bot-observability", async () => {
+  const { z } = await import("zod")
+  return {
+    botLogSourceSchema: z.enum(["customer", "master"]),
+    botLogStatusSchema: z.enum(["error", "recovered", "skipped", "success"]),
+    botLogsTimeWindowSchema: z.enum(["24h", "7d", "30d"]),
+    botObservabilityLogsResponseSchema: z.object({}),
+    botObservabilityOverviewSchema: z.object({}),
+    masterTurnDetailSchema: z.object({}),
+    botObservabilityService: {
+      getOverview: vi.fn(),
+      listLogs: vi.fn(),
+      getMasterTurnDetail: vi.fn(),
+    },
+  }
+})
 
 vi.mock("@inboxos.io/business/errors", () => ({
   BROADCAST_PLAN_LIMIT_CODE: "broadcastPlanLimit",
