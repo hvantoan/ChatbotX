@@ -42,6 +42,27 @@ export class BotMessageAnalyticsService {
   ): Promise<BotMessageAIProviderStats[]> {
     return botMessageStatsRepository.getAIProviderStats(props)
   }
+
+  getTelemetrySummaryRows(props: {
+    workspaceId: string
+    from: Date
+    to: Date
+    timezone?: string
+    granularity: "hour" | "day"
+    provider?: string
+  }) {
+    return botMessageStatsRepository.getTelemetrySummaryRows(props)
+  }
+
+  listRecentTelemetryEvents(props: {
+    workspaceId: string
+    from: Date
+    to: Date
+    provider?: string
+    limit: number
+  }) {
+    return botMessageStatsRepository.listRecentTelemetryEvents(props)
+  }
 }
 
 export const botMessageAnalyticsService = new BotMessageAnalyticsService()

@@ -517,6 +517,200 @@ export class BotMessageStatsRepository extends BaseRepository {
       percentage: total > 0 ? (Number(row.count) / total) * 100 : 0,
     }))
   }
+
+  /**
+   * Trả về thống kê tổng hợp (số lượng theo result/fallbackReason/provider và độ trễ)
+   * trong khoảng thời gian giới hạn để phục vụ dashboard CB-85.
+   */
+  async getTelemetrySummaryRows(props: {
+    workspaceId: string
+    from: Date
+    to: Date
+    timezone?: string
+    granularity: "hour" | "day"
+    provider?: string
+  }): Promise<{
+    buckets: {
+      bucket: Date
+      result: string | null
+      fallbackReason: string | null
+      aiProvider: string | null
+      count: number
+      latencySumMs: number
+      latencyCount: number
+    }[]
+    latencyStats: {
+      avgLatencyMs: number | null
+      p95LatencyMs: number | null
+      sampleCount: number
+    }
+  }> {
+    const { workspaceId, from, to, timezone, granularity, provider } = props
+    const providerFilter = provider
+      ? sql` AND "aiProvider" = ${provider}`
+      : sql``
+    const bucketUnit = granularity === "hour" ? sql`'1 hour'` : sql`'1 day'`
+    const tz = resolvedTimezone(timezone ?? "UTC")
+
+    const [bucketRes, latencyRes] = await Promise.all([
+      db.execute(sql`
+        SELECT
+          time_bucket(${bucketUnit}, "occurredAt" AT TIME ZONE ${tz} AT TIME ZONE 'UTC') AS bucket,
+          "result",
+          "metadata"->>'fallbackReason' AS "fallbackReason",
+          "aiProvider",
+          COUNT(*)::int AS count,
+          COALESCE(SUM(CASE
+            WHEN jsonb_typeof("metadata"->'latency') = 'number'
+            THEN ("metadata"->>'latency')::double precision
+            ELSE 0
+          END), 0)::double precision AS "latencySumMs",
+          COUNT(CASE
+            WHEN jsonb_typeof("metadata"->'latency') = 'number'
+            THEN 1
+            ELSE NULL
+          END)::int AS "latencyCount"
+        FROM "AnalyticsBotMessageEvent"
+        WHERE "workspaceId" = ${workspaceId}
+          AND "occurredAt" >= ${from}
+          AND "occurredAt" <= ${to}
+          ${providerFilter}
+        GROUP BY 1, 2, 3, 4
+        ORDER BY 1 ASC
+      `),
+      db.execute(sql`
+        SELECT
+          AVG(("metadata"->>'latency')::double precision) AS "avgLatencyMs",
+          PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY ("metadata"->>'latency')::double precision) AS "p95LatencyMs",
+          COUNT(*)::int AS "sampleCount"
+        FROM "AnalyticsBotMessageEvent"
+        WHERE "workspaceId" = ${workspaceId}
+          AND "occurredAt" >= ${from}
+          AND "occurredAt" <= ${to}
+          ${providerFilter}
+          AND jsonb_typeof("metadata"->'latency') = 'number'
+          AND ("metadata"->>'latency')::double precision > 0
+      `),
+    ])
+
+    const bucketRows = bucketRes.rows as {
+      bucket: Date | string
+      result: string | null
+      fallbackReason: string | null
+      aiProvider: string | null
+      count: number | string
+      latencySumMs: number | string
+      latencyCount: number | string
+    }[]
+
+    const latRow = (latencyRes.rows[0] ?? {}) as {
+      avgLatencyMs?: number | string | null
+      p95LatencyMs?: number | string | null
+      sampleCount?: number | string | null
+    }
+
+    return {
+      buckets: bucketRows.map((row) => ({
+        bucket: row.bucket instanceof Date ? row.bucket : new Date(row.bucket),
+        result: row.result,
+        fallbackReason: row.fallbackReason,
+        aiProvider: row.aiProvider,
+        count: Number(row.count),
+        latencySumMs: Number(row.latencySumMs),
+        latencyCount: Number(row.latencyCount),
+      })),
+      latencyStats: {
+        avgLatencyMs:
+          latRow.avgLatencyMs == null ? null : Number(latRow.avgLatencyMs),
+        p95LatencyMs:
+          latRow.p95LatencyMs == null ? null : Number(latRow.p95LatencyMs),
+        sampleCount: Number(latRow.sampleCount ?? 0),
+      },
+    }
+  }
+
+  /**
+   * Trả về các sự kiện bot gần nhất trong khoảng thời gian giới hạn để hợp nhất vào bảng log.
+   */
+  async listRecentTelemetryEvents(props: {
+    workspaceId: string
+    from: Date
+    to: Date
+    provider?: string
+    limit: number
+  }): Promise<
+    {
+      eventId: string
+      messageId: string
+      conversationId: string
+      occurredAt: Date
+      hasResponse: boolean
+      responseType: string | null
+      routeType: string | null
+      result: string | null
+      aiProvider: string | null
+      channel: string | null
+      metadata: Record<string, unknown> | null
+    }[]
+  > {
+    const { workspaceId, from, to, provider, limit } = props
+    const providerFilter = provider
+      ? sql` AND "aiProvider" = ${provider}`
+      : sql``
+
+    const result = await db.execute(sql`
+      SELECT
+        "eventId",
+        "messageId",
+        "conversationId",
+        "occurredAt",
+        "hasResponse",
+        "responseType",
+        "routeType",
+        "result",
+        "aiProvider",
+        "channel",
+        "metadata"
+      FROM "AnalyticsBotMessageEvent"
+      WHERE "workspaceId" = ${workspaceId}
+        AND "occurredAt" >= ${from}
+        AND "occurredAt" <= ${to}
+        ${providerFilter}
+      ORDER BY "occurredAt" DESC
+      LIMIT ${limit}
+    `)
+
+    const rows = result.rows as {
+      eventId: string
+      messageId: string
+      conversationId: string
+      occurredAt: Date | string
+      hasResponse: boolean
+      responseType: string | null
+      routeType: string | null
+      result: string | null
+      aiProvider: string | null
+      channel: string | null
+      metadata: Record<string, unknown> | null
+    }[]
+
+    return rows.map((row) => ({
+      eventId: row.eventId,
+      messageId: String(row.messageId),
+      conversationId: String(row.conversationId),
+      occurredAt:
+        row.occurredAt instanceof Date
+          ? row.occurredAt
+          : new Date(row.occurredAt),
+      hasResponse: Boolean(row.hasResponse),
+      responseType: row.responseType,
+      routeType: row.routeType,
+      result: row.result,
+      aiProvider: row.aiProvider,
+      channel: row.channel,
+      metadata: row.metadata ?? null,
+    }))
+  }
 }
 
 type RawBotMessageRow = {

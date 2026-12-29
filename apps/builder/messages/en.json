@@ -12962,5 +12962,104 @@
       "saveFailed": "Failed to save style profile",
       "deleteFailed": "Failed to delete memory entry"
     }
+  },
+  "aiAgentLogs": {
+    "tabLabel": "Logs & Health",
+    "header": {
+      "title": "AI Bot Logs & Health",
+      "description": "Track technical errors, response latency, and provider health across Customer AI replies and Master Agent turns."
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "retry": "Retry"
+    },
+    "filters": {
+      "allProviders": "All providers",
+      "windows": {
+        "24h": "24h",
+        "7d": "7d",
+        "30d": "30d"
+      },
+      "sources": {
+        "all": "All bots",
+        "customer": "Customer AI",
+        "master": "Master Agent"
+      },
+      "statuses": {
+        "all": "All statuses",
+        "error": "Error",
+        "recovered": "Recovered",
+        "skipped": "Skipped",
+        "success": "Success"
+      }
+    },
+    "kpis": {
+      "total": {
+        "title": "Total turns",
+        "detail": "{customer} customer · {master} master"
+      },
+      "errorRate": {
+        "title": "Technical error rate",
+        "detail": "{errors} errors · {recovered} recovered · {skipped} skipped"
+      },
+      "latency": {
+        "title": "Avg latency",
+        "detail": "p95: {p95}"
+      },
+      "providers": {
+        "title": "Usable providers",
+        "manageLink": "Manage AI providers"
+      }
+    },
+    "charts": {
+      "title": "Turn outcomes over time",
+      "description": "Operational skips and recovered errors are separated from technical failures.",
+      "empty": "No bot activity recorded in this time window."
+    },
+    "providersCard": {
+      "title": "Provider health & usage",
+      "description": "Realtime status from the fallback health store.",
+      "healthy": "Healthy",
+      "unhealthy": "Degraded",
+      "empty": "No AI providers configured.",
+      "usageTitle": "Usage breakdown",
+      "errorsSuffix": "errors",
+      "reasonsTitle": "Top non-success reasons"
+    },
+    "table": {
+      "title": "Recent execution logs",
+      "description": "Raw prompts, tool arguments, and credentials are never returned.",
+      "totalCount": "{count} entries",
+      "columns": {
+        "time": "Time",
+        "source": "Source",
+        "target": "Target",
+        "provider": "Provider / Model",
+        "latency": "Latency",
+        "status": "Status",
+        "reason": "Reason"
+      },
+      "openInbox": "Open inbox",
+      "viewTrace": "Trace",
+      "previous": "Previous",
+      "next": "Next",
+      "empty": "No logs match the selected filters."
+    },
+    "drawer": {
+      "title": "Master Agent turn trace",
+      "description": "Redacted execution summary for this turn.",
+      "status": "Status",
+      "latency": "Latency",
+      "providerModel": "Provider / Model",
+      "promptVersion": "Prompt version",
+      "errorsTitle": "Errors",
+      "stepsTitle": "Steps ({count})",
+      "noSteps": "No steps recorded."
+    },
+    "errors": {
+      "overviewLoadFailed": "Failed to load bot observability overview.",
+      "logsLoadFailed": "Failed to load bot execution logs.",
+      "detailLoadFailed": "Failed to load turn trace detail."
+    }
   }
 }
