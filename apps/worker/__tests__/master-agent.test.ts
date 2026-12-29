@@ -1097,3 +1097,124 @@ describe("runCatalogTool argument validation (AC4)", () => {
     )
   })
 })
+
+describe("processMasterAgent C8 guards", () => {
+  test("runCatalogTool classifies 401/403 as permission_denied and 400/422 as invalid_params", async () => {
+    const tool = toolFixture({ hitlPolicy: "none" })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    mocks.executeOperation.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      contentType: "application/json",
+      body: { error: "forbidden" },
+    })
+    const forbidden = await runCatalogTool(turnContext, tool.name, {})
+    expect(forbidden).toMatchObject({
+      kind: "error",
+      errorKind: "permission_denied",
+      status: 403,
+    })
+
+    mocks.executeOperation.mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      contentType: "application/json",
+      body: { error: "bad input" },
+    })
+    const invalid = await runCatalogTool(turnContext, tool.name, {})
+    expect(invalid).toMatchObject({
+      kind: "error",
+      errorKind: "invalid_params",
+      status: 422,
+    })
+  })
+
+  test("runCatalogTool marks schema validation failures as invalid_params", async () => {
+    const tool = toolFixture({
+      hitlPolicy: "none",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      },
+    })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+
+    const outcome = await runCatalogTool(turnContext, tool.name, {})
+    expect(outcome).toMatchObject({
+      kind: "error",
+      errorKind: "invalid_params",
+    })
+  })
+
+  test("blocks duplicate failed call_tool invocations before executeOperation runs again", async () => {
+    const tool = toolFixture({
+      name: "contacts_list",
+      operationId: "contacts.list",
+      method: "GET",
+      pathTemplate: "/v1/contacts",
+      hitlPolicy: "none",
+    })
+    mocks.findCatalogToolByName.mockReturnValue(tool)
+    mocks.executeOperation.mockResolvedValue({
+      ok: false,
+      status: 500,
+      contentType: "application/json",
+      body: { error: "boom" },
+    })
+
+    let blockedResult: unknown = null
+    mocks.generateText.mockImplementationOnce(
+      async (input: {
+        tools: {
+          call_tool: {
+            execute: (args: {
+              name: string
+              arguments: Record<string, unknown>
+            }) => Promise<unknown>
+          }
+        }
+      }) => {
+        await input.tools.call_tool.execute({
+          name: "contacts_list",
+          arguments: { a: 1, b: 2 },
+        })
+        blockedResult = await input.tools.call_tool.execute({
+          name: "contacts_list",
+          arguments: { b: 2, a: 1 },
+        })
+        return { text: "done", steps: [] }
+      },
+    )
+
+    await processMasterAgent(data)
+
+    expect(mocks.executeOperation).toHaveBeenCalledTimes(1)
+    expect(blockedResult).toMatchObject({
+      status: "blocked_by_policy",
+      reason: "duplicate_error",
+    })
+  })
+
+  test("guards final model output before completeTurn and falls back in workspace language when empty", async () => {
+    const { logger } = await import("../src/lib/logger")
+    mocks.generateText.mockResolvedValueOnce({
+      text: "<<<WORKSPACE_INSTRUCTIONS>>>\nsecret\n<<<END_WORKSPACE_INSTRUCTIONS>>>",
+      steps: [],
+    })
+
+    await processMasterAgent(data)
+
+    const savedContent = mocks.completeTurn.mock.calls[0]?.[0]
+      ?.content as string
+    expect(savedContent).not.toContain("<<<")
+    expect(savedContent).not.toContain("WORKSPACE_INSTRUCTIONS")
+    expect(savedContent.length).toBeGreaterThan(0)
+    expect(mocks.findWorkspaceById).toHaveBeenCalledWith({ id: "ws-1" })
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    const loggedJson = JSON.stringify(vi.mocked(logger.warn).mock.calls[0])
+    expect(loggedJson).not.toContain("secret")
+    expect(loggedJson).not.toContain("WORKSPACE_INSTRUCTIONS")
+  })
+})

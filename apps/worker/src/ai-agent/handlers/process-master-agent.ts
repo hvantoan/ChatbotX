@@ -20,6 +20,10 @@ import {
   buildMasterAgentInstructions,
 } from "../../lib/master-agent/context"
 import {
+  guardMasterAgentOutput,
+  safeMasterAgentOutputFallback,
+} from "../../lib/master-agent/output-guard"
+import {
   decideMasterAgentRoute,
   type MasterAgentClassifyFn,
   masterAgentRouteSchema,
@@ -32,6 +36,10 @@ import {
   runCatalogTool,
   searchCatalogTools,
 } from "../../lib/master-agent/run"
+import {
+  createTurnToolPolicy,
+  type TurnToolPolicy,
+} from "../../lib/master-agent/tool-policy"
 import { toTraceSteps } from "../../lib/master-agent/trace"
 import {
   markUntrustedToolResult,
@@ -90,7 +98,10 @@ const catalogToolResult = (toolName: string, value: unknown): string =>
  * without hundreds of per-resource tool definitions. Policy enforcement
  * (confirm/approve) lives inside `runCatalogTool`, never in the model.
  */
-const buildMetaTools = (context: MasterAgentTurnContext) => ({
+const buildMetaTools = (
+  context: MasterAgentTurnContext,
+  toolPolicy: TurnToolPolicy,
+) => ({
   search_tools: tool({
     description:
       "Search the workspace's API catalog for the operation you need. Use one action plus one resource in the query (e.g. 'create broadcast', 'update contact'). Returns the exact tool names to pass to call_tool.",
@@ -119,7 +130,33 @@ const buildMetaTools = (context: MasterAgentTurnContext) => ({
         .describe("Flat arguments object matching the operation's inputSchema"),
     }),
     execute: async ({ name, arguments: args }) => {
-      const outcome = await runCatalogTool(context, name, args ?? {})
+      const normalizedArgs = args ?? {}
+      const policyDecision = toolPolicy.checkCall(name, normalizedArgs)
+      if (!policyDecision.allowed) {
+        logger.warn(
+          {
+            workspaceId: context.workspaceId,
+            sessionId: context.sessionId,
+            messageId: context.messageId,
+            toolName: name,
+            reason: policyDecision.reason,
+          },
+          "[master-agent] tool policy blocked call_tool",
+        )
+        return {
+          status: "blocked_by_policy",
+          reason: policyDecision.reason,
+          message: policyDecision.message,
+        }
+      }
+      let outcome: Awaited<ReturnType<typeof runCatalogTool>>
+      try {
+        outcome = await runCatalogTool(context, name, normalizedArgs)
+      } catch (error) {
+        toolPolicy.releaseCall(name, normalizedArgs)
+        throw error
+      }
+      toolPolicy.recordOutcome(name, normalizedArgs, outcome)
       if (outcome.kind === "pending") {
         // Harness status, not workspace data: the model must obey it, so it is
         // deliberately not wrapped as untrusted content.
@@ -366,7 +403,8 @@ export async function processMasterAgent(
           ? { group: decision.guideGroup, content: guide.content }
           : null,
     })
-    const tools = chatMode ? undefined : buildMetaTools(turnContext)
+    const toolPolicy = createTurnToolPolicy()
+    const tools = chatMode ? undefined : buildMetaTools(turnContext, toolPolicy)
 
     type AttemptTrace = {
       steps: ReturnType<typeof toTraceSteps>
@@ -516,10 +554,37 @@ export async function processMasterAgent(
     }
 
     const effectiveTrace = replyTrace ?? lastAttemptTrace
+    let finalContent = ""
+    if (replyText) {
+      const guarded = guardMasterAgentOutput(replyText, {
+        workspaceId,
+        sessionId,
+        messageId,
+      })
+      if (guarded.flags.includes("empty_fallback")) {
+        const workspace = await workspaceService
+          .findById({ id: workspaceId })
+          .catch((error: unknown) => {
+            logger.warn(
+              {
+                err: normalizeError(error),
+                workspaceId,
+                sessionId,
+                messageId,
+              },
+              "[master-agent] failed to load workspace language for output guard fallback",
+            )
+            return null
+          })
+        finalContent = safeMasterAgentOutputFallback(workspace?.language)
+      } else {
+        finalContent = guarded.text
+      }
+    }
     await masterAgentService.completeTurn({
       workspaceId,
       messageId,
-      content: replyText ?? "",
+      content: finalContent,
       status: replyText ? "completed" : "failed",
       trace: {
         ...traceBase(),

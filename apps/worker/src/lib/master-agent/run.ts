@@ -31,10 +31,20 @@ import {
  * human must approve the stored action first; `error` is any failure the
  * model should see and correct (validation, unknown tool, API rejection).
  */
+export type CatalogCallErrorKind =
+  | "invalid_params"
+  | "permission_denied"
+  | "other"
+
 export type CatalogCallOutcome =
   | { kind: "ok"; body: unknown }
   | { kind: "pending"; actionId: string; operationId: string }
-  | { kind: "error"; message: string }
+  | {
+      kind: "error"
+      message: string
+      errorKind?: CatalogCallErrorKind
+      status?: number
+    }
 
 export type MasterAgentTurnContext = {
   workspaceId: string
@@ -102,6 +112,16 @@ const captureCurrentState = async (
   }
 }
 
+const classifyHttpErrorKind = (status: number): CatalogCallErrorKind => {
+  if (status === 401 || status === 403) {
+    return "permission_denied"
+  }
+  if (status === 400 || status === 422) {
+    return "invalid_params"
+  }
+  return "other"
+}
+
 const CONFIRM_ARG = "_confirm"
 
 /**
@@ -120,6 +140,7 @@ export const runCatalogTool = async (
   if (!tool) {
     return {
       kind: "error",
+      errorKind: "other",
       message: `Unknown tool: ${toolName}. Use search_tools to find the exact name.`,
     }
   }
@@ -130,7 +151,11 @@ export const runCatalogTool = async (
 
   const prepared = prepareToolExecution(tool, args)
   if (prepared.error !== undefined) {
-    return { kind: "error", message: prepared.error }
+    return {
+      kind: "error",
+      errorKind: "invalid_params",
+      message: prepared.error,
+    }
   }
   const preparedArgs = prepared.args ?? {}
 
@@ -150,6 +175,7 @@ export const runCatalogTool = async (
   } else {
     return {
       kind: "error",
+      errorKind: "invalid_params",
       message: formatToolArgumentError(tool, validation.issues),
     }
   }
@@ -160,6 +186,7 @@ export const runCatalogTool = async (
   } catch (error) {
     return {
       kind: "error",
+      errorKind: "other",
       message: error instanceof Error ? error.message : "Credential error",
     }
   }
@@ -182,6 +209,8 @@ export const runCatalogTool = async (
       if (!result.ok) {
         return {
           kind: "error",
+          errorKind: classifyHttpErrorKind(result.status),
+          status: result.status,
           message: `Error ${result.status}: ${JSON.stringify(result.body)}`,
         }
       }
@@ -189,6 +218,7 @@ export const runCatalogTool = async (
     } catch (error) {
       return {
         kind: "error",
+        errorKind: "other",
         message: `Request failed: ${error instanceof Error ? error.message : "unknown error"}`,
       }
     }
