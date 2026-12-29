@@ -13,7 +13,9 @@ export function AITab() {
   // The section is the segment after /space/{workspaceId}, so nested pages
   // such as /ai-files/{id} keep their tab lit.
   const segments = pathname.split("/")
-  const activeTab = segments[segments.indexOf("space") + 2]
+  const section = segments[segments.indexOf("space") + 2]
+  const subsection = segments[segments.indexOf("space") + 3]
+  const isLogsTab = section === "ai-agents" && subsection === "logs"
 
   return (
     <AppTab
@@ -21,27 +23,32 @@ export function AITab() {
         {
           label: t("aiAgent.name"),
           href: `/space/${workspaceId}/ai-agents`,
-          isActive: activeTab === "ai-agents",
+          isActive: section === "ai-agents" && !isLogsTab,
+        },
+        {
+          label: t("aiAgentLogs.tabLabel"),
+          href: `/space/${workspaceId}/ai-agents/logs`,
+          isActive: isLogsTab,
         },
         {
           label: t("aiFiles.title"),
           href: `/space/${workspaceId}/ai-files`,
-          isActive: activeTab === "ai-files",
+          isActive: section === "ai-files",
         },
         {
           label: t("aiFunctions.title"),
           href: `/space/${workspaceId}/ai-functions`,
-          isActive: activeTab === "ai-functions",
+          isActive: section === "ai-functions",
         },
         {
           label: t("aiMcpServers.title"),
           href: `/space/${workspaceId}/ai-mcp-servers`,
-          isActive: activeTab === "ai-mcp-servers",
+          isActive: section === "ai-mcp-servers",
         },
         {
           label: t("aiStyle.tabLabel"),
           href: `/space/${workspaceId}/ai-style`,
-          isActive: activeTab === "ai-style",
+          isActive: section === "ai-style",
         },
       ]}
     />

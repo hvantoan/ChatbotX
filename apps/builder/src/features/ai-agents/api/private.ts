@@ -3,6 +3,7 @@ import {
   aiAgentSalesProfileProposalService,
   aiAgentSalesProfileService,
 } from "@inboxos.io/business"
+import { botObservabilityService } from "@inboxos.io/business/bot-observability"
 import { hasWorkspacePermission } from "@inboxos.io/business/workspace-member/permissions"
 import { ORPCError } from "@orpc/server"
 import { withWorkspaceIdSchema } from "@/features/workspaces/schema/resource"
@@ -10,6 +11,14 @@ import { possibleErrorsOnProposingSalesProfile } from "@/lib/orpc/orpc-error-hel
 import { workspaceAuthorizedMidddleware } from "@/middlewares/auth"
 import { authorizedAPI } from "@/orpc"
 import { listAIAgents } from "../queries"
+import {
+  aiAgentLogsListRequestSchema,
+  aiAgentLogsOverviewRequestSchema,
+  botObservabilityLogsResponseSchema,
+  botObservabilityOverviewSchema,
+  masterTurnDetailSchema,
+  masterTurnIdParamSchema,
+} from "../schema/logs"
 import { listAIAgentsRequest, listAIAgentsResponse } from "../schema/query"
 import {
   aiAgentIdParamSchema,
@@ -259,6 +268,87 @@ const clearTrainingMessagesAPI = authorizedAPI
     })
   })
 
+const assertAgentLogsPermission = (
+  workspaceMember:
+    | { permissions: Parameters<typeof hasWorkspacePermission>[0] }
+    | null
+    | undefined,
+) => {
+  if (
+    !(
+      workspaceMember &&
+      (hasWorkspacePermission(workspaceMember.permissions, "flows") ||
+        hasWorkspacePermission(workspaceMember.permissions, "analytics"))
+    )
+  ) {
+    throw new ORPCError("FORBIDDEN", {
+      message: "You do not have permission to view AI agent logs",
+    })
+  }
+}
+
+const getLogsOverviewAPI = authorizedAPI
+  .route({
+    method: "GET",
+    path: "/workspaces/{workspaceId}/ai-agents/logs/overview",
+    summary: "Get AI bot observability overview",
+    tags: ["AI"],
+  })
+  .input(aiAgentLogsOverviewRequestSchema.and(withWorkspaceIdSchema))
+  .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+  .output(botObservabilityOverviewSchema)
+  .handler(async ({ context, input }) => {
+    assertAgentLogsPermission(context.workspaceMember)
+    return await botObservabilityService.getOverview({
+      workspaceId: input.workspaceId,
+      window: input.window,
+      timezone: input.timezone,
+      source: input.source,
+      provider: input.provider,
+    })
+  })
+
+const listLogsAPI = authorizedAPI
+  .route({
+    method: "GET",
+    path: "/workspaces/{workspaceId}/ai-agents/logs",
+    summary: "List AI bot execution logs",
+    tags: ["AI"],
+  })
+  .input(aiAgentLogsListRequestSchema.and(withWorkspaceIdSchema))
+  .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+  .output(botObservabilityLogsResponseSchema)
+  .handler(async ({ context, input }) => {
+    assertAgentLogsPermission(context.workspaceMember)
+    return await botObservabilityService.listLogs({
+      workspaceId: input.workspaceId,
+      window: input.window,
+      source: input.source,
+      provider: input.provider,
+      status: input.status,
+      limit: input.limit,
+      offset: input.offset,
+    })
+  })
+
+const getMasterTurnDetailAPI = authorizedAPI
+  .route({
+    method: "GET",
+    path: "/workspaces/{workspaceId}/ai-agents/logs/master-turns/{id}",
+    summary: "Get Master Agent turn log detail",
+    tags: ["AI"],
+  })
+  .input(masterTurnIdParamSchema.and(withWorkspaceIdSchema))
+  .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+  .output(masterTurnDetailSchema)
+  .handler(async ({ context, input }) => {
+    assertAgentLogsPermission(context.workspaceMember)
+    return await botObservabilityService.getMasterTurnDetail({
+      workspaceId: input.workspaceId,
+      id: input.id,
+    })
+  })
+
 export const aiAgentsAuthenticatedAPI = {
   listAIAgentsAPI,
   getSalesProfileAPI,
@@ -269,4 +359,7 @@ export const aiAgentsAuthenticatedAPI = {
   revertSalesProfileAPI,
   listTrainingMessagesAPI,
   clearTrainingMessagesAPI,
+  getLogsOverviewAPI,
+  listLogsAPI,
+  getMasterTurnDetailAPI,
 }

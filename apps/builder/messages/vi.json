@@ -12962,5 +12962,104 @@
       "saveFailed": "Không thể lưu hồ sơ phong cách",
       "deleteFailed": "Không thể xóa mẫu bộ nhớ"
     }
+  },
+  "aiAgentLogs": {
+    "tabLabel": "Logs & Sức khỏe",
+    "header": {
+      "title": "Logs & Sức khỏe Bot AI",
+      "description": "Theo dõi tỉ lệ lỗi kỹ thuật, độ trễ phản hồi và sức khỏe provider gộp cho Customer AI và Master Agent."
+    },
+    "actions": {
+      "refresh": "Làm mới",
+      "retry": "Thử lại"
+    },
+    "filters": {
+      "allProviders": "Tất cả provider",
+      "windows": {
+        "24h": "24 giờ",
+        "7d": "7 ngày",
+        "30d": "30 ngày"
+      },
+      "sources": {
+        "all": "Tất cả bot",
+        "customer": "Customer AI",
+        "master": "Master Agent"
+      },
+      "statuses": {
+        "all": "Tất cả trạng thái",
+        "error": "Lỗi kỹ thuật",
+        "recovered": "Đã hồi phục",
+        "skipped": "Bỏ qua",
+        "success": "Thành công"
+      }
+    },
+    "kpis": {
+      "total": {
+        "title": "Tổng lượt",
+        "detail": "{customer} KH · {master} Master"
+      },
+      "errorRate": {
+        "title": "Tỉ lệ lỗi kỹ thuật",
+        "detail": "{errors} lỗi · {recovered} hồi phục · {skipped} bỏ qua"
+      },
+      "latency": {
+        "title": "Độ trễ TB",
+        "detail": "p95: {p95}"
+      },
+      "providers": {
+        "title": "Provider khả dụng",
+        "manageLink": "Cấu hình AI provider"
+      }
+    },
+    "charts": {
+      "title": "Kết quả lượt chạy theo thời gian",
+      "description": "Đã tách riêng lượt bỏ qua vận hành và lỗi tự hồi phục khỏi lỗi kỹ thuật thật.",
+      "empty": "Chưa có hoạt động bot nào trong khoảng thời gian này."
+    },
+    "providersCard": {
+      "title": "Sức khỏe & sử dụng provider",
+      "description": "Trạng thái realtime từ Redis health store.",
+      "healthy": "Khỏe",
+      "unhealthy": "Đang lỗi",
+      "empty": "Chưa cấu hình AI provider nào.",
+      "usageTitle": "Phân bổ lượt dùng",
+      "errorsSuffix": "lỗi",
+      "reasonsTitle": "Lý do không thành công phổ biến"
+    },
+    "table": {
+      "title": "Lượt chạy gần đây",
+      "description": "Không trả prompt thô, tham số tool hay credential.",
+      "totalCount": "{count} bản ghi",
+      "columns": {
+        "time": "Thời gian",
+        "source": "Nguồn",
+        "target": "Liên kết",
+        "provider": "Provider / Model",
+        "latency": "Độ trễ",
+        "status": "Trạng thái",
+        "reason": "Lý do"
+      },
+      "openInbox": "Mở hộp thư",
+      "viewTrace": "Xem trace",
+      "previous": "Trước",
+      "next": "Sau",
+      "empty": "Không có log nào khớp bộ lọc hiện tại."
+    },
+    "drawer": {
+      "title": "Chi tiết trace Master Agent",
+      "description": "Tóm tắt thực thi đã ẩn dữ liệu nhạy cảm.",
+      "status": "Trạng thái",
+      "latency": "Độ trễ",
+      "providerModel": "Provider / Model",
+      "promptVersion": "Phiên bản prompt",
+      "errorsTitle": "Danh sách lỗi",
+      "stepsTitle": "Các bước ({count})",
+      "noSteps": "Không có bước nào được ghi nhận."
+    },
+    "errors": {
+      "overviewLoadFailed": "Không thể tải thống kê tổng quan bot.",
+      "logsLoadFailed": "Không thể tải danh sách log bot.",
+      "detailLoadFailed": "Không thể tải chi tiết trace."
+    }
   }
 }

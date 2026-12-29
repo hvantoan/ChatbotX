@@ -44,6 +44,7 @@ import {
   updateSalesProfileRequestSchema,
   updateSalesProfileResponseSchema,
 } from "../schema/sales-profile"
+import { aiAgentLogsPublicRouter } from "./logs-public"
 
 const workspaceTokenAuthAPI = workspaceTokenAuthAPIForScope("automation")
 
@@ -394,4 +395,5 @@ export const aiAgentsPublicRouter = {
     }),
 
   salesProfile: salesProfilePublicRouter,
+  logs: aiAgentLogsPublicRouter,
 }

@@ -198,6 +198,21 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/ai-agents",
   },
   {
+    "method": "GET",
+    "operationId": "aiAgents.logs.getMasterTurn",
+    "path": "/v1/ai-agents/logs/master-turns/{id}",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiAgents.logs.list",
+    "path": "/v1/ai-agents/logs",
+  },
+  {
+    "method": "GET",
+    "operationId": "aiAgents.logs.overview",
+    "path": "/v1/ai-agents/logs/overview",
+  },
+  {
     "method": "POST",
     "operationId": "aiAgents.salesProfile.apply",
     "path": "/v1/ai-agents/{id}/sales-profile/apply",
