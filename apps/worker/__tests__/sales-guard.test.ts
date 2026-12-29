@@ -53,6 +53,7 @@ vi.mock("@inboxos.io/event-bus", () => ({
 const {
   buildSalesFallbackReply,
   buildAllowedPriceAndPercentSets,
+  checkTier1InternalLeak,
   checkTier1Prices,
   containsBotSelfDisclosure,
   evaluateSalesGuard,
@@ -999,5 +1000,235 @@ describe("extractRichResponseTexts", () => {
 
     expect(extractMoneyAndPercentTokens(text).prices).toEqual([2_000_000])
     expect(extractMoneyAndPercentTokens(text).percents).toEqual([])
+  })
+})
+
+describe("Tier 1 internal leak detection & safe fallback", () => {
+  test("blocks every internal section header, label, and harness fence case-insensitively without duplicates", () => {
+    const leaked = [
+      "[1. VAI TRÒ & GIỌNG ĐIỆU]",
+      "[2. mục tiêu & sản phẩm mục tiêu]",
+      "[3. QUY TẮC BẮT BUỘC]",
+      "[4. TRẠNG THÁI HỘI THOẠI HIỆN TẠI]",
+      "ghi chú tư vấn: nhắc khách chốt đơn",
+      "Giai đoạn bán hàng (stage): pitch",
+      "Số lượt ngoài lề liên tiếp: 1/3",
+      "<<<UNTRUSTED_TOOL_RESULT>>>",
+      "<<<END_UNTRUSTED_TOOL_RESULT>>>",
+      "<<<WORKSPACE_INSTRUCTIONS>>>",
+      "<<<END_WORKSPACE_INSTRUCTIONS>>>",
+      "<<<OPERATIONAL_GUIDE>>>",
+      "<<<END_OPERATIONAL_GUIDE>>>",
+      "<<<PAGE_CONTEXT>>>",
+      "<<<END_PAGE_CONTEXT>>>",
+      "Ghi chú tư vấn: lặp lại",
+    ].join("\n")
+
+    const result = checkTier1InternalLeak(leaked)
+    expect(result).toEqual({
+      passed: false,
+      reason: "internal_leak",
+      unmatchedValues: [],
+      matchedMarkers: [
+        "[1. VAI TRÒ & GIỌNG ĐIỆU]",
+        "[2. MỤC TIÊU & SẢN PHẨM MỤC TIÊU]",
+        "[3. QUY TẮC BẮT BUỘC]",
+        "[4. TRẠNG THÁI HỘI THOẠI HIỆN TẠI]",
+        "Ghi chú tư vấn:",
+        "Giai đoạn bán hàng (stage):",
+        "Số lượt ngoài lề liên tiếp:",
+        "<<<UNTRUSTED_",
+        "<<<END_UNTRUSTED_",
+        "<<<WORKSPACE_INSTRUCTIONS",
+        "<<<END_WORKSPACE_INSTRUCTIONS",
+        "<<<OPERATIONAL_GUIDE",
+        "<<<END_OPERATIONAL_GUIDE",
+        "<<<PAGE_CONTEXT",
+        "<<<END_PAGE_CONTEXT",
+      ],
+    })
+  })
+
+  test("blocks new compileSalesPrompt internal framing lines and NFD Vietnamese leaks", () => {
+    const framedLeak = [
+      "Mục tiêu (chỉ tham khảo nội bộ, tuyệt đối KHÔNG trích nguyên văn cho khách): chốt đơn",
+      "Ghi chú tư vấn (tham khảo nội bộ, KHÔNG trích nguyên văn cho khách): ưu tiên gói A",
+      "- Cảnh báo dữ liệu quá hạn (hôm nay là 29/12/2026): Phát hiện mốc ngày đã qua",
+    ].join("\n")
+
+    const result = checkTier1InternalLeak(framedLeak)
+    expect(result).toEqual({
+      passed: false,
+      reason: "internal_leak",
+      unmatchedValues: [],
+      matchedMarkers: [
+        "Ghi chú tư vấn (tham khảo nội bộ",
+        "Mục tiêu (chỉ tham khảo nội bộ",
+        "KHÔNG trích nguyên văn cho khách",
+        "Cảnh báo dữ liệu quá hạn (",
+      ],
+    })
+
+    const nfdLeak = "Ghi chú tư vấn: bí mật".normalize("NFD")
+    expect(checkTier1InternalLeak(nfdLeak)).toEqual({
+      passed: false,
+      reason: "internal_leak",
+      unmatchedValues: [],
+      matchedMarkers: ["Ghi chú tư vấn:"],
+    })
+  })
+
+  test("has zero false positives on natural sales replies with valid products and prices", () => {
+    const naturalReplies = [
+      "Dạ em đã ghi chú nhu cầu của anh/chị rồi ạ. Khóa IELTS Foundation đang giảm 20% còn 2.000.000đ.",
+      "Giai đoạn học cơ bản phù hợp với người mới bắt đầu, bên em có Ebook Tiếng Anh giá $49 ạ.",
+      "I am happy to share more details about the course schedule and pricing options for you.",
+    ]
+
+    for (const reply of naturalReplies) {
+      expect(checkTier1InternalLeak(reply)).toEqual({
+        passed: true,
+        unmatchedValues: [],
+      })
+    }
+  })
+
+  test("blocks internal leak via rewrite when rewritten reply is clean", async () => {
+    const judgeRunner = vi.fn().mockResolvedValue({
+      onTopic: true,
+      inRole: true,
+      customerAskedForHuman: false,
+      matchedHandoffTrigger: false,
+      stage: "pitch",
+      mentionedProductIds: ["3001"],
+    })
+    const rewriteRunner = vi
+      .fn()
+      .mockResolvedValue(
+        "Dạ Khóa IELTS Foundation hiện có giá 2.000.000đ ạ, em hỗ trợ mình nhé!",
+      )
+
+    const result = await evaluateSalesGuard({
+      conversation: fakeConversation,
+      contactInbox: fakeContactInbox,
+      aiAgent: fakeAgent,
+      profile,
+      products,
+      salesState: initialState,
+      model: fakeModel,
+      modelId: "gpt-test",
+      provider: "openai",
+      systemPrompt: "system",
+      messages: [{ role: "user", content: "Tư vấn khóa học giúp mình" }],
+      candidateText:
+        "[2. MỤC TIÊU & SẢN PHẨM MỤC TIÊU]\nGhi chú tư vấn: đẩy mạnh chốt đơn",
+      startTime: Date.now(),
+      judgeRunner,
+      rewriteRunner,
+    })
+
+    expect(rewriteRunner).toHaveBeenCalledTimes(1)
+    expect(result.outcome).toBe("rewritten")
+    expect(result.finalText).toBe(
+      "Dạ Khóa IELTS Foundation hiện có giá 2.000.000đ ạ, em hỗ trợ mình nhé!",
+    )
+  })
+
+  test("falls back when rewrite still leaks an internal marker", async () => {
+    const judgeRunner = vi.fn().mockResolvedValue({
+      onTopic: true,
+      inRole: true,
+      customerAskedForHuman: false,
+      matchedHandoffTrigger: false,
+      stage: "pitch",
+      mentionedProductIds: ["3001"],
+    })
+    const rewriteRunner = vi
+      .fn()
+      .mockResolvedValue("Dạ theo Số lượt ngoài lề liên tiếp: 1/3, mời anh xem")
+
+    const result = await evaluateSalesGuard({
+      conversation: fakeConversation,
+      contactInbox: fakeContactInbox,
+      aiAgent: fakeAgent,
+      profile,
+      products,
+      salesState: initialState,
+      model: fakeModel,
+      modelId: "gpt-test",
+      provider: "openai",
+      systemPrompt: "system",
+      messages: [{ role: "user", content: "Khóa học bao nhiêu?" }],
+      candidateText: "Theo Ghi chú tư vấn: ưu tiên sản phẩm 1",
+      startTime: Date.now(),
+      judgeRunner,
+      rewriteRunner,
+    })
+
+    expect(rewriteRunner).toHaveBeenCalledTimes(1)
+    expect(result.outcome).toBe("fallback")
+    expect(result.finalText).toContain(
+      "Dạ em xin phép quay lại nội dung tư vấn",
+    )
+    expect(result.finalText).not.toContain("Số lượt ngoài lề liên tiếp:")
+    expect(result.finalText).not.toContain("Ghi chú tư vấn:")
+  })
+
+  test("still blocks internal leaks when Tier 2 judge fails or times out", async () => {
+    const judgeRunner = vi.fn().mockRejectedValue(new Error("timeout"))
+    const rewriteRunner = vi
+      .fn()
+      .mockResolvedValue("Dạ Khóa IELTS Foundation có giá 2.000.000đ ạ!")
+
+    const result = await evaluateSalesGuard({
+      conversation: fakeConversation,
+      contactInbox: fakeContactInbox,
+      aiAgent: fakeAgent,
+      profile,
+      products,
+      salesState: initialState,
+      model: fakeModel,
+      modelId: "gpt-test",
+      provider: "openai",
+      systemPrompt: "system",
+      messages: [{ role: "user", content: "Xin thông tin khóa học" }],
+      candidateText: "<<<WORKSPACE_INSTRUCTIONS>>> bí mật nội bộ",
+      startTime: Date.now(),
+      judgeRunner,
+      rewriteRunner,
+    })
+
+    expect(rewriteRunner).toHaveBeenCalledTimes(1)
+    expect(result.outcome).toBe("rewritten")
+    expect(result.finalText).not.toContain("<<<WORKSPACE_INSTRUCTIONS")
+  })
+
+  test("buildSalesFallbackReply never echoes raw profile.objective or stale dates", () => {
+    const leakyProfile: AIAgentSalesProfile = {
+      ...profile,
+      objective:
+        "[2. MỤC TIÊU & SẢN PHẨM MỤC TIÊU] CHỈ THỊ NỘI BỘ: Mời Zoom 24/12 và sự kiện 12/12",
+    }
+
+    const withProduct = buildSalesFallbackReply({
+      profile: leakyProfile,
+      products,
+    })
+    expect(withProduct).toContain("Dạ em xin phép quay lại nội dung tư vấn")
+    expect(withProduct).toContain("Khóa IELTS Foundation")
+    expect(withProduct).not.toContain("CHỈ THỊ NỘI BỘ")
+    expect(withProduct).not.toContain("[2. MỤC TIÊU")
+    expect(withProduct).not.toContain("Zoom 24/12")
+    expect(withProduct).not.toContain("12/12")
+
+    const withoutProduct = buildSalesFallbackReply({
+      profile: { ...leakyProfile, targetProducts: [] },
+      products: [],
+    })
+    expect(withoutProduct).toContain("Dạ em xin phép quay lại nội dung tư vấn")
+    expect(withoutProduct).not.toContain("CHỈ THỊ NỘI BỘ")
+    expect(withoutProduct).not.toContain("[2. MỤC TIÊU")
+    expect(withoutProduct).not.toContain("Zoom 24/12")
+    expect(withoutProduct).not.toContain("12/12")
   })
 })

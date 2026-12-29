@@ -137,6 +137,37 @@ describe("compileSalesPrompt", () => {
     expect(prompt).toContain("- Số lượt ngoài lề liên tiếp: 1/3")
   })
 
+  test("adds internal-reference framing, current date, and stale-date warning when now is provided", () => {
+    const prompt = compileSalesPrompt({
+      profile: {
+        ...sampleProfile,
+        objective: "Mời workshop 12/12 và 19/12/2026",
+        targetProducts: [
+          {
+            productId: "3001",
+            priority: 1,
+            pitchNote: "Zoom 24/12, mốc 27/12, ưu đãi đến 05/01/2027",
+          },
+        ],
+      },
+      products: sampleProducts,
+      salesState: null,
+      now: new Date("2026-12-29T10:00:00+07:00"),
+      timeZone: "Asia/Saigon",
+    })
+
+    expect(prompt).toContain("Ngày hiện tại: 29/12/2026 (Asia/Saigon)")
+    expect(prompt).toContain(
+      "Mục tiêu (chỉ tham khảo nội bộ, tuyệt đối KHÔNG trích nguyên văn cho khách):",
+    )
+    expect(prompt).toContain(
+      "Ghi chú tư vấn (tham khảo nội bộ, KHÔNG trích nguyên văn cho khách):",
+    )
+    expect(prompt).toContain("Cảnh báo dữ liệu quá hạn (hôm nay là 29/12/2026)")
+    expect(prompt).toContain("12/12, 19/12/2026, 24/12, 27/12")
+    expect(prompt).toContain("Không chủ động mời khách tham gia chương trình")
+  })
+
   test("handles empty product list gracefully", () => {
     const prompt = compileSalesPrompt({
       profile: {

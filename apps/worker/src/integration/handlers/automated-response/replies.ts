@@ -24,6 +24,7 @@ import {
 import {
   aiDefaultsService,
   compileSalesPrompt,
+  findSalesProfileStaleDates,
   productService,
   resolveConversationSalesState,
   type SalesPromptProduct,
@@ -1314,10 +1315,33 @@ async function runAIReply(
         workspaceId: conversation.workspaceId,
         productIds: targetIds,
       })
+      const now = new Date()
+      const staleDates = findSalesProfileStaleDates({
+        profile: activeSalesProfile,
+        products: salesProducts,
+        now,
+      })
+      if (staleDates.length > 0) {
+        logger.warn(
+          {
+            workspaceId: conversation.workspaceId,
+            conversationId: conversation.id,
+            agentId: aiAgent.id,
+            staleDates: staleDates.map((item) => ({
+              field: item.field,
+              ...(item.productId ? { productId: item.productId } : {}),
+              isoDate: item.isoDate,
+              daysOverdue: item.daysOverdue,
+            })),
+          },
+          "[sales-prompt] Detected stale dates in sales profile internal notes",
+        )
+      }
       const compiledSalesPrompt = compileSalesPrompt({
         profile: activeSalesProfile,
         products: salesProducts,
         salesState,
+        now,
       })
       promptWithSales = promptBase
         ? `${compiledSalesPrompt}\n\n${promptBase}`

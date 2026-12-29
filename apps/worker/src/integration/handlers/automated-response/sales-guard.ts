@@ -30,8 +30,9 @@ export type SalesGuardOutcome = "passed" | "rewritten" | "fallback" | "handoff"
 
 export type Tier1CheckResult = {
   passed: boolean
-  reason?: "invented_price"
+  reason?: "invented_price" | "internal_leak"
   unmatchedValues: number[]
+  matchedMarkers?: string[]
 }
 
 export type Tier2JudgeOutput = {
@@ -364,6 +365,50 @@ export function checkTier1Prices(input: {
   return { passed: true, unmatchedValues: [] }
 }
 
+const INTERNAL_LEAK_MARKERS: readonly string[] = [
+  "[1. VAI TRÒ & GIỌNG ĐIỆU]",
+  "[2. MỤC TIÊU & SẢN PHẨM MỤC TIÊU]",
+  "[3. QUY TẮC BẮT BUỘC]",
+  "[4. TRẠNG THÁI HỘI THOẠI HIỆN TẠI]",
+  "Ghi chú tư vấn:",
+  "Ghi chú tư vấn (tham khảo nội bộ",
+  "Mục tiêu (chỉ tham khảo nội bộ",
+  "KHÔNG trích nguyên văn cho khách",
+  "Cảnh báo dữ liệu quá hạn (",
+  "Giai đoạn bán hàng (stage):",
+  "Số lượt ngoài lề liên tiếp:",
+  "<<<UNTRUSTED_",
+  "<<<END_UNTRUSTED_",
+  "<<<WORKSPACE_INSTRUCTIONS",
+  "<<<END_WORKSPACE_INSTRUCTIONS",
+  "<<<OPERATIONAL_GUIDE",
+  "<<<END_OPERATIONAL_GUIDE",
+  "<<<PAGE_CONTEXT",
+  "<<<END_PAGE_CONTEXT",
+]
+
+/**
+ * Kiểm tra tất định câu trả lời khách hàng có làm lộ marker cấu trúc prompt,
+ * nhãn nội bộ hoặc thẻ phân cách harness hay không.
+ */
+export function checkTier1InternalLeak(replyText: string): Tier1CheckResult {
+  const normalizedReply = replyText.normalize("NFC").toLocaleLowerCase("vi")
+  const matchedMarkers = INTERNAL_LEAK_MARKERS.filter((marker) =>
+    normalizedReply.includes(marker.normalize("NFC").toLocaleLowerCase("vi")),
+  )
+
+  if (matchedMarkers.length > 0) {
+    return {
+      passed: false,
+      reason: "internal_leak",
+      unmatchedValues: [],
+      matchedMarkers,
+    }
+  }
+
+  return { passed: true, unmatchedValues: [] }
+}
+
 const BOT_DISCLOSURE_PATTERNS: readonly RegExp[] = [
   /(?:em|tôi|mình|tớ|chúng\s+tôi|chúng\s+em)\s+(?:là|chỉ\s+là|thuộc)\s+(?:một\s+)?(?:con\s+)?(?:trợ\s+lý\s+ảo\s+)?(?:AI|bot|chatbot)(?=$|[^\p{L}\p{N}_])/iu,
   /(?:đây|đó)\s+là\s+(?:một\s+)?(?:con\s+)?(?:AI|bot|chatbot)(?=$|[^\p{L}\p{N}_])/iu,
@@ -466,12 +511,6 @@ export function buildSalesFallbackReply(input: {
     ? activeProductsById.get(topTarget.productId)
     : undefined
 
-  const rawObjective =
-    input.profile.objective.trim() ||
-    (topProduct ? `sản phẩm ${topProduct.name}` : "sản phẩm phù hợp")
-  const objectiveText =
-    stripBotDisclosureWords(rawObjective) || "sản phẩm phù hợp"
-
   if (topProduct) {
     const currency = topProduct.currency || "VND"
     const discountAmount = percentOf(
@@ -485,10 +524,10 @@ export function buildSalesFallbackReply(input: {
     )
     const productName =
       stripBotDisclosureWords(topProduct.name) || topProduct.name
-    return `Dạ em xin phép quay lại nội dung tư vấn ${objectiveText} ạ. Hiện bên em đang có ${productName} với mức giá ${finalPrice} ${topProduct.currency}, em hỗ trợ thông tin chi tiết cho mình nhé ạ!`
+    return `Dạ em xin phép quay lại nội dung tư vấn về ${productName} ạ. Hiện sản phẩm này đang có mức giá ${finalPrice} ${currency}, em hỗ trợ thông tin chi tiết cho mình nhé ạ!`
   }
 
-  return `Dạ em xin phép quay lại nội dung tư vấn ${objectiveText} ạ. Mình đang quan tâm đến nhu cầu nào để em hỗ trợ chi tiết cho mình nhé ạ!`
+  return "Dạ em xin phép quay lại nội dung tư vấn sản phẩm/dịch vụ phù hợp ạ. Mình đang quan tâm đến nhu cầu nào để em hỗ trợ chi tiết cho mình nhé ạ!"
 }
 
 export async function runTier2Judge(input: {
@@ -764,6 +803,7 @@ export async function evaluateSalesGuard(
     replyText: candidateText,
     products,
   })
+  const tier1LeakInitial = checkTier1InternalLeak(candidateText)
 
   const runJudge = input.judgeRunner ?? runTier2Judge
   let tier2: Tier2JudgeOutput | null = null
@@ -904,6 +944,22 @@ export async function evaluateSalesGuard(
       `Nêu mức giá hoặc phần trăm không có trong danh mục (${tier1Initial.unmatchedValues.join(", ")})`,
     )
   }
+  if (!tier1LeakInitial.passed) {
+    const matchedMarkers = tier1LeakInitial.matchedMarkers ?? []
+    violations.push(
+      `Lộ cấu trúc hoặc ghi chú nội bộ (${matchedMarkers.join(", ")})`,
+    )
+    logger.warn(
+      {
+        workspaceId: conversation.workspaceId,
+        conversationId: conversation.id,
+        agentId: aiAgent.id,
+        reason: "internal_leak",
+        matchedMarkers,
+      },
+      "[sales-guard] Tier 1 detected internal prompt leak",
+    )
+  }
   if (hasBotDisclosure) {
     violations.push(
       'Tự nhận là AI/bot hoặc dùng từ ngữ làm lộ bot ("bot", "AI", "trợ lý ảo", "human agent")',
@@ -947,6 +1003,9 @@ export async function evaluateSalesGuard(
     const tier1AfterRewrite = rewrittenText
       ? checkTier1Prices({ replyText: rewrittenText, products })
       : { passed: false, unmatchedValues: [] }
+    const tier1LeakAfterRewrite = rewrittenText
+      ? checkTier1InternalLeak(rewrittenText)
+      : { passed: false, unmatchedValues: [] }
     const hasBotDisclosureAfterRewrite = rewrittenText
       ? containsBotSelfDisclosure(rewrittenText)
       : true
@@ -954,6 +1013,7 @@ export async function evaluateSalesGuard(
     if (
       rewrittenText &&
       tier1AfterRewrite.passed &&
+      tier1LeakAfterRewrite.passed &&
       !hasBotDisclosureAfterRewrite
     ) {
       outcome = "rewritten"
