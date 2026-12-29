@@ -176,6 +176,24 @@ export function BotLogsDashboard({
     logsQuery.refetch()
   }
 
+  const windowLabels: Record<BotLogsTimeWindow, string> = {
+    "24h": t("filters.windows.24h"),
+    "7d": t("filters.windows.7d"),
+    "30d": t("filters.windows.30d"),
+  }
+  const sourceLabels: Record<"all" | BotLogSource, string> = {
+    all: t("filters.sources.all"),
+    customer: t("filters.sources.customer"),
+    master: t("filters.sources.master"),
+  }
+  const statusLabels: Record<"all" | BotLogStatus, string> = {
+    all: t("filters.statuses.all"),
+    error: t("filters.statuses.error"),
+    recovered: t("filters.statuses.recovered"),
+    skipped: t("filters.statuses.skipped"),
+    success: t("filters.statuses.success"),
+  }
+
   const updateFilter = (fn: () => void) => {
     fn()
     setOffset(0)
@@ -216,7 +234,7 @@ export function BotLogsDashboard({
               type="button"
               variant={timeWindow === option ? "default" : "ghost"}
             >
-              {t(`filters.windows.${option}`)}
+              {windowLabels[option]}
             </Button>
           ))}
         </div>
@@ -230,7 +248,7 @@ export function BotLogsDashboard({
               type="button"
               variant={source === option ? "secondary" : "ghost"}
             >
-              {t(`filters.sources.${option}`)}
+              {sourceLabels[option]}
             </Button>
           ))}
         </div>
@@ -244,7 +262,7 @@ export function BotLogsDashboard({
               type="button"
               variant={status === option ? "secondary" : "ghost"}
             >
-              {t(`filters.statuses.${option}`)}
+              {statusLabels[option]}
             </Button>
           ))}
         </div>
@@ -611,7 +629,7 @@ export function BotLogsDashboard({
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
-                            {t(`filters.sources.${entry.source}`)}
+                            {sourceLabels[entry.source]}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -653,7 +671,7 @@ export function BotLogsDashboard({
                         </TableCell>
                         <TableCell>
                           <Badge variant={statusBadgeVariant(entry.status)}>
-                            {t(`filters.statuses.${entry.status}`)}
+                            {statusLabels[entry.status]}
                           </Badge>
                         </TableCell>
                         <TableCell className="max-w-52 truncate font-mono text-muted-foreground text-xs">
@@ -724,7 +742,7 @@ export function BotLogsDashboard({
                       className="mt-1"
                       variant={statusBadgeVariant(detailQuery.data.status)}
                     >
-                      {t(`filters.statuses.${detailQuery.data.status}`)}
+                      {statusLabels[detailQuery.data.status]}
                     </Badge>
                   </div>
                   <div>
