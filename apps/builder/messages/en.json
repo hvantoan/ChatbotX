@@ -1830,6 +1830,10 @@
       "label": "Description",
       "placeholder": "Enter description"
     },
+    "defaultBotEnabled": {
+      "description": "When turned on, newly created conversations start with the bot enabled across all channels (flows, keywords, default reply, and AI). When off, new conversations start with the bot disabled until enabled manually. Existing conversations are not changed.",
+      "label": "Default Bot for New Contacts"
+    },
     "developmentMode": {
       "description": "Your bot will work only for bot admins. Enable this option if you are building your bot and don't want non admins to use the bot.",
       "label": "Development Mode"

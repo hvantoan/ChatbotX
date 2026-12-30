@@ -1744,6 +1744,10 @@
       "label": "Mô tả",
       "placeholder": "Nhập mô tả"
     },
+    "defaultBotEnabled": {
+      "description": "Khi bật, các hội thoại mới tạo sẽ tự động bật bot trên tất cả các kênh (flow, từ khóa, trả lời mặc định và AI). Khi tắt, hội thoại mới sẽ tắt bot cho tới khi được bật thủ công. Không ảnh hưởng đến các hội thoại đã tồn tại.",
+      "label": "Mặc định bật bot cho khách mới"
+    },
     "developmentMode": {
       "description": "Bot của bạn sẽ chỉ hoạt động cho quản trị viên bot. Bật tùy chọn này nếu bạn đang xây dựng bot và không muốn người không phải quản trị viên sử dụng bot.",
       "label": "Chế độ phát triển"

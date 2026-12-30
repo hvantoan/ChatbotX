@@ -5,6 +5,7 @@ import {
   channelTypes,
   contactSources,
 } from "@inboxos.io/database/partials"
+import { resolveWorkspaceDefaultBotEnabled } from "@inboxos.io/database/repositories"
 import {
   contactInboxModel,
   conversationModel,
@@ -212,10 +213,15 @@ export const createContactWithInbox = async ({
           tx,
         })
 
+        const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+          workspaceId,
+          tx,
+        )
         await tx.insert(conversationModel).values({
           workspaceId,
           contactId: contact.id,
           id: createId(),
+          botEnabled: defaultBotEnabled,
         })
 
         return { contact, contactInbox }

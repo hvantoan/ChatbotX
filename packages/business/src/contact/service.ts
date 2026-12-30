@@ -20,6 +20,7 @@ import {
   contactInboxRepository,
   contactRepository,
   pipelineActivityRepository,
+  resolveWorkspaceDefaultBotEnabled,
 } from "@inboxos.io/database/repositories"
 import {
   contactInboxModel,
@@ -1038,10 +1039,15 @@ class ContactService extends BaseService {
 
           // No cancelByInboxSource here: this path mints a fresh random sourceId,
           // so it can never collide with a MessageCleanup tombstone.
+          const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+            workspaceId,
+            tx,
+          )
           await tx.insert(conversationModel).values({
             workspaceId,
             contactId: newContact.id,
             id: createId(),
+            botEnabled: defaultBotEnabled,
           })
 
           return { contact: newContact, contactInbox: newContactInbox }

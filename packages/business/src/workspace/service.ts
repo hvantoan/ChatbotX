@@ -125,6 +125,7 @@ const WORKSPACE_SETTINGS_KEYS = [
   // CB-76 sweep switch + lookback window, edited from Settings → AI Agents.
   "autoReplyUnrepliedEnabled",
   "autoReplyUnrepliedWindowHours",
+  "defaultBotEnabled",
   "logo",
   "targetCountry",
   "language",
@@ -298,6 +299,7 @@ class WorkspaceService extends BaseService {
         | "capiLimitedDataUse"
         | "autoReplyUnrepliedEnabled"
         | "autoReplyUnrepliedWindowHours"
+        | "defaultBotEnabled"
         | "logo"
         | "targetCountry"
         | "language"

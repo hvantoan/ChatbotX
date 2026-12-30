@@ -35,6 +35,8 @@ const smartResponseDelaySeconds = z
 
 const autoReplyUnrepliedEnabledDescription =
   "Sweep switch: while it is on, a worker re-queues the automated response for every conversation whose latest message is a customer message nothing has answered yet. It runs every 5 minutes and still respects the conversation's bot switch and the AI pause, so it only catches messages the live path missed. Off by default."
+const defaultBotEnabledDescription =
+  "Default bot status (`Conversation.botEnabled`) assigned to newly created conversations across all channels. Existing conversations are not changed. Off by default."
 const autoReplyUnrepliedWindowHoursDescription =
   "How far back the sweep looks, in whole hours, 1 to 168. A conversation whose unanswered message is older than this window is left alone; default 24."
 
@@ -114,6 +116,7 @@ const workspaceSettingsResource = z.object({
     .boolean()
     .describe(autoReplyUnrepliedEnabledDescription),
   autoReplyUnrepliedWindowHours,
+  defaultBotEnabled: z.boolean().describe(defaultBotEnabledDescription),
   capiLimitedDataUse: z
     .boolean()
     .describe("Send Meta Conversions API events with Limited Data Use."),
@@ -137,6 +140,10 @@ const updateWorkspaceSettingsRequest = z.object({
     .optional()
     .describe(autoReplyUnrepliedEnabledDescription),
   autoReplyUnrepliedWindowHours: autoReplyUnrepliedWindowHours.optional(),
+  defaultBotEnabled: z
+    .boolean()
+    .optional()
+    .describe(defaultBotEnabledDescription),
   capiLimitedDataUse: z
     .boolean()
     .optional()
@@ -158,6 +165,7 @@ const toResource = (
     smartResponseDelaySeconds: number | null
     autoReplyUnrepliedEnabled: boolean
     autoReplyUnrepliedWindowHours: number
+    defaultBotEnabled: boolean
     capiLimitedDataUse: boolean
     logo: string | null
     targetCountry: string | null
@@ -173,6 +181,7 @@ const toResource = (
     smartResponseDelaySeconds: workspace.smartResponseDelaySeconds,
     autoReplyUnrepliedEnabled: workspace.autoReplyUnrepliedEnabled,
     autoReplyUnrepliedWindowHours: workspace.autoReplyUnrepliedWindowHours,
+    defaultBotEnabled: workspace.defaultBotEnabled,
     capiLimitedDataUse: workspace.capiLimitedDataUse,
     // Uploaded logos are stored as storage paths; the API speaks URLs.
     logo: workspace.logo ? getPublicFileUrl(workspace.logo, storageUrl) : null,

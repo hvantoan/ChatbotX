@@ -26,6 +26,7 @@ import {
   createMessageRepository,
   getSafeSinceTime,
   insertDmConversationsIfAbsent,
+  resolveWorkspaceDefaultBotEnabled,
 } from "@inboxos.io/database/repositories"
 import { conversationModel, inboxModel } from "@inboxos.io/database/schema"
 import type {
@@ -1053,6 +1054,10 @@ class ConversationService extends BaseService {
         : existing
     }
 
+    const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+      workspaceId,
+      tx,
+    )
     const created = await tx
       .insert(conversationModel)
       .values({
@@ -1060,6 +1065,7 @@ class ConversationService extends BaseService {
         workspaceId,
         contactId,
         sourceId,
+        botEnabled: defaultBotEnabled,
         additionalAttributes: channelConversationId
           ? { channelConversationId }
           : undefined,

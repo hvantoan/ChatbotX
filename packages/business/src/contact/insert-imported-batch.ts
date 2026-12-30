@@ -1,5 +1,6 @@
 import { db, inArray } from "@inboxos.io/database/client"
 import { contactSources } from "@inboxos.io/database/partials"
+import { resolveWorkspaceDefaultBotEnabled } from "@inboxos.io/database/repositories"
 import {
   contactInboxModel,
   contactModel,
@@ -131,11 +132,16 @@ export async function insertImportedContactBatch(
       return { inserted: 0, orphanCount }
     }
 
+    const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+      workspaceId,
+      tx,
+    )
     await tx.insert(conversationModel).values(
       survivors.map(({ contactId }) => ({
         id: createId(),
         workspaceId,
         contactId,
+        botEnabled: defaultBotEnabled,
       })),
     )
 
