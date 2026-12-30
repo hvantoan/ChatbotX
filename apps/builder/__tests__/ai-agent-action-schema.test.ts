@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import {
   createAIAgentRequest,
+  MAX_AI_AGENT_PROMPT_LENGTH,
   updateAIAgentRequest,
 } from "@/features/ai-agents/schema/action"
 
@@ -115,5 +116,40 @@ describe("AI agent action schemas", () => {
 
     expect(description).toContain("integrations.getAiProvider")
     expect(description).not.toContain("integrations.list")
+  })
+
+  test("accepts prompt and actionPrompt above 10,000 characters up to MAX_AI_AGENT_PROMPT_LENGTH", () => {
+    const base = {
+      name: "Support",
+      messages: [],
+      models: [],
+      temperature: 0.4,
+      maxOutputTokens: 2048,
+      tools: [],
+      isDefault: false,
+    }
+
+    expect(
+      createAIAgentRequest.safeParse({
+        ...base,
+        prompt: "a".repeat(MAX_AI_AGENT_PROMPT_LENGTH),
+        actionPrompt: "b".repeat(MAX_AI_AGENT_PROMPT_LENGTH),
+      }).success,
+    ).toBe(true)
+
+    expect(
+      createAIAgentRequest.safeParse({
+        ...base,
+        prompt: "a".repeat(MAX_AI_AGENT_PROMPT_LENGTH + 1),
+      }).success,
+    ).toBe(false)
+
+    expect(
+      createAIAgentRequest.safeParse({
+        ...base,
+        prompt: "ok",
+        actionPrompt: "b".repeat(MAX_AI_AGENT_PROMPT_LENGTH + 1),
+      }).success,
+    ).toBe(false)
   })
 })
