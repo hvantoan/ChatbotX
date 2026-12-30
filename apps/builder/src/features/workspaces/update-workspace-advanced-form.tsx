@@ -91,6 +91,7 @@ export function UpdateWorkspaceAdvancedForm({
           timezone: normalizeTimezone(workspace.timezone),
           brandColor: workspace.brandColor,
           developmentMode: workspace.developmentMode,
+          defaultBotEnabled: workspace.defaultBotEnabled,
           capiLimitedDataUse: workspace.capiLimitedDataUse,
         },
       },
@@ -193,6 +194,13 @@ export function UpdateWorkspaceAdvancedForm({
               label={t("fields.developmentMode.label")}
             >
               <SwitchField className="mt-1.5" name="developmentMode" />
+            </SettingRow>
+
+            <SettingRow
+              description={t("fields.defaultBotEnabled.description")}
+              label={t("fields.defaultBotEnabled.label")}
+            >
+              <SwitchField className="mt-1.5" name="defaultBotEnabled" />
             </SettingRow>
 
             <SettingRow

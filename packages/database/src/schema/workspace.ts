@@ -78,6 +78,12 @@ export const workspaceModel = pgTable(
     // with the switch off nothing reads these columns.
     autoReplyUnrepliedEnabled: boolean().notNull().default(false),
     autoReplyUnrepliedWindowHours: integer().notNull().default(24),
+    /**
+     * Cờ mặc định bật/tắt bot (`Conversation.botEnabled`) cho hội thoại tạo mới
+     * trong workspace. Mặc định `false` để khách mới không tự nhận trả lời từ
+     * bot/flow/keyword cho tới khi quản trị viên chủ động bật.
+     */
+    defaultBotEnabled: boolean().notNull().default(false),
     // @deprecated legacy plaintext {{api_key}} source. Auth never reads this
     // column and nothing writes it anymore — WorkspaceApiToken (hash +
     // encrypted default token) is authoritative. Kept only so existing

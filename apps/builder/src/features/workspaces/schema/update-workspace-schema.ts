@@ -60,6 +60,7 @@ export const updateWorkspaceAdvancedRequest = z.object({
   // `undefined` is skipped by Drizzle's `.set()`, leaving the stored value
   // untouched, mirroring `defaultReplyFrequency` above. Default off.
   capiLimitedDataUse: z.boolean().optional(),
+  defaultBotEnabled: z.boolean().optional(),
 })
 export type UpdateWorkspaceAdvancedRequest = z.infer<
   typeof updateWorkspaceAdvancedRequest

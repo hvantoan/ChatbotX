@@ -89,6 +89,7 @@ const row = {
   smartResponseDelaySeconds: 10,
   autoReplyUnrepliedEnabled: false,
   autoReplyUnrepliedWindowHours: 24,
+  defaultBotEnabled: false,
   capiLimitedDataUse: false,
   logo: null,
   targetCountry: "VN",
@@ -115,6 +116,7 @@ describe("/v1/workspace/settings", () => {
       smartResponseDelaySeconds: 10,
       autoReplyUnrepliedEnabled: false,
       autoReplyUnrepliedWindowHours: 24,
+      defaultBotEnabled: false,
       capiLimitedDataUse: false,
       logo: null,
       targetCountry: "VN",
@@ -185,6 +187,8 @@ describe("/v1/workspace/settings", () => {
     expect(schema?.safeParse({ autoReplyUnrepliedEnabled: true }).success).toBe(
       true,
     )
+    expect(schema?.safeParse({ defaultBotEnabled: true }).success).toBe(true)
+    expect(schema?.safeParse({ defaultBotEnabled: false }).success).toBe(true)
     expect(
       schema?.safeParse({ autoReplyUnrepliedWindowHours: 1 }).success,
     ).toBe(true)

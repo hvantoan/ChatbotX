@@ -11,6 +11,7 @@ import {
   contactSources,
   supportsProfileSnapshot,
 } from "@inboxos.io/database/partials"
+import { resolveWorkspaceDefaultBotEnabled } from "@inboxos.io/database/repositories"
 import {
   contactInboxModel,
   contactModel,
@@ -271,6 +272,10 @@ class CoexistImportService extends BaseService {
           (cid) => !convByContact.has(cid),
         )
         if (orphanContactIds.length > 0) {
+          const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+            workspaceId,
+            tx,
+          )
           await tx
             .insert(conversationModel)
             .values(
@@ -278,6 +283,7 @@ class CoexistImportService extends BaseService {
                 id: createId(),
                 workspaceId,
                 contactId: cid,
+                botEnabled: defaultBotEnabled,
               })),
             )
             .onConflictDoNothing()
@@ -352,10 +358,15 @@ class CoexistImportService extends BaseService {
           updatedAt: new Date(),
         }))
 
+        const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+          workspaceId,
+          tx,
+        )
         const conversationRows = acceptedNew.map((_entry, i) => ({
           id: createId(),
           workspaceId,
           contactId: contactRows[i]?.id,
+          botEnabled: defaultBotEnabled,
         }))
 
         // Targetless DO NOTHING: a concurrent import can win EITHER identity

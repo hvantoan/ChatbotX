@@ -1,7 +1,24 @@
 import { createId } from "@inboxos.io/utils"
 import { and, type DatabaseClient, db, eq, isNull, sql } from "../../client"
-import { conversationModel } from "../../schema"
+import { conversationModel, workspaceModel } from "../../schema"
 import type { ConversationModel } from "../../types"
+
+/**
+ * Đọc cờ `defaultBotEnabled` của workspace để gán rõ ràng khi tạo hội thoại
+ * mới; mặc định `false` nếu không tìm thấy bản ghi workspace.
+ */
+export async function resolveWorkspaceDefaultBotEnabled(
+  workspaceId: string,
+  tx: DatabaseClient = db,
+): Promise<boolean> {
+  const row = await tx
+    .select({ defaultBotEnabled: workspaceModel.defaultBotEnabled })
+    .from(workspaceModel)
+    .where(eq(workspaceModel.id, workspaceId))
+    .limit(1)
+    .then((rows) => rows[0])
+  return row?.defaultBotEnabled ?? false
+}
 
 /**
  * Opens the DM (`sourceId IS NULL`) of each contact that has none. A contact
@@ -14,6 +31,7 @@ export async function insertDmConversationsIfAbsent(
   tx: DatabaseClient = db,
 ): Promise<void> {
   const { workspaceId, contactIds } = params
+  const botEnabled = await resolveWorkspaceDefaultBotEnabled(workspaceId, tx)
   await tx
     .insert(conversationModel)
     .values(
@@ -22,6 +40,7 @@ export async function insertDmConversationsIfAbsent(
         workspaceId,
         contactId,
         sourceId: null,
+        botEnabled,
       })),
     )
     .onConflictDoNothing()

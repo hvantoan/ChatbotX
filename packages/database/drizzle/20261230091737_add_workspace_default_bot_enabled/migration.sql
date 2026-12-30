@@ -1,0 +1,1 @@
+ALTER TABLE "Workspace" ADD COLUMN "defaultBotEnabled" boolean DEFAULT false NOT NULL;

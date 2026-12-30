@@ -11,7 +11,10 @@ import {
   contactSources,
   type WebchatPersistentMenu,
 } from "@inboxos.io/database/partials"
-import { connectionRepository } from "@inboxos.io/database/repositories"
+import {
+  connectionRepository,
+  resolveWorkspaceDefaultBotEnabled,
+} from "@inboxos.io/database/repositories"
 import {
   contactInboxModel,
   contactModel,
@@ -503,12 +506,17 @@ class IntegrationWebchatService extends BaseService {
           tx,
         })
 
+        const defaultBotEnabled = await resolveWorkspaceDefaultBotEnabled(
+          input.workspaceId,
+          tx,
+        )
         const conversation = await tx
           .insert(conversationModel)
           .values({
             id: createId(),
             workspaceId: input.workspaceId,
             contactId: contact.id,
+            botEnabled: defaultBotEnabled,
           })
           .returning()
           .then((rows) => rows[0])
