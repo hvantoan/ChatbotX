@@ -402,6 +402,66 @@ describe("processMasterAgent", () => {
     expect(output).toContain("Authorization: Bearer [redacted]")
   })
 
+  test("aiAgents.get preserves prompts larger than 8 KB", async () => {
+    const longPrompt = `${"Quy tắc tư vấn tiếng Việt. ".repeat(500)}END_MARKER`
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({
+        name: "ai_agents_get",
+        operationId: "aiAgents.get",
+        method: "GET",
+        hitlPolicy: "none",
+      }),
+    )
+    mocks.executeOperation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      contentType: "application/json",
+      body: { id: "agent-1", prompt: longPrompt },
+    })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const output = await call.tools.call_tool.execute({
+      name: "ai_agents_get",
+      arguments: { id: "agent-1" },
+    })
+
+    expect(output).toContain("END_MARKER")
+    expect(output).not.toContain("[…truncated")
+  })
+
+  test("a non-large tool result is still cut at 8 KB", async () => {
+    const longBody = `${"x".repeat(10_000)}TAIL_MARKER`
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({
+        name: "contacts_list",
+        operationId: "contacts.list",
+        method: "GET",
+        hitlPolicy: "none",
+      }),
+    )
+    mocks.executeOperation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      contentType: "application/json",
+      body: { data: longBody },
+    })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const output = await call.tools.call_tool.execute({
+      name: "contacts_list",
+      arguments: {},
+    })
+
+    expect(output).not.toContain("TAIL_MARKER")
+    expect(output).toContain("[…truncated")
+  })
+
   test("a standalone alphabetic bearer token never reaches the model", async () => {
     mocks.findCatalogToolByName.mockReturnValue(
       toolFixture({ hitlPolicy: "none" }),

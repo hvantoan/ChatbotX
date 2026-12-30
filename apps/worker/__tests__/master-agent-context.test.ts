@@ -20,6 +20,7 @@ const {
   estimateTokens,
 } = await import("../src/lib/master-agent/context")
 const {
+  MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
   MAX_UNTRUSTED_TOOL_RESULT_BYTES,
   UNTRUSTED_TOOL_RESULT_END,
   markUntrustedToolResult,
@@ -330,6 +331,26 @@ describe("markUntrustedToolResult", () => {
 
     expect(marked).toContain('{"ok":true}')
     expect(marked).not.toContain("[…truncated")
+  })
+
+  test("custom maxBytes keeps a large UTF-8 AI agent prompt intact and reports that cap when exceeded", () => {
+    const longVietnamesePrompt = "Hướng dẫn tư vấn khách hàng. ".repeat(600)
+    const intact = markUntrustedToolResult(
+      { id: "1", prompt: longVietnamesePrompt },
+      {
+        toolName: "call_tool",
+        maxBytes: MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
+      },
+    )
+
+    expect(intact).toContain(longVietnamesePrompt)
+    expect(intact).not.toContain("[…truncated")
+
+    const oversized = markUntrustedToolResult(
+      { rows: "q".repeat(1200) },
+      { toolName: "call_tool", maxBytes: 1000 },
+    )
+    expect(oversized).toContain("Result cut at 1000 bytes")
   })
 
   test("a lone surrogate from an earlier cut is repaired, never stored", () => {

@@ -15,6 +15,7 @@ import { normalizeError } from "universal-error-normalizer"
 import { z } from "zod"
 import { createReplyModel, getProviderName } from "../../lib/ai/reply-model"
 import { logger } from "../../lib/logger"
+import { findCatalogToolByName } from "../../lib/master-agent/catalog"
 import {
   buildMasterAgentHistory,
   buildMasterAgentInstructions,
@@ -42,6 +43,7 @@ import {
 } from "../../lib/master-agent/tool-policy"
 import { toTraceSteps } from "../../lib/master-agent/trace"
 import {
+  MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
   markUntrustedToolResult,
   wrapOperationalGuide,
 } from "../../lib/untrusted-content"
@@ -71,6 +73,19 @@ const describeEmptyReply = (
   return `Model returned an empty reply (${details}).`
 }
 
+const LARGE_RESULT_OPERATION_IDS = new Set([
+  "aiAgents.get",
+  "aiAgents.create",
+  "aiAgents.update",
+])
+
+const resolveToolResultMaxBytes = (toolName: string): number | undefined => {
+  const operationId = findCatalogToolByName(toolName)?.operationId
+  return operationId && LARGE_RESULT_OPERATION_IDS.has(operationId)
+    ? MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES
+    : undefined
+}
+
 /**
  * Runtime workspace data (call_tool responses, API errors) is redacted first,
  * then fenced and capped. The redaction is the trace's own scrubber: an
@@ -79,8 +94,15 @@ const describeEmptyReply = (
  * so it never becomes a string unredacted. The trace write scrubs again
  * (idempotent) for the stored copy.
  */
-const redactedToolResult = (toolName: string, value: unknown): string =>
-  markUntrustedToolResult(scrubMasterAgentPayload(value), { toolName })
+const redactedToolResult = (
+  toolName: string,
+  value: unknown,
+  maxBytes?: number,
+): string =>
+  markUntrustedToolResult(scrubMasterAgentPayload(value), {
+    toolName,
+    maxBytes,
+  })
 
 /**
  * Catalog metadata (search hits, an operation's inputSchema, a guide error) is
@@ -171,7 +193,11 @@ const buildMetaTools = (
         // message is redacted, marked and capped like any other tool result.
         return redactedToolResult("call_tool", { error: outcome.message })
       }
-      return redactedToolResult("call_tool", outcome.body)
+      return redactedToolResult(
+        "call_tool",
+        outcome.body,
+        resolveToolResultMaxBytes(name),
+      )
     },
   }),
   get_guide: tool({

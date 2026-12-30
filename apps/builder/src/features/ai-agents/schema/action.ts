@@ -30,10 +30,13 @@ const webSearchAuthorizedDomainsSchema = z
   )
   .max(MAX_WEB_SEARCH_AUTHORIZED_DOMAINS)
 
+/** Giới hạn ký tự tối đa cho `prompt` và `actionPrompt` của AI agent. */
+export const MAX_AI_AGENT_PROMPT_LENGTH = 50_000
+
 const actionPromptSchema = z
   .string()
   .trim()
-  .max(10_000)
+  .max(MAX_AI_AGENT_PROMPT_LENGTH)
   .transform((value) => value || null)
   .nullable()
 
@@ -43,7 +46,7 @@ export const createAIAgentRequest = z.object({
     .string()
     .trim()
     .min(1)
-    .max(10_000)
+    .max(MAX_AI_AGENT_PROMPT_LENGTH)
     .describe("System prompt that defines the agent's behavior."),
   messages: z
     .array(
