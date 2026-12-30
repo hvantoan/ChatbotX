@@ -27,9 +27,11 @@ export const untrustedDataRule = (lead: string): string =>
 export const MAX_UNTRUSTED_TOOL_RESULT_BYTES = 8 * 1024
 
 /**
- * Giới hạn byte riêng cho các tool đọc/ghi một tài nguyên có prompt dài
- * (như `aiAgents.get`), tránh cắt mất nội dung prompt UTF-8 tiếng Việt khi
- * Master Agent cần đọc trọn vẹn trước khi sửa.
+ * Giới hạn byte riêng cho tool đọc một tài nguyên có prompt dài (`aiAgents.get`).
+ * `publicAIAgentResourceSchema` đã lược bỏ `actionPrompt` và `actionRules`, nên
+ * một prompt tối đa 50.000 ký tự tiếng Việt (~150 KB UTF-8) kèm metadata vẫn
+ * nằm gọn trong trần 256 KB này. Trace lưu DB vẫn giữ trần riêng 8 KB
+ * (`MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES`) để không làm phình bảng trace.
  */
 export const MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES = 256 * 1024
 
@@ -80,11 +82,41 @@ const LONE_SURROGATE =
 export const stripLoneSurrogates = (value: string): string =>
   value.replace(LONE_SURROGATE, "\uFFFD")
 
+const isUtf8ContinuationByte = (byte: number): boolean =>
+  byte >= 0x80 && byte < 0xc0
+
 /**
- * Cuts a string to at most `maxBytes` UTF-8 bytes, marker included. The kept
- * prefix is decoded back from bytes so a multi-byte character split at the
- * boundary becomes a replacement character instead of invalid UTF-8; the
- * result never carries a lone surrogate.
+ * Trả về độ dài tiền tố UTF-8 hợp lệ lớn nhất không vượt quá `limit` byte mà
+ * không cắt giữa một ký tự nhiều byte (O(1), tối đa lùi 3 byte).
+ */
+const utf8PrefixLength = (bytes: Uint8Array, limit: number): number => {
+  let end = Math.min(limit, bytes.length)
+  while (end > 0) {
+    let lead = end - 1
+    while (lead > 0 && isUtf8ContinuationByte(bytes[lead] ?? 0)) {
+      lead -= 1
+    }
+    const first = bytes[lead] ?? 0
+    let seqLength = 1
+    if (first >= 0xf0) {
+      seqLength = 4
+    } else if (first >= 0xe0) {
+      seqLength = 3
+    } else if (first >= 0xc0) {
+      seqLength = 2
+    }
+    if (lead + seqLength <= end) {
+      return end
+    }
+    end = lead
+  }
+  return 0
+}
+
+/**
+ * Cắt chuỗi tối đa `maxBytes` byte UTF-8 (đã tính cả marker). Điểm cắt luôn
+ * nằm đúng ranh giới ký tự UTF-8 nên không làm gãy ký tự nhiều byte hoặc sinh
+ * lone surrogate.
  */
 export const truncateUtf8 = (
   value: string,
@@ -98,26 +130,19 @@ export const truncateUtf8 = (
       truncatedBytes: 0,
     }
   }
-  const truncatedBytes = encoded.length - maxBytes
-  const marker = truncationMarker(truncatedBytes)
-  const budget = Math.max(0, maxBytes - encoder.encode(marker).length)
-  let kept = decoder.decode(encoded.subarray(0, budget))
-  // Step back by code points, not UTF-16 units: removing one unit of a
-  // surrogate pair would leave a lone half behind.
-  while (budget > 0 && encoder.encode(kept).length > budget) {
-    kept = Array.from(kept).slice(0, -1).join("")
+  let marker = truncationMarker(encoded.length - maxBytes)
+  let markerBytes = encoder.encode(marker).length
+  let keptEnd = utf8PrefixLength(encoded, Math.max(0, maxBytes - markerBytes))
+  let dropped = encoded.length - keptEnd
+  marker = truncationMarker(dropped)
+  markerBytes = encoder.encode(marker).length
+  while (keptEnd + markerBytes > maxBytes && keptEnd > 0) {
+    keptEnd = utf8PrefixLength(encoded, Math.max(0, maxBytes - markerBytes))
+    dropped = encoded.length - keptEnd
+    marker = truncationMarker(dropped)
+    markerBytes = encoder.encode(marker).length
   }
-  // The marker must say what was actually dropped: the kept prefix is
-  // shorter than the budget (a split character is discarded, not replaced),
-  // so `maxBytes - encoded.length` understates it. Widen the marker and trim
-  // again if the wider count pushes the result past the cap.
-  let dropped = encoded.length - encoder.encode(kept).length
-  let text = `${kept}${truncationMarker(dropped)}`
-  while (encoder.encode(text).length > maxBytes && kept.length > 0) {
-    kept = Array.from(kept).slice(0, -1).join("")
-    dropped = encoded.length - encoder.encode(kept).length
-    text = `${kept}${truncationMarker(dropped)}`
-  }
+  const text = `${decoder.decode(encoded.subarray(0, keptEnd))}${marker}`
   return {
     text: stripLoneSurrogates(text),
     truncated: true,

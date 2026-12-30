@@ -333,17 +333,17 @@ describe("markUntrustedToolResult", () => {
     expect(marked).not.toContain("[…truncated")
   })
 
-  test("custom maxBytes keeps a large UTF-8 AI agent prompt intact and reports that cap when exceeded", () => {
-    const longVietnamesePrompt = "Hướng dẫn tư vấn khách hàng. ".repeat(600)
+  test("custom maxBytes keeps a full 50,000-char dense Vietnamese prompt intact and reports that cap when exceeded", () => {
+    const denseVietnamesePrompt = "ữ".repeat(50_000)
     const intact = markUntrustedToolResult(
-      { id: "1", prompt: longVietnamesePrompt },
+      { id: "1", prompt: denseVietnamesePrompt },
       {
         toolName: "call_tool",
         maxBytes: MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
       },
     )
 
-    expect(intact).toContain(longVietnamesePrompt)
+    expect(intact).toContain(denseVietnamesePrompt)
     expect(intact).not.toContain("[…truncated")
 
     const oversized = markUntrustedToolResult(
@@ -351,6 +351,29 @@ describe("markUntrustedToolResult", () => {
       { toolName: "call_tool", maxBytes: 1000 },
     )
     expect(oversized).toContain("Result cut at 1000 bytes")
+  })
+
+  test("truncateUtf8 stops cleanly on multi-byte boundaries even on >256 KB Vietnamese input", () => {
+    const encoder = new TextEncoder()
+    const vietnamese = "ế".repeat(100_000)
+    const cut = truncateUtf8(
+      vietnamese,
+      MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
+    )
+
+    expect(cut.truncated).toBe(true)
+    expect(encoder.encode(cut.text).length).toBeLessThanOrEqual(
+      MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
+    )
+    expect(cut.text).not.toContain("\uFFFD")
+    expect(cut.text).not.toMatch(LONE_SURROGATE_PATTERN)
+    expect(cut.text).toContain(`[…truncated ${cut.truncatedBytes} bytes]`)
+
+    const emojiCut = truncateUtf8(`a😀${"b".repeat(100)}`, 28)
+    expect(emojiCut.truncated).toBe(true)
+    expect(emojiCut.text).not.toContain("\uFFFD")
+    expect(emojiCut.text).not.toMatch(LONE_SURROGATE_PATTERN)
+    expect(encoder.encode(emojiCut.text).length).toBeLessThanOrEqual(28)
   })
 
   test("a lone surrogate from an earlier cut is repaired, never stored", () => {

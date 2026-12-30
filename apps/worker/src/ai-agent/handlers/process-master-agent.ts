@@ -4,7 +4,10 @@ import {
   masterAgentService,
   workspaceService,
 } from "@inboxos.io/business"
-import { scrubMasterAgentPayload } from "@inboxos.io/business/master-agent/trace"
+import {
+  MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES,
+  scrubMasterAgentPayload,
+} from "@inboxos.io/business/master-agent/trace"
 import type {
   AIAgentProviderModels,
   MasterAgentTurnTraceError,
@@ -44,6 +47,7 @@ import {
 import { toTraceSteps } from "../../lib/master-agent/trace"
 import {
   MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES,
+  MAX_UNTRUSTED_TOOL_RESULT_BYTES,
   markUntrustedToolResult,
   wrapOperationalGuide,
 } from "../../lib/untrusted-content"
@@ -73,17 +77,25 @@ const describeEmptyReply = (
   return `Model returned an empty reply (${details}).`
 }
 
-const LARGE_RESULT_OPERATION_IDS = new Set([
-  "aiAgents.get",
-  "aiAgents.create",
-  "aiAgents.update",
-])
+/**
+ * Chỉ mở trần 256 KB cho thao tác đọc đơn `aiAgents.get` để Master Agent sửa
+ * trọn vẹn prompt dài; `create`/`update` không cần echo lại toàn bộ payload.
+ * Ngân sách tổng mỗi lượt cũng giới hạn bằng `MAX_TURN_LARGE_TOOL_RESULT_BYTES`
+ * để nhiều lần đọc liên tiếp trong một lượt không tràn context window.
+ */
+const LARGE_RESULT_OPERATION_IDS = new Set(["aiAgents.get"])
+const MAX_TURN_LARGE_TOOL_RESULT_BYTES =
+  MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES
 
-const resolveToolResultMaxBytes = (toolName: string): number | undefined => {
+type LargeResultBudget = {
+  remainingBytes: number
+}
+
+const getLargeResultOperationId = (toolName: string): string | null => {
   const operationId = findCatalogToolByName(toolName)?.operationId
   return operationId && LARGE_RESULT_OPERATION_IDS.has(operationId)
-    ? MAX_UNTRUSTED_SINGLE_RESOURCE_RESULT_BYTES
-    : undefined
+    ? operationId
+    : null
 }
 
 /**
@@ -123,6 +135,7 @@ const catalogToolResult = (toolName: string, value: unknown): string =>
 const buildMetaTools = (
   context: MasterAgentTurnContext,
   toolPolicy: TurnToolPolicy,
+  largeResultBudget: LargeResultBudget,
 ) => ({
   search_tools: tool({
     description:
@@ -193,11 +206,37 @@ const buildMetaTools = (
         // message is redacted, marked and capped like any other tool result.
         return redactedToolResult("call_tool", { error: outcome.message })
       }
-      return redactedToolResult(
-        "call_tool",
-        outcome.body,
-        resolveToolResultMaxBytes(name),
-      )
+      const largeOperationId = getLargeResultOperationId(name)
+      const maxBytes = largeOperationId
+        ? Math.max(
+            MAX_UNTRUSTED_TOOL_RESULT_BYTES,
+            largeResultBudget.remainingBytes,
+          )
+        : undefined
+      const wrapped = redactedToolResult("call_tool", outcome.body, maxBytes)
+      if (largeOperationId) {
+        const resultBytes = Buffer.byteLength(wrapped, "utf8")
+        largeResultBudget.remainingBytes = Math.max(
+          0,
+          largeResultBudget.remainingBytes - resultBytes,
+        )
+        if (resultBytes > MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES) {
+          logger.info(
+            {
+              workspaceId: context.workspaceId,
+              sessionId: context.sessionId,
+              messageId: context.messageId,
+              operationId: largeOperationId,
+              resultBytes,
+              maxBytes,
+              remainingLargeResultBytes: largeResultBudget.remainingBytes,
+              traceMaxBytes: MASTER_AGENT_TRACE_MAX_TOOL_RESULT_BYTES,
+            },
+            "[master-agent] large tool result delivered beyond trace DB cap",
+          )
+        }
+      }
+      return wrapped
     },
   }),
   get_guide: tool({
@@ -430,7 +469,12 @@ export async function processMasterAgent(
           : null,
     })
     const toolPolicy = createTurnToolPolicy()
-    const tools = chatMode ? undefined : buildMetaTools(turnContext, toolPolicy)
+    const largeResultBudget: LargeResultBudget = {
+      remainingBytes: MAX_TURN_LARGE_TOOL_RESULT_BYTES,
+    }
+    const tools = chatMode
+      ? undefined
+      : buildMetaTools(turnContext, toolPolicy, largeResultBudget)
 
     type AttemptTrace = {
       steps: ReturnType<typeof toTraceSteps>

@@ -402,7 +402,9 @@ describe("processMasterAgent", () => {
     expect(output).toContain("Authorization: Bearer [redacted]")
   })
 
-  test("aiAgents.get preserves prompts larger than 8 KB", async () => {
+  test("aiAgents.get preserves prompts larger than 8 KB and logs trace cap gap without prompt text", async () => {
+    const { logger } = await import("../src/lib/logger")
+    vi.mocked(logger.info).mockClear()
     const longPrompt = `${"Quy tắc tư vấn tiếng Việt. ".repeat(500)}END_MARKER`
     mocks.findCatalogToolByName.mockReturnValue(
       toolFixture({
@@ -430,6 +432,91 @@ describe("processMasterAgent", () => {
 
     expect(output).toContain("END_MARKER")
     expect(output).not.toContain("[…truncated")
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operationId: "aiAgents.get",
+        traceMaxBytes: 8 * 1024,
+      }),
+      expect.stringContaining("beyond trace DB cap"),
+    )
+    expect(JSON.stringify(vi.mocked(logger.info).mock.calls)).not.toContain(
+      "END_MARKER",
+    )
+  })
+
+  test("aiAgents.update remains capped at 8 KB to avoid echoing mutated prompts", async () => {
+    const longPrompt = `${"x".repeat(10_000)}TAIL_MARKER`
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({
+        name: "ai_agents_update",
+        operationId: "aiAgents.update",
+        method: "PATCH",
+        hitlPolicy: "none",
+      }),
+    )
+    mocks.executeOperation.mockResolvedValue({
+      ok: true,
+      status: 200,
+      contentType: "application/json",
+      body: { id: "agent-1", name: "Support", prompt: longPrompt },
+    })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const output = await call.tools.call_tool.execute({
+      name: "ai_agents_update",
+      arguments: { id: "agent-1", prompt: longPrompt },
+    })
+
+    expect(output).toContain('"id":"agent-1"')
+    expect(output).not.toContain("TAIL_MARKER")
+    expect(output).toContain("[…truncated")
+  })
+
+  test("repeated aiAgents.get calls in one turn obey the per-turn large result budget", async () => {
+    const firstPrompt = `${"ữ".repeat(48_000)}FIRST_END`
+    const secondPrompt = `${"ữ".repeat(48_000)}SECOND_END`
+    mocks.findCatalogToolByName.mockReturnValue(
+      toolFixture({
+        name: "ai_agents_get",
+        operationId: "aiAgents.get",
+        method: "GET",
+        hitlPolicy: "none",
+      }),
+    )
+    mocks.executeOperation
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        contentType: "application/json",
+        body: { id: "agent-1", prompt: firstPrompt },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        contentType: "application/json",
+        body: { id: "agent-2", prompt: secondPrompt },
+      })
+    mocks.generateText.mockResolvedValue({ text: "ok" })
+
+    await processMasterAgent(data)
+
+    const call = mocks.generateText.mock.calls.at(-1)?.[0]
+    const firstOutput = await call.tools.call_tool.execute({
+      name: "ai_agents_get",
+      arguments: { id: "agent-1" },
+    })
+    const secondOutput = await call.tools.call_tool.execute({
+      name: "ai_agents_get",
+      arguments: { id: "agent-2" },
+    })
+
+    expect(firstOutput).toContain("FIRST_END")
+    expect(firstOutput).not.toContain("[…truncated")
+    expect(secondOutput).not.toContain("SECOND_END")
+    expect(secondOutput).toContain("[…truncated")
   })
 
   test("a non-large tool result is still cut at 8 KB", async () => {
