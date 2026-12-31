@@ -126,16 +126,15 @@ export const isResendableMessage = (
       isPrivateReplyAttributes(message.contentAttributes))
   return (
     message.messageType === "outgoing" &&
-    (message.senderType === "user" || message.senderType === "api") &&
+    (message.senderType === "user" ||
+      message.senderType === "api" ||
+      message.senderType === "bot") &&
     isDirectMessage &&
     message.sendError !== null &&
     message.sourceId === null &&
     Boolean(message.contactInboxId) &&
     !message.deletedAt &&
-    // A call-permission request is created behind its own gates (call access,
-    // Meta's request limits) that a plain resend would skip.
     !isCallPermissionRequestAttributes(message.contentAttributes) &&
-    // A reply to a comment can only be rebuilt when its createdAt was kept.
     (!message.parentId || hasReplyTargetCreatedAt(message.contentAttributes))
   )
 }

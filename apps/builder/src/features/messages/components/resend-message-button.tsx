@@ -73,14 +73,15 @@ export function ResendMessageButton({ message }: ResendMessageButtonProps) {
 
   return (
     <Button
-      className="self-center"
+      aria-label={t("actions.resend")}
+      className="size-7 self-center text-muted-foreground hover:text-foreground"
       onClick={resend}
-      size="sm"
+      size="icon"
+      title={t("actions.resend")}
       type="button"
       variant="ghost"
     >
       <RotateCcwIcon aria-hidden className="size-3.5" />
-      {t("actions.resend")}
     </Button>
   )
 }

@@ -48,7 +48,12 @@ export function MessageList() {
     markMessagesRestored,
     updateMessageText,
     updateMessageAttributes,
+    sendQueues,
   } = useChatStore((state) => state)
+
+  const inFlightSend = activeConversationId
+    ? sendQueues[activeConversationId]?.inFlight
+    : null
 
   // Which channel this conversation belongs to, for the private-reply gate
   // below. The same `contactInboxes[0].channel` the store reads elsewhere.
@@ -322,6 +327,12 @@ export function MessageList() {
                   message: comment,
                 })
               }
+              isSending={Boolean(
+                inFlightSend &&
+                  (inFlightSend.messageId === message.id ||
+                    (message.clientId &&
+                      inFlightSend.clientId === message.clientId)),
+              )}
               key={message.id}
               message={message}
               onChangeHide={() => handleChangeHideState(message)}

@@ -15,6 +15,14 @@ import {
   CardTitle,
 } from "@inboxos.io/ui/components/ui/card"
 import {
+  type ChartConfig,
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@inboxos.io/ui/components/ui/chart"
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -45,15 +53,7 @@ import {
 import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { orpc } from "@/lib/orpc/query"
 
 const PAGE_SIZE = 50
@@ -91,20 +91,20 @@ const formatTimestamp = (iso: string): string => {
   })
 }
 
-const statusBadgeVariant = (
-  status: BotLogStatus,
-): "destructive" | "secondary" | "outline" | "default" => {
+const statusBadgeClassName = (status: BotLogStatus): string => {
   if (status === "error") {
-    return "destructive"
+    return "border-transparent bg-destructive/10 text-destructive"
   }
   if (status === "recovered") {
-    return "secondary"
+    return "border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-300"
   }
   if (status === "skipped") {
-    return "outline"
+    return "border-transparent bg-muted text-muted-foreground"
   }
-  return "default"
+  return "border-transparent bg-primary/10 text-primary"
 }
+
+const HTTP_5XX_PATTERN = /^http_5\d\d$/
 
 /**
  * Màn hình quan sát tổng hợp cho CB-85: kết hợp KPI, biểu đồ lỗi/latency,
@@ -192,6 +192,82 @@ export function BotLogsDashboard({
     recovered: t("filters.statuses.recovered"),
     skipped: t("filters.statuses.skipped"),
     success: t("filters.statuses.success"),
+  }
+
+  const reasonLabels: Record<string, string> = {
+    handler_error_to_fallback: t("reasons.handler_error_to_fallback"),
+    ai_stream_error: t("reasons.ai_stream_error"),
+    ai_all_retries_failed: t("reasons.ai_all_retries_failed"),
+    global_router_provider_failed: t("reasons.global_router_provider_failed"),
+    global_router_destination_failed: t(
+      "reasons.global_router_destination_failed",
+    ),
+    global_router_fallback_failed: t("reasons.global_router_fallback_failed"),
+    global_router_config_invalid: t("reasons.global_router_config_invalid"),
+    ai_paused: t("reasons.ai_paused"),
+    no_ai_agent: t("reasons.no_ai_agent"),
+    no_intent_match: t("reasons.no_intent_match"),
+    low_confidence: t("reasons.low_confidence"),
+    route_guard_blocked: t("reasons.route_guard_blocked"),
+    no_content: t("reasons.no_content"),
+    not_from_contact: t("reasons.not_from_contact"),
+    button_not_found: t("reasons.button_not_found"),
+    unsupported_message_type: t("reasons.unsupported_message_type"),
+    global_router_no_route: t("reasons.global_router_no_route"),
+    global_router_threshold_unmet: t("reasons.global_router_threshold_unmet"),
+    global_router_destination_unavailable: t(
+      "reasons.global_router_destination_unavailable",
+    ),
+    fallback: t("reasons.fallback"),
+    no_response: t("reasons.no_response"),
+    master_agent_failed: t("reasons.master_agent_failed"),
+    master_agent_recovered: t("reasons.master_agent_recovered"),
+    master_agent_error: t("reasons.master_agent_error"),
+  }
+
+  const resolveReasonLabel = (reason: string | null): string => {
+    if (!reason) {
+      return "—"
+    }
+    return reasonLabels[reason] ?? t("reasons.unknown")
+  }
+
+  const providerHealthReasonLabels: Record<string, string> = {
+    invalid_api_key: t("providerHealthReasons.invalid_api_key"),
+    transport_timeout: t("providerHealthReasons.transport_timeout"),
+    attempt_timeout: t("providerHealthReasons.attempt_timeout"),
+    http_429: t("providerHealthReasons.http_429"),
+    http_408: t("providerHealthReasons.http_408"),
+    http_425: t("providerHealthReasons.http_425"),
+    unknown_failure: t("providerHealthReasons.unknown_failure"),
+  }
+
+  const resolveProviderHealthReason = (reason: string): string => {
+    if (HTTP_5XX_PATTERN.test(reason)) {
+      return t("providerHealthReasons.http_5xx")
+    }
+    return (
+      providerHealthReasonLabels[reason] ?? t("providerHealthReasons.unknown")
+    )
+  }
+
+  const chartConfig: ChartConfig = {
+    successCount: {
+      label: statusLabels.success,
+      theme: { light: "#059669", dark: "#34d399" },
+    },
+    recoveredCount: {
+      label: statusLabels.recovered,
+      theme: { light: "#d97706", dark: "#fbbf24" },
+    },
+    skippedCount: {
+      label: statusLabels.skipped,
+      theme: { light: "#94a3b8", dark: "#64748b" },
+    },
+    errorCount: {
+      label: statusLabels.error,
+      theme: { light: "#e11d48", dark: "#fb7185" },
+    },
   }
 
   const updateFilter = (fn: () => void) => {
@@ -432,58 +508,105 @@ export function BotLogsDashboard({
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">{t("charts.title")}</CardTitle>
-            <CardDescription>{t("charts.description")}</CardDescription>
+          <CardHeader className="flex flex-row items-start justify-between gap-2 pb-2">
+            <div>
+              <CardTitle className="text-base">{t("charts.title")}</CardTitle>
+              <CardDescription>{t("charts.description")}</CardDescription>
+            </div>
+            {overview && overview.kpis.total > 0 && (
+              <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 font-medium text-muted-foreground text-xs">
+                {t("charts.totalSummary", { count: overview.kpis.total })}
+              </span>
+            )}
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-2">
             {overview && overview.series.length > 0 ? (
-              <div className="h-64 w-full">
-                <ResponsiveContainer height="100%" width="100%">
-                  <BarChart data={overview.series}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="bucket"
-                      fontSize={11}
-                      tickFormatter={(val: string) =>
-                        overview.granularity === "hour"
-                          ? val.slice(11, 16)
-                          : val.slice(5)
-                      }
-                    />
-                    <YAxis allowDecimals={false} fontSize={11} width={36} />
-                    <Tooltip />
-                    <Bar
-                      dataKey="successCount"
-                      fill="#16a34a"
-                      name={t("filters.statuses.success")}
-                      stackId="a"
-                    />
-                    <Bar
-                      dataKey="recoveredCount"
-                      fill="#f59e0b"
-                      name={t("filters.statuses.recovered")}
-                      stackId="a"
-                    />
-                    <Bar
-                      dataKey="skippedCount"
-                      fill="#94a3b8"
-                      name={t("filters.statuses.skipped")}
-                      stackId="a"
-                    />
-                    <Bar
-                      dataKey="errorCount"
-                      fill="#dc2626"
-                      name={t("filters.statuses.error")}
-                      stackId="a"
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <ChartContainer className="h-72 w-full" config={chartConfig}>
+                <BarChart
+                  barCategoryGap="24%"
+                  data={overview.series}
+                  margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    stroke="var(--border)"
+                    strokeDasharray="3 4"
+                    strokeOpacity={0.7}
+                    vertical={false}
+                  />
+                  <XAxis
+                    axisLine={false}
+                    dataKey="bucket"
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                    tickFormatter={(val: string) =>
+                      overview.granularity === "hour"
+                        ? val.slice(11, 16)
+                        : val.slice(5)
+                    }
+                    tickLine={false}
+                    tickMargin={10}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    axisLine={false}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                    tickLine={false}
+                    width={40}
+                  />
+                  <ChartTooltip
+                    content={<ChartTooltipContent indicator="dot" />}
+                    cursor={{
+                      fill: "var(--muted)",
+                      fillOpacity: 0.3,
+                      stroke: "none",
+                      radius: 8,
+                    }}
+                  />
+                  <ChartLegend
+                    content={<ChartLegendContent />}
+                    verticalAlign="top"
+                  />
+                  <Bar
+                    dataKey="successCount"
+                    fill="var(--color-successCount)"
+                    maxBarSize={44}
+                    radius={[5, 5, 5, 5]}
+                    stackId="outcomes"
+                    stroke="var(--card)"
+                    strokeWidth={2}
+                  />
+                  <Bar
+                    dataKey="recoveredCount"
+                    fill="var(--color-recoveredCount)"
+                    maxBarSize={44}
+                    radius={[5, 5, 5, 5]}
+                    stackId="outcomes"
+                    stroke="var(--card)"
+                    strokeWidth={2}
+                  />
+                  <Bar
+                    dataKey="skippedCount"
+                    fill="var(--color-skippedCount)"
+                    maxBarSize={44}
+                    radius={[5, 5, 5, 5]}
+                    stackId="outcomes"
+                    stroke="var(--card)"
+                    strokeWidth={2}
+                  />
+                  <Bar
+                    dataKey="errorCount"
+                    fill="var(--color-errorCount)"
+                    maxBarSize={44}
+                    radius={[5, 5, 5, 5]}
+                    stackId="outcomes"
+                    stroke="var(--card)"
+                    strokeWidth={2}
+                  />
+                </BarChart>
+              </ChartContainer>
             ) : (
-              <div className="flex h-64 items-center justify-center text-muted-foreground text-sm">
+              <div className="flex h-72 items-center justify-center text-muted-foreground text-sm">
                 {overviewQuery.isLoading ? (
-                  <Skeleton className="h-52 w-full" />
+                  <Skeleton className="h-56 w-full rounded-xl" />
                 ) : (
                   t("charts.empty")
                 )}
@@ -504,7 +627,7 @@ export function BotLogsDashboard({
               {overview && overview.providerHealth.length > 0 ? (
                 overview.providerHealth.map((entry) => (
                   <div
-                    className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                    className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
                     key={entry.providerKey}
                   >
                     <div className="min-w-0">
@@ -513,11 +636,19 @@ export function BotLogsDashboard({
                       </div>
                       {entry.reason && (
                         <div className="truncate text-muted-foreground text-xs">
-                          {entry.reason}
+                          {resolveProviderHealthReason(entry.reason)}
                         </div>
                       )}
                     </div>
-                    <Badge variant={entry.usable ? "default" : "destructive"}>
+                    <Badge
+                      className={cn(
+                        "shrink-0",
+                        entry.usable
+                          ? "border-transparent bg-primary/10 text-primary"
+                          : "border-transparent bg-destructive/10 text-destructive",
+                      )}
+                      variant="outline"
+                    >
                       {entry.usable ? (
                         <CheckCircle2 className="mr-1 h-3 w-3" />
                       ) : (
@@ -537,22 +668,29 @@ export function BotLogsDashboard({
             </div>
 
             {overview && overview.providerBreakdown.length > 0 && (
-              <div className="space-y-2 border-t pt-3">
+              <div className="space-y-2.5 border-t pt-3">
                 <div className="font-medium text-muted-foreground text-xs uppercase">
                   {t("providersCard.usageTitle")}
                 </div>
                 {overview.providerBreakdown.map((stat) => (
-                  <div
-                    className="flex items-center justify-between text-xs"
-                    key={stat.provider}
-                  >
-                    <span className="truncate font-medium">
-                      {stat.provider}
-                    </span>
-                    <span className="text-muted-foreground">
-                      {stat.percentage}% · {formatMs(stat.avgLatencyMs)} ·{" "}
-                      {stat.errorCount} {t("providersCard.errorsSuffix")}
-                    </span>
+                  <div className="space-y-1 text-xs" key={stat.provider}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium">
+                        {stat.provider}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {stat.percentage}% · {formatMs(stat.avgLatencyMs)} ·{" "}
+                        {stat.errorCount} {t("providersCard.errorsSuffix")}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all"
+                        style={{
+                          width: `${Math.min(100, Math.max(2, stat.percentage))}%`,
+                        }}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -565,11 +703,22 @@ export function BotLogsDashboard({
                 </div>
                 {overview.topReasons.slice(0, 5).map((item) => (
                   <div
-                    className="flex items-center justify-between gap-2 text-xs"
+                    className="flex items-center justify-between gap-3 text-xs"
                     key={`${item.status}:${item.reason}`}
                   >
-                    <span className="truncate font-mono">{item.reason}</span>
-                    <Badge variant={statusBadgeVariant(item.status)}>
+                    <span
+                      className="min-w-0 truncate text-foreground"
+                      title={resolveReasonLabel(item.reason)}
+                    >
+                      {resolveReasonLabel(item.reason)}
+                    </span>
+                    <Badge
+                      className={cn(
+                        "shrink-0 tabular-nums",
+                        statusBadgeClassName(item.status),
+                      )}
+                      variant="outline"
+                    >
                       {item.count}
                     </Badge>
                   </div>
@@ -670,12 +819,18 @@ export function BotLogsDashboard({
                           {formatMs(entry.latencyMs)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={statusBadgeVariant(entry.status)}>
+                          <Badge
+                            className={statusBadgeClassName(entry.status)}
+                            variant="outline"
+                          >
                             {statusLabels[entry.status]}
                           </Badge>
                         </TableCell>
-                        <TableCell className="max-w-52 truncate font-mono text-muted-foreground text-xs">
-                          {entry.reason ?? "—"}
+                        <TableCell
+                          className="max-w-72 truncate text-muted-foreground text-xs"
+                          title={resolveReasonLabel(entry.reason)}
+                        >
+                          {resolveReasonLabel(entry.reason)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -739,8 +894,11 @@ export function BotLogsDashboard({
                       {t("drawer.status")}
                     </div>
                     <Badge
-                      className="mt-1"
-                      variant={statusBadgeVariant(detailQuery.data.status)}
+                      className={cn(
+                        "mt-1",
+                        statusBadgeClassName(detailQuery.data.status),
+                      )}
+                      variant="outline"
                     >
                       {statusLabels[detailQuery.data.status]}
                     </Badge>

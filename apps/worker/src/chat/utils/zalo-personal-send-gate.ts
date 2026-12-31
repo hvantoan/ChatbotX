@@ -58,7 +58,7 @@ export const deferSendWhileZaloPersonalReconnects = async (
   if (job.data.type !== ChatJobAction.sendChannelMessage) {
     return
   }
-  const { contactInbox } = job.data.data
+  const { contactInbox, conversation } = job.data.data
   if (contactInbox.channel !== "zalo_personal") {
     return
   }
@@ -73,9 +73,10 @@ export const deferSendWhileZaloPersonalReconnects = async (
   }
 
   try {
-    const account = await integrationZaloPersonalService.findByZaloUid(
-      contactInbox.sourceId,
-    )
+    const account = await integrationZaloPersonalService.findByInboxId({
+      inboxId: contactInbox.inboxId,
+      workspaceId: conversation.workspaceId,
+    })
     if (!account) {
       return
     }

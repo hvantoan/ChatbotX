@@ -93,6 +93,25 @@ describe("MessageItem outgoing send-error affordance", () => {
     expect(el.querySelector(".text-destructive")).not.toBeNull()
   })
 
+  test("a sending message renders the loading status and hides error/resend controls", () => {
+    const resend = vi.fn(() => <span data-testid="resend" />)
+    const el = renderComponent(
+      <MessageItem
+        isSending={true}
+        message={makeMessage({ sendError: "Timed out", senderType: "bot" })}
+        renderResend={resend}
+      />,
+    )
+
+    const status = el.querySelector("output")
+    expect(status).not.toBeNull()
+    expect(status?.getAttribute("aria-label")).toBe("sending")
+    expect(status?.textContent).toBe("")
+    expect(el.querySelector(".text-destructive")).toBeNull()
+    expect(el.querySelector('[data-testid="resend"]')).toBeNull()
+    expect(resend).not.toHaveBeenCalled()
+  })
+
   test("an outgoing message with no sendError renders no error icon", () => {
     const el = renderComponent(<MessageItem message={makeMessage()} />)
 
@@ -192,9 +211,26 @@ describe("MessageItem Resend control", () => {
     expect(resend).toHaveBeenCalledTimes(1)
   })
 
+  test("is offered for a failed bot message", () => {
+    const resend = renderResend()
+    const el = renderComponent(
+      <MessageItem
+        message={makeMessage({
+          sendError: "x",
+          senderType: "bot",
+          sourceId: null,
+        })}
+        renderResend={resend}
+      />,
+    )
+
+    expect(el.querySelector('[data-testid="resend"]')).not.toBeNull()
+    expect(resend).toHaveBeenCalledTimes(1)
+  })
+
   test.each([
     ["a message that did not fail", { sendError: null, senderType: "user" }],
-    ["a bot message", { sendError: "x", senderType: "bot" }],
+    ["a system message", { sendError: "x", senderType: "system" }],
     [
       "a message the channel already accepted",
       { sendError: "x", senderType: "user", sourceId: "mid-1" },

@@ -1,42 +1,44 @@
 "use client"
 
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@inboxos.io/ui/components/ui/tooltip"
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@inboxos.io/ui/components/ui/popover"
 import { AlertCircleIcon } from "lucide-react"
 
 type MessageErrorBadgeProps = {
-  /** e.g. `t("sendFailed")` or `t("callFailed")` — the short, translated cause label. */
   label: string
-  /** The raw detail appended after the label (a `sendError` string, or a
-   * WhatsApp call's `failureReason`). Never truncated or reformatted here —
-   * callers own how much detail is worth showing. */
   detail: string
 }
 
 /**
- * Shared error affordance for an outgoing message's `sendError` and a
- * WhatsApp call's `failureReason`, so both render the same icon/tooltip
- * instead of drifting apart.
+ * Biểu tượng lỗi dùng chung cho tin nhắn gửi thất bại và cuộc gọi WhatsApp lỗi.
+ * Dùng Popover với nút `<button>` thật để hỗ trợ bấm chuột, cảm ứng và bàn phím.
  */
 export const MessageErrorBadge = ({
   label,
   detail,
 }: MessageErrorBadgeProps) => (
-  <Tooltip>
-    <TooltipTrigger
-      render={
-        <span className="flex items-center self-center px-1 text-destructive">
-          <AlertCircleIcon aria-hidden className="size-4" />
-        </span>
-      }
-    />
-    <TooltipContent>
-      <p>
-        {label}: {detail}
-      </p>
-    </TooltipContent>
-  </Tooltip>
+  <Popover>
+    <PopoverTrigger
+      aria-label={label}
+      className="flex cursor-pointer items-center self-center rounded-full p-1 text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      render={<button type="button" />}
+    >
+      <AlertCircleIcon aria-hidden className="size-4" />
+    </PopoverTrigger>
+    <PopoverContent className="w-72 p-3" side="top">
+      <div className="flex items-start gap-2">
+        <AlertCircleIcon
+          aria-hidden
+          className="mt-0.5 size-4 shrink-0 text-destructive"
+        />
+        <div className="min-w-0 space-y-1">
+          <p className="font-medium text-destructive text-xs">{label}</p>
+          <p className="break-words text-muted-foreground text-xs">{detail}</p>
+        </div>
+      </div>
+    </PopoverContent>
+  </Popover>
 )

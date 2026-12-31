@@ -192,7 +192,6 @@ describe("messageService.resendOutgoing", () => {
   })
 
   test.each([
-    ["a bot message", { senderType: "bot" }],
     ["a system message", { senderType: "system" }],
     ["a message that did not fail", { sendError: null }],
     ["a message the channel already accepted", { sourceId: "mid-1" }],
@@ -208,6 +207,11 @@ describe("messageService.resendOutgoing", () => {
 
     expect(mocks.claimForResend).not.toHaveBeenCalled()
     expect(mocks.chatQueueAdd).not.toHaveBeenCalled()
+  })
+
+  test("a failed bot message can be resent", async () => {
+    mocks.findById.mockResolvedValue(failedMessage({ senderType: "bot" }))
+    await expect(resend()).resolves.toEqual({ id: "msg-1", queued: true })
   })
 
   test("a message sent through the API can be resent", async () => {
