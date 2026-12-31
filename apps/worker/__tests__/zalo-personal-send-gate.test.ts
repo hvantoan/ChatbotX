@@ -2,13 +2,13 @@ import { ChatJobAction } from "@inboxos.io/worker-config"
 import { DelayedError } from "bullmq"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
-const findByZaloUid = vi.fn()
+const findByInboxId = vi.fn()
 const getAccountStatus = vi.fn()
 const ensureZaloPersonalSession = vi.fn()
 
 vi.mock("@inboxos.io/business", () => ({
   integrationZaloPersonalService: {
-    findByZaloUid: (zaloUid: string) => findByZaloUid(zaloUid),
+    findByInboxId: (input: unknown) => findByInboxId(input),
   },
 }))
 
@@ -53,7 +53,12 @@ const job = (overrides: Record<string, unknown> = {}) => {
       data: {
         type: ChatJobAction.sendChannelMessage,
         data: {
-          contactInbox: { channel: "zalo_personal", sourceId: "uid-1" },
+          conversation: { workspaceId: "ws-1" },
+          contactInbox: {
+            channel: "zalo_personal",
+            sourceId: "customer-uid-999",
+            inboxId: "inbox-1",
+          },
         },
       },
       attemptsStarted: 1,
@@ -72,8 +77,8 @@ describe("deferSendWhileZaloPersonalReconnects", () => {
     ensureZaloPersonalSession.mockResolvedValue("restored")
   })
 
-  test("restores an untracked session and parks the job", async () => {
-    findByZaloUid.mockResolvedValue(account)
+  test("restores an untracked session resolved by inboxId and parks the job", async () => {
+    findByInboxId.mockResolvedValue(account)
     getAccountStatus.mockResolvedValue({
       tracked: false,
       state: "disconnected",
@@ -89,12 +94,16 @@ describe("deferSendWhileZaloPersonalReconnects", () => {
       ),
     ).rejects.toBeInstanceOf(DelayedError)
 
+    expect(findByInboxId).toHaveBeenCalledWith({
+      inboxId: "inbox-1",
+      workspaceId: "ws-1",
+    })
     expect(ensureZaloPersonalSession).toHaveBeenCalledWith(account)
     expect(moveToDelayed).toHaveBeenCalledWith(expect.any(Number), "token")
   })
 
   test("backs off 5s, 10s, 20s, 40s and stops at the budget", async () => {
-    findByZaloUid.mockResolvedValue(account)
+    findByInboxId.mockResolvedValue(account)
     getAccountStatus.mockResolvedValue({
       tracked: true,
       state: "connecting",
@@ -130,7 +139,7 @@ describe("deferSendWhileZaloPersonalReconnects", () => {
   })
 
   test("does not defer a session that needs a human", async () => {
-    findByZaloUid.mockResolvedValue(account)
+    findByInboxId.mockResolvedValue(account)
     getAccountStatus.mockResolvedValue({
       tracked: true,
       state: "error",
@@ -182,13 +191,13 @@ describe("deferSendWhileZaloPersonalReconnects", () => {
       sessionNotConnected(),
     )
 
-    expect(findByZaloUid).not.toHaveBeenCalled()
+    expect(findByInboxId).not.toHaveBeenCalled()
     expect(moveToDelayed).not.toHaveBeenCalled()
     expect(otherChannel.moveToDelayed).not.toHaveBeenCalled()
   })
 
   test("fails normally when the account row is gone", async () => {
-    findByZaloUid.mockResolvedValue(null)
+    findByInboxId.mockResolvedValue(null)
     const { job: j, moveToDelayed } = job()
 
     await expect(
