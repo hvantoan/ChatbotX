@@ -4624,6 +4624,7 @@
     "commentMediaUnavailable": "Bình luận này chứa GIF, sticker hoặc ảnh không hiển thị được",
     "messageDeleted": "Tin nhắn này đã bị xoá.",
     "sendFailed": "Gửi thất bại",
+    "sending": "Đang gửi...",
     "repliedToStory": "Đã trả lời story của bạn",
     "sentAttachments": "Đã gửi {count, plural, one {1 tệp đính kèm} other {# tệp đính kèm}}",
     "deleteComment": "Xóa bình luận",
@@ -13014,7 +13015,8 @@
     "charts": {
       "title": "Kết quả lượt chạy theo thời gian",
       "description": "Đã tách riêng lượt bỏ qua vận hành và lỗi tự hồi phục khỏi lỗi kỹ thuật thật.",
-      "empty": "Chưa có hoạt động bot nào trong khoảng thời gian này."
+      "empty": "Chưa có hoạt động bot nào trong khoảng thời gian này.",
+      "totalSummary": "{count} lượt"
     },
     "providersCard": {
       "title": "Sức khỏe & sử dụng provider",
@@ -13025,6 +13027,44 @@
       "usageTitle": "Phân bổ lượt dùng",
       "errorsSuffix": "lỗi",
       "reasonsTitle": "Lý do không thành công phổ biến"
+    },
+    "reasons": {
+      "handler_error_to_fallback": "Lỗi xử lý hệ thống, đã chuyển dự phòng",
+      "ai_stream_error": "Lỗi kết nối luồng phản hồi từ AI",
+      "ai_all_retries_failed": "Tất cả lần thử lại AI đều thất bại",
+      "global_router_provider_failed": "Lỗi nhà cung cấp AI khi định tuyến",
+      "global_router_destination_failed": "Chuyển tiếp tới luồng đích thất bại",
+      "global_router_fallback_failed": "Phương án dự phòng khi định tuyến thất bại",
+      "global_router_config_invalid": "Cấu hình bộ định tuyến không hợp lệ",
+      "ai_paused": "AI đang tạm dừng cho hội thoại này",
+      "no_ai_agent": "Chưa gắn AI Agent phù hợp",
+      "no_intent_match": "Không khớp ý định hoặc từ khóa",
+      "low_confidence": "Độ tin cậy nhận diện thấp",
+      "route_guard_blocked": "Bị chặn bởi quy tắc kiểm soát định tuyến",
+      "no_content": "Tin nhắn không có nội dung văn bản",
+      "not_from_contact": "Tin nhắn không phải từ khách hàng",
+      "button_not_found": "Không tìm thấy nút tương ứng",
+      "unsupported_message_type": "Định dạng tin nhắn chưa hỗ trợ",
+      "global_router_no_route": "Không tìm thấy nhánh định tuyến phù hợp",
+      "global_router_threshold_unmet": "Chưa đạt ngưỡng tin cậy định tuyến",
+      "global_router_destination_unavailable": "Nhánh đích định tuyến không khả dụng",
+      "fallback": "Chuyển sang phản hồi dự phòng",
+      "no_response": "Không có phản hồi từ bot",
+      "master_agent_failed": "Master Agent xử lý thất bại",
+      "master_agent_recovered": "Gặp lỗi nhưng đã tự hồi phục",
+      "master_agent_error": "Master Agent lỗi, chưa tạo được phản hồi",
+      "unknown": "Lý do không xác định"
+    },
+    "providerHealthReasons": {
+      "invalid_api_key": "API key không hợp lệ hoặc thiếu quyền",
+      "transport_timeout": "Quá thời gian kết nối mạng",
+      "attempt_timeout": "Model phản hồi quá lâu",
+      "http_429": "Vượt giới hạn gọi API của provider",
+      "http_408": "Yêu cầu bị hết thời gian chờ",
+      "http_425": "Provider tạm thời từ chối yêu cầu",
+      "http_5xx": "Lỗi máy chủ phía provider",
+      "unknown_failure": "Lỗi tạm thời từ nhà cung cấp AI",
+      "unknown": "Provider tạm thời không khả dụng"
     },
     "table": {
       "title": "Lượt chạy gần đây",

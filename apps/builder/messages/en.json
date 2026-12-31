@@ -5264,6 +5264,7 @@
     "commentMediaUnavailable": "This comment contains a GIF, sticker or image that can't be displayed",
     "messageDeleted": "The message has been deleted.",
     "sendFailed": "Failed to send",
+    "sending": "Sending...",
     "repliedToStory": "Replied to your story",
     "sentAttachments": "Sent {count, plural, one {1 attachment} other {# attachments}}",
     "deleteComment": "Delete comment",
@@ -13014,7 +13015,8 @@
     "charts": {
       "title": "Turn outcomes over time",
       "description": "Operational skips and recovered errors are separated from technical failures.",
-      "empty": "No bot activity recorded in this time window."
+      "empty": "No bot activity recorded in this time window.",
+      "totalSummary": "{count} turns"
     },
     "providersCard": {
       "title": "Provider health & usage",
@@ -13025,6 +13027,44 @@
       "usageTitle": "Usage breakdown",
       "errorsSuffix": "errors",
       "reasonsTitle": "Top non-success reasons"
+    },
+    "reasons": {
+      "handler_error_to_fallback": "System handler error, switched to fallback",
+      "ai_stream_error": "AI response stream connection error",
+      "ai_all_retries_failed": "All AI retry attempts failed",
+      "global_router_provider_failed": "AI provider failed while routing",
+      "global_router_destination_failed": "Failed to forward to destination flow",
+      "global_router_fallback_failed": "Routing fallback action failed",
+      "global_router_config_invalid": "Invalid global router configuration",
+      "ai_paused": "AI is paused for this conversation",
+      "no_ai_agent": "No matching AI agent configured",
+      "no_intent_match": "No matching intent or keyword",
+      "low_confidence": "Recognition confidence too low",
+      "route_guard_blocked": "Blocked by routing safety rule",
+      "no_content": "Message has no text content",
+      "not_from_contact": "Message was not sent by a contact",
+      "button_not_found": "Referenced button was not found",
+      "unsupported_message_type": "Message type is not supported yet",
+      "global_router_no_route": "No matching routing branch found",
+      "global_router_threshold_unmet": "Routing confidence below threshold",
+      "global_router_destination_unavailable": "Destination routing branch unavailable",
+      "fallback": "Switched to fallback response",
+      "no_response": "No bot response generated",
+      "master_agent_failed": "Master Agent execution failed",
+      "master_agent_recovered": "Encountered error but recovered",
+      "master_agent_error": "Master Agent error with no reply",
+      "unknown": "Unspecified reason"
+    },
+    "providerHealthReasons": {
+      "invalid_api_key": "Invalid API key or insufficient permission",
+      "transport_timeout": "Network connection timed out",
+      "attempt_timeout": "Model response timed out",
+      "http_429": "Provider rate limit exceeded",
+      "http_408": "Request timed out",
+      "http_425": "Provider temporarily refused request",
+      "http_5xx": "Provider server error",
+      "unknown_failure": "Temporary provider failure",
+      "unknown": "Provider temporarily unavailable"
     },
     "table": {
       "title": "Recent execution logs",
