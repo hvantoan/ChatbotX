@@ -80,8 +80,10 @@ const lastQueueUpdate = (index: number) => {
 }
 
 describe("ResendMessageButton", () => {
-  test("is labelled with the shared Resend key", () => {
-    expect(render().textContent).toContain("actions.resend")
+  test("is labelled with the shared Resend key via aria-label (icon-only)", () => {
+    const button = render().querySelector("button")
+    expect(button?.getAttribute("aria-label")).toBe("actions.resend")
+    expect(button?.textContent).toBe("")
   })
 
   test("pressing it resends this message by id and createdAt in its workspace and conversation", async () => {

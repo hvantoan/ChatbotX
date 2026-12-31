@@ -42,6 +42,7 @@ import {
   CopyIcon,
   ExternalLinkIcon,
   ImageIcon,
+  Loader2Icon,
   LockIcon,
   Maximize2Icon,
   PaperclipIcon,
@@ -138,6 +139,7 @@ type MessageItemProps = {
    * chat store, which the guest webchat view does not have.
    */
   renderResend?: (message: MessageItemProps["message"]) => ReactNode
+  isSending?: boolean
 }
 
 export const MessageItem = (props: MessageItemProps) => {
@@ -151,6 +153,7 @@ export const MessageItem = (props: MessageItemProps) => {
     onPrivateReply,
     canPrivateReply,
     renderResend,
+    isSending = false,
     onDelete,
     onEdit,
   } = props
@@ -378,9 +381,10 @@ export const MessageItem = (props: MessageItemProps) => {
               !suppressRawText && (
                 <div
                   className={cn(
-                    "text-sm",
+                    "text-sm transition-opacity",
                     isPartnerEcho ? variants.left : variants[variant],
                     isDeleted && "opacity-50",
+                    isSending && "opacity-75",
                   )}
                 >
                   <pre className="wrap-break-word whitespace-pre-line font-sans">
@@ -403,7 +407,18 @@ export const MessageItem = (props: MessageItemProps) => {
       </div>
 
       <div className="flex">
-        {message.sendError &&
+        {isSending && (
+          <output
+            aria-label={t("sending")}
+            aria-live="polite"
+            className="flex items-center self-center px-1 text-muted-foreground"
+            title={t("sending")}
+          >
+            <Loader2Icon aria-hidden className="size-3.5 animate-spin" />
+          </output>
+        )}
+        {!isSending &&
+          message.sendError &&
           (message.messageType === "outgoing" ||
             (guestDisplay && message.messageType === "incoming")) && (
             <MessageErrorBadge
@@ -411,7 +426,7 @@ export const MessageItem = (props: MessageItemProps) => {
               label={t("sendFailed")}
             />
           )}
-        {!guestDisplay &&
+        {!(isSending || guestDisplay) &&
           renderResend &&
           isResendableMessage(message) &&
           renderResend(message)}

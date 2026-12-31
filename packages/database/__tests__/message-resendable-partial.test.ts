@@ -24,10 +24,14 @@ describe("isResendableMessage", () => {
     expect(isResendableMessage({ ...failed, contactInboxId: null })).toBe(false)
   })
 
+  test("a failed outgoing message from a bot is resendable", () => {
+    expect(isResendableMessage({ ...failed, senderType: "bot" })).toBe(true)
+  })
+
   test.each([
     ["no error", { sendError: null }],
     ["already delivered", { sourceId: "wamid.1" }],
-    ["sent by a bot", { senderType: "bot" }],
+    ["sent by system", { senderType: "system" }],
     ["incoming", { messageType: "incoming" }],
     ["a public comment reply", { type: "comment" }],
     ["deleted", { deletedAt: new Date("2026-11-01T00:00:00Z") }],
